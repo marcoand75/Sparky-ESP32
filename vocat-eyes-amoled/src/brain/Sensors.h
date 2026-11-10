@@ -1,0 +1,88 @@
+// Sensor fusion: touch, microphones, battery, IMU, RTC, light.
+// All sensors are polled at frame rate and their state is exposed in a single
+// struct that the Brain reads.
+#ifndef BRAIN_SENSORS_H
+#define BRAIN_SENSORS_H
+
+#include <stdint.h>
+
+#include "../../Config.h"
+#include "../hw/Battery.h"
+#include "../hw/Imu.h"
+#include "../hw/Rtc.h"
+
+// Time from the RTC (PCF85063A) - uses hw/Rtc.h ClockTime
+// Battery info from AXP2101 PMU - uses hw/Battery.h BatteryState
+
+// Touch gesture classification.
+enum Gesture : uint8_t {
+  G_NONE = 0,
+  G_TAP,        // short press, no movement
+  G_HOLD,       // long press, no movement
+  G_STROKE,     // movement while pressed
+};
+
+// One consolidated sensor snapshot for the Brain.
+struct SensorState {
+  // Microphones (ES7210 via I2S TDM)
+  bool soundDirValid = false;
+  float soundDir = 0.0f;    // degrees, + = right of robot
+  float soundLevel = 0.0f;  // rms 0..1
+
+  // Derived audio events
+  bool sound = false;       // loud sound detected (bang)
+  bool voice = false;       // voice detected
+  bool wakeWord = false;    // wake word detected
+  bool lightEdge = false;   // light level changed
+
+  // Touch (CST820) - coordinates in face units (128x64 stage)
+  bool touching = false;
+  float touchX = 0.0f, touchY = 0.0f;
+  Gesture gesture = G_NONE;
+  float gestureX = 0.0f, gestureY = 0.0f;
+
+  // Battery (AXP2101) - uses hw/Battery.h BatteryState
+  BatteryState battery;
+
+  // IMU (QMI8658) - uses hw/Imu.h ImuData
+  bool imuValid = false;
+  float accelX = 0.0f, accelY = 0.0f, accelZ = 0.0f;
+  float gyroX = 0.0f, gyroY = 0.0f, gyroZ = 0.0f;
+
+  // Climate (temperature from IMU or dedicated sensor)
+  bool climateValid = false;
+  float tempC = 20.0f;
+
+  // Light / dark detection (from IMU or time)
+  bool dark = false;
+
+  // Clock (PCF85063A RTC) - uses hw/Rtc.h ClockTime
+  ClockTime clock;
+  bool rtcValid = false;
+};
+
+class Sensors {
+ public:
+  void begin();
+  void poll();        // read all sensors immediately (I2C, I2S)
+  void update(uint32_t nowMs);  // process, filter, detect gestures
+
+  const SensorState &state() const { return state_; }
+
+  // Called from other modules to inject events
+  void noteVoice(float dirDeg, float level);
+  void noteNoise(float dirDeg, float level);
+  void noteWakeWord(float dirDeg);
+  void setClock(const ClockTime &t);
+  bool rtcValid() const { return state_.rtcValid; }
+
+ private:
+  SensorState state_;
+  uint32_t lastPollMs_ = 0;
+  // touch gesture detection
+  uint32_t touchDownMs_ = 0;
+  float touchStartX_ = 0, touchStartY_ = 0;
+  bool touchWasDown_ = false;
+};
+
+#endif

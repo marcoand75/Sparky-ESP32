@@ -1,0 +1,10 @@
+
+#ifndef BUILD_VERSION_H
+#define BUILD_VERSION_H
+
+#define BUILD_VERSION "unknown"
+#define BUILD_DATE "2026-11-10"
+#define BUILD_TIME "19:30:48"
+#define BUILD_TIMESTAMP "20261110_193048"
+
+#endif

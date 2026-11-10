@@ -1,0 +1,151 @@
+#include "Sensors.h"
+
+#include <Arduino.h>
+#include <Wire.h>
+#include <math.h>
+
+#include "../../Config.h"
+#include "../hw/Battery.h"
+#include "../hw/Imu.h"
+#include "../hw/Rtc.h"
+#include "../hw/Touch.h"
+
+static Battery battery;
+static Imu imu;
+static Rtc rtc;
+static Touch touch;
+
+void Sensors::begin() {
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_HZ);
+
+  battery.begin();
+  imu.begin();
+  rtc.begin();
+  touch.begin();
+
+  // initial clock read
+  ClockTime t = rtc.read();
+  if (t.valid) {
+    state_.clock.hour = t.hour;
+    state_.clock.minute = t.minute;
+    state_.clock.second = t.second;
+    state_.rtcValid = true;
+  }
+  lastPollMs_ = millis();
+}
+
+void Sensors::poll() {
+  // Battery
+  BatteryState bs = battery.read();
+  state_.battery.valid = bs.valid;
+  state_.battery.charging = bs.charging;
+  state_.battery.percent = bs.percent;
+  state_.battery.millivolts = bs.millivolts;
+  state_.battery.milliamps = bs.milliamps;
+  state_.battery.low = bs.percent <= BATTERY_LOW_PCT && !bs.charging;
+
+  // IMU
+  ImuData imuData;
+  if (imu.read(imuData)) {
+    state_.imuValid = imuData.valid;
+    if (imuData.valid) {
+      state_.accelX = imuData.ax;
+      state_.accelY = imuData.ay;
+      state_.accelZ = imuData.az;
+      state_.gyroX = imuData.gx;
+      state_.gyroY = imuData.gy;
+      state_.gyroZ = imuData.gz;
+    }
+  }
+
+  // RTC
+  ClockTime rt = rtc.read();
+  if (rt.valid) {
+    state_.clock.hour = rt.hour;
+    state_.clock.minute = rt.minute;
+    state_.clock.second = rt.second;
+    state_.rtcValid = true;
+  }
+
+  // Touch
+  TouchPoint tp = touch.read();
+  state_.touching = tp.down;
+  state_.touchX = tp.x;
+  state_.touchY = tp.y;
+
+  // Dark detection (based on time if no light sensor)
+  // Night hours: 23:00 - 07:00
+  if (state_.rtcValid) {
+    state_.dark = state_.clock.hour >= NIGHT_FROM_HOUR || state_.clock.hour < NIGHT_TO_HOUR;
+  }
+
+  // Climate (temperature from IMU)
+  state_.climateValid = state_.imuValid;
+  state_.tempC = 20.0f;  // placeholder
+
+  // Clear event flags (they are set by note* methods and auto-cleared)
+  state_.sound = false;
+  state_.voice = false;
+  state_.wakeWord = false;
+  state_.lightEdge = false;
+}
+
+void Sensors::update(uint32_t nowMs) {
+  poll();
+
+  // Touch gesture detection
+  if (state_.touching && !touchWasDown_) {
+    touchWasDown_ = true;
+    touchDownMs_ = nowMs;
+    touchStartX_ = state_.touchX;
+    touchStartY_ = state_.touchY;
+    state_.gesture = G_NONE;
+  } else if (!state_.touching && touchWasDown_) {
+    touchWasDown_ = false;
+    uint32_t held = nowMs - touchDownMs_;
+    float dx = state_.touchX - touchStartX_;
+    float dy = state_.touchY - touchStartY_;
+    float dist = sqrtf(dx * dx + dy * dy);
+
+    if (held >= HOLD_MS) {
+      state_.gesture = G_HOLD;
+      state_.gestureX = touchStartX_;
+      state_.gestureY = touchStartY_;
+    } else if (dist > MOVE_PX) {
+      state_.gesture = G_STROKE;
+      state_.gestureX = touchStartX_;
+      state_.gestureY = touchStartY_;
+    } else {
+      state_.gesture = G_TAP;
+      state_.gestureX = touchStartX_;
+      state_.gestureY = touchStartY_;
+    }
+  }
+}
+
+void Sensors::noteVoice(float dirDeg, float level) {
+  state_.soundDirValid = true;
+  state_.soundDir = dirDeg;
+  state_.soundLevel = level;
+  state_.voice = true;
+}
+
+void Sensors::noteNoise(float dirDeg, float level) {
+  state_.soundDirValid = true;
+  state_.soundDir = dirDeg;
+  state_.soundLevel = level;
+  state_.sound = true;
+}
+
+void Sensors::noteWakeWord(float dirDeg) {
+  state_.soundDirValid = true;
+  state_.soundDir = dirDeg;
+  state_.soundLevel = 1.0f;
+  state_.wakeWord = true;
+}
+
+void Sensors::setClock(const ClockTime &t) {
+  state_.clock = t;
+  ClockTime rt = {true, t.hour, t.minute, t.second, 1, 1, 2026};
+  rtc.set(rt);
+}

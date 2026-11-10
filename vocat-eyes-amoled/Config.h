@@ -1,0 +1,123 @@
+// Hardware map and behaviour tuning for the Waveshare ESP32-S3-Touch-AMOLED-1.8 V2
+// ESP32-S3, 1.8" 368x448 AMOLED (CO5300, QSPI) with CST820 capacitive touch,
+// ES8311 audio codec (speaker + microphone), QMI8658 IMU, AXP2101 PMU, PCF85063A RTC
+#ifndef ROBOT_CONFIG_H
+#define ROBOT_CONFIG_H
+
+// ---- Display (CO5300 over QSPI) --------------------------------------------------
+#define PIN_LCD_CS       12
+#define PIN_LCD_SCLK     11
+#define PIN_LCD_SDIO0     4
+#define PIN_LCD_SDIO1     5
+#define PIN_LCD_SDIO2     6
+#define PIN_LCD_SDIO3     7
+// No separate RST pin (handled by PMU or not needed for CO5300)
+#define LCD_QSPI_HZ    40000000
+#define LCD_WIDTH         368
+#define LCD_HEIGHT        448
+#define LCD_ROTATION       0   // 0..3
+
+// ---- Touch (CST820 on I2C) -------------------------------------------------------
+#define PIN_I2C_SDA       15
+#define PIN_I2C_SCL       14
+#define I2C_HZ           400000
+#define TOUCH_ADDR       0x15   // CST820 default address
+#define PIN_TOUCH_INT     21
+
+// ---- Audio (ES8311 codec, I2S) ---------------------------------------------------
+#define PIN_I2S_MCLK      16
+#define PIN_I2S_BCLK       9
+#define PIN_I2S_WS        45
+#define PIN_I2S_DOUT       8   // to ES8311 (speaker)
+#define PIN_I2S_DIN       10   // from ES8311 (microphone)
+#define PIN_PA_EN         46   // amplifier enable
+#define ES8311_ADDR       0x18
+#define AUDIO_RATE        16000
+#define MIC_GAIN_DB       30
+
+// ---- Audio TDM (ES7210 dual microphones) -----------------------------------------
+#define MIC_SLOT_LEFT      0   // TDM slot 0: left microphone
+#define MIC_SLOT_RIGHT     1   // TDM slot 1: right microphone
+#define MIC_SLOT_COUNT     4   // TDM slots per frame
+#define MIC_SPACING_MM     60  // distance between microphones in mm
+
+// ---- IMU (QMI8658 on I2C) --------------------------------------------------------
+#define IMU_ADDR          0x6B  // QMI8658 default address (0x6A or 0x6B)
+#define IMU_SDA           PIN_I2C_SDA
+#define IMU_SCL           PIN_I2C_SCL
+
+// ---- Power Management (AXP2101 PMU on I2C) ---------------------------------------
+#define PMU_ADDR          0x34  // AXP2101 default address
+#define PMU_SDA           PIN_I2C_SDA
+#define PMU_SCL           PIN_I2C_SCL
+
+// ---- RTC (PCF85063A on I2C) ------------------------------------------------------
+#define RTC_ADDR          0x51  // PCF85063A default address
+#define RTC_SDA           PIN_I2C_SDA
+#define RTC_SCL           PIN_I2C_SCL
+
+// ---- SD Card (SDMMC) -------------------------------------------------------------
+#define PIN_SD_CLK         2
+#define PIN_SD_CMD         1
+#define PIN_SD_D0          3
+
+// ---- Other hardware --------------------------------------------------------------
+#define PIN_BOOT           0
+
+// ---- Touch pads (for Talk.cpp) ---------------------------------------------------
+#define PIN_TOUCH_PAD1     1   // GPIO1
+#define PIN_TOUCH_PAD2     2   // GPIO2
+#define PAD_TOUCH_RATIO    1.25f  // touch detection threshold multiplier
+
+// ---- Screen ----------------------------------------------------------------------
+#define FRAME_MS          33                // 30 frames per second
+#define BACKLIGHT_MAX    255
+#define BACKLIGHT_ASLEEP  18                // dim while sleeping
+#define BACKLIGHT_DARK_ROOM 90              // used at night (no light sensor)
+
+// ---- Touch -----------------------------------------------------------------------
+#define TAP_MAX_MS       280                // shorter than this, and still: a tap
+#define HOLD_MS          900                // longer than this, and still: a long press
+#define MOVE_PX          25                 // more than this is a stroke (448 px height)
+#define POKES_TO_ANNOY   3                  // taps on the eyes in a short time
+
+// ---- On-screen buttons (at bottom of screen) -------------------------------------
+#define BTN_BAR_HEIGHT    48                // height of button bar at bottom
+#define BTN_LEFT_X        40                // left button center X
+#define BTN_RIGHT_X       (LCD_WIDTH - 40)  // right button center X
+#define BTN_Y             (LCD_HEIGHT - BTN_BAR_HEIGHT / 2)
+#define BTN_RADIUS        20                // button touch radius
+
+// ---- Behaviour -------------------------------------------------------------------
+#define T_DARK_TO_SLEEP_MS  8000UL
+#define T_BORED_MS       (2UL * 60 * 1000)
+#define T_LONELY_MS      (10UL * 60 * 1000)
+#define T_SLEEP_MS       (45UL * 60 * 1000)
+#define IDLE_MIN_MS      5000UL
+#define IDLE_MAX_MS      13000UL
+#define ACT_CHANCE       0.35f
+#define HOT_ABOVE_C      31.0f
+#define COLD_BELOW_C     12.0f
+#define INFO_SCREEN_MS   7000UL
+#define NIGHT_FROM_HOUR  23
+#define NIGHT_TO_HOUR    7
+#define T_NIGHT_SLEEP_MS (3UL * 60 * 1000)
+#define BATTERY_LOW_PCT  15
+
+// ---- Sound -----------------------------------------------------------------------
+#define SPEAKER_VOLUME   60                 // 0..100 at power up
+#define VOICE_LEVEL_MIN  0.004f
+#define NOISE_LEVEL_MIN  0.12f
+#define WAKE_WORD        1                  // 1 = listens for "Hi ESP" (ESP-SR)
+
+// ---- Talking (Gemini Live) -------------------------------------------------------
+#define ROBOT_NAME       "Voki"
+#define GEMINI_MODEL     "gemini-2.5-flash-native-audio-latest"
+#define GEMINI_VOICE     "Puck"
+#define TALK_IDLE_END_MS 20000UL
+#define TALK_MAX_MS      (8UL * 60 * 1000)
+#define TZ_INFO          "CET-1CEST,M3.5.0,M10.5.0/3"
+
+#define SERIAL_BAUD      115200
+
+#endif

@@ -1,0 +1,49 @@
+# --- PlatformIO -----------------------------------------------------------
+.pio/
+.pioenvs/
+.piolibdeps/
+# esempi standalone (build proprio)
+examples/*/.pio/
+temp/*
+reference/*
+secrets.h
+
+# --- ESP-IDF --------------------------------------------------------------
+# managed_components/ e' rigenerato dal Component Manager
+managed_components/
+build/
+# sdkconfig generato: si versiona solo sdkconfig.defaults
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.esp32s3
+
+# dependencies.lock e' versionato di proposito: blocca le versioni esatte
+# dei componenti del registry (riproducibilita' del build).
+
+# --- Generati --------------------------------------------------------------
+# Il registro delle app e' generato da CMake dentro la cartella di build.
+firmware_unified/main/app_registry_generated.c
+firmware_unified/main/app_registry_generated.h
+firmware_unified/main/app_requires.cmake
+firmware_unified/main_legacy/app_registry_generated.c
+firmware_unified/main_legacy/app_registry_generated.h
+firmware_unified/main_legacy/app_requires.cmake
+
+# --- Log di build ----------------------------------------------------------
+*.log
+build*.log
+
+# --- Riferimenti clonati (non fanno parte del progetto) ------------------
+reference/
+
+# --- VS Code --------------------------------------------------------------
+.vscode/c_cpp_properties.json
+.vscode/ipch/
+*.code-workspace
+
+# --- OS / editor ----------------------------------------------------------
+Thumbs.db
+.DS_Store
+*.swp
+*~
