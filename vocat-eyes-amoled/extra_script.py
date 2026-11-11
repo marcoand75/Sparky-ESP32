@@ -44,5 +44,8 @@ if old != version_h:
         f.write(version_h)
     print(f"Generated {version_path} (BUILD_VERSION={version})")
 
-# Stable across edits: changes only when a new commit is made.
-env.Append(BUILD_FLAGS=[f'-DBUILD_VERSION="{version}"'])
+# NOTE: do NOT append -DBUILD_VERSION (or any per-commit value) to BUILD_FLAGS.
+# A changing flag alters the compile command of every translation unit, so SCons
+# rebuilds the whole project (framework included) after each commit. The version
+# stays available in BuildVersion.h for anything that includes it.
+print(f"BuildVersion.h: {version} (not injected as a build flag, to keep incremental builds)")

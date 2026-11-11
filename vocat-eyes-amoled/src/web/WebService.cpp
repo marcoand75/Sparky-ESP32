@@ -567,6 +567,9 @@ static void handleFsList() {
     int slash = name.lastIndexOf('/');
     String base = slash >= 0 ? name.substring(slash + 1) : name;
     if (base == "_upload.tmp") continue;
+    String lower = base;
+    lower.toLowerCase();
+    if (lower.endsWith(".jpg") || lower.endsWith(".png")) continue;  // cover art
     if (!first) out += ",";
     out += "{\"name\":\"" + base + "\",\"dir\":" + (f.isDirectory() ? "true" : "false") +
            ",\"size\":" + String((unsigned long)f.size()) + "}";
