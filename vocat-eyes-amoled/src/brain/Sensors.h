@@ -37,6 +37,11 @@ struct SensorState {
   bool wakeWord = false;    // wake word detected
   bool lightEdge = false;   // light level changed
 
+  // Continuous audio level from Listener (RMS 0..1). Updated every poll().
+  float audioLevel = 0.0f;        // current frame RMS
+  float audioFloor = 0.01f;       // background floor level
+  uint32_t audioDirMs_ = 0;       // last direction estimate timestamp (ms)
+
   // Touch (CST820) - coordinates in face units (128x64 stage)
   bool touching = false;
   float touchX = 0.0f, touchY = 0.0f;
@@ -72,12 +77,14 @@ class Sensors {
 
   const SensorState &state() const { return state_; }
 
-  // Called from other modules to inject events
-  void noteVoice(float dirDeg, float level);
-  void noteNoise(float dirDeg, float level);
-  void noteWakeWord(float dirDeg);
-  void setClock(const ClockTime &t);
-  bool rtcValid() const { return state_.rtcValid; }
+   // Called from other modules to inject events
+   void noteVoice(float dirDeg, float level);
+   void noteNoise(float dirDeg, float level);
+   void noteWakeWord(float dirDeg);
+   void setClock(const ClockTime &t);
+   // Feed Listener's per-frame level/floor/direction into sensors_state_.
+   void injectAudioLevel(float rms, float floor, float dirDeg, uint32_t nowMs);
+   bool rtcValid() const { return state_.rtcValid; }
 
  private:
   SensorState state_;

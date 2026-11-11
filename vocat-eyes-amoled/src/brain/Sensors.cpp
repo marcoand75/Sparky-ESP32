@@ -177,3 +177,13 @@ void Sensors::setClock(const ClockTime &t) {
   ClockTime rt = {true, t.hour, t.minute, t.second, 1, 1, 2026};
   rtc.set(rt);
 }
+
+void Sensors::injectAudioLevel(float rms, float floor, float dirDeg, uint32_t nowMs) {
+  state_.audioLevel = rms;
+  state_.audioFloor = floor;
+  if (dirDeg != 0.0f) {
+    state_.soundDirValid = true;
+    state_.soundDir = dirDeg;
+    state_.audioDirMs_ = nowMs;
+  }
+}

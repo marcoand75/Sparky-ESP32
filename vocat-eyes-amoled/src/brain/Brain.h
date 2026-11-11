@@ -109,9 +109,11 @@ class Brain {
 
   bool voice_ = false;
   uint8_t chirp_ = CH_NONE;
-  // IMU reactions: debounce timers and last known acceleration magnitude.
+  // IMU reactions: cooldowns and last-known state for change detection.
   uint32_t tiltReactAt_ = 0, shakeReactAt_ = 0;
-  float lastImuMag_ = 0.0f;
+  float lastImuMag_ = 0.0f, lastPitchDeg_ = 0.0f;
+  // Audio-reactive cooldown: until when to suppress further reactions.
+  uint32_t audioReactAt_ = 0;
 };
 
 #endif

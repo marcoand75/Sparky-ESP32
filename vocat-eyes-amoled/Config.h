@@ -109,10 +109,22 @@
 #define BUTTON_DEBOUNCE_MS  400           // minimum interval between physical-button events
 
 // ---- IMU reaction thresholds ----------------------------------------------------
-// Tilt angle from upright that triggers a reaction (degrees).
-#define TILT_REACT_DEG     25.0f
-// Minimum acceleration magnitude delta to count as a shake (m/s²).
-#define SHAKE_THRESHOLD    3.0f
+// Delta pitch angle (degrees) that triggers a reaction (changed from static position).
+#define TILT_DELTA_DEG     15.0f
+// Minimum sustained tilt from upright that also triggers a slow-cooldown reaction.
+#define TILT_REACT_DEG     40.0f
+// Cooldown between IMU reactions in ms.
+#define TILT_REACT_COOLDOWN_MS 5000
+// Gyro magnitude threshold (dps) for detecting a sharp shake/movement.
+#define GYRO_SHAKE_THR     50.0f
+// Audio-reactive level thresholds (RMS 0..1). Floor typically ~0.005 in quiet room.
+#define AUDIO_BANG_LVL     0.18f         // loud bang → EX_DIZZY
+#define AUDIO_VOICE_RATIO  3.0f          // voice = > floor × this ratio
+#define AUDIO_WHISPER_RATIO 2.0f         // ambient presence = > floor × this ratio
+// Cooldowns so the robot does not spam reactions.
+#define AUDIO_BANG_COOL_MS      6000
+#define AUDIO_VOICE_COOL_MS    10000
+#define AUDIO_WHISPER_COOL_MS  12000
 
 // ---- Behaviour -------------------------------------------------------------------
 #define T_DARK_TO_SLEEP_MS  8000UL

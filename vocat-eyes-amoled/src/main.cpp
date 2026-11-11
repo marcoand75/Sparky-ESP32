@@ -332,6 +332,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
 
 void loop() {
   sensors.poll();
+  // Feed Listener's per-frame level/floor/direction into Sensors state.
+  sensors.injectAudioLevel(listener.level(), listener.floor(), listener.direction(), millis());
   readSerial();
 
   uint32_t now = millis();

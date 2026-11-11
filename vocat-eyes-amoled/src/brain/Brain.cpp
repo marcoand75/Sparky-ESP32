@@ -394,28 +394,51 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     return;
   }
 
-  // ---- IMU reactions: tilt and shake ----------------------------------------------
+  // ---- IMU reactions: reactive to CHANGE, not static position -------------------
   if (s.imuValid && act_ != SHOW && act_ != REACTING && act_ != INFO) {
-    // Pitch angle from gravity: positive = device tilted forward (top towards user).
-    float pitchDeg = atan2f(s.accelX, sqrtf(s.accelY * s.accelY + s.accelZ * s.accelZ)) * (180.0f / 3.14159265f);
-    if (fabsf(pitchDeg) >= TILT_REACT_DEG) {
-      if ((int32_t)(nowMs - tiltReactAt_) >= 0) {
-        tiltReactAt_ = nowMs + 4000;  // debounce: once every 4 s
-        annoy_ = fminf(1.2f, annoy_ + 0.2f);
-        react(EX_SURPRISED, 2200, false, true, "tilted too much");
-      }
-    }
-    // Shake detection: rapid change in total acceleration magnitude.
     float mag = sqrtf(s.accelX * s.accelX + s.accelY * s.accelY + s.accelZ * s.accelZ);
-    float delta = fabsf(mag - lastImuMag_);
-    if (delta >= SHAKE_THRESHOLD && mag > 0.5f) {
-      if ((int32_t)(nowMs - shakeReactAt_) >= 0) {
-        shakeReactAt_ = nowMs + 3000;  // debounce: once every 3 s
-        social_ = fminf(1.0f, social_ + 0.1f);
-        react(EX_EXCITED, 2500, false, true, "shook it");
+    float gyroMag = sqrtf(s.gyroX * s.gyroX + s.gyroY * s.gyroY + s.gyroZ * s.gyroZ);
+    // Track the pitch angle to detect tilt onset (not sustained hold).
+    float pitchDeg = atan2f(s.accelX, sqrtf(s.accelY * s.accelY + s.accelZ * s.accelZ)) *
+                     (180.0f / 3.14159265f);
+    float pitchDelta = fabsf(pitchDeg - lastPitchDeg_);
+    if ((int32_t)(nowMs - tiltReactAt_) >= 0) {
+      if (pitchDelta >= TILT_DELTA_DEG || gyroMag >= GYRO_SHAKE_THR) {
+        tiltReactAt_ = nowMs + TILT_REACT_COOLDOWN_MS;
+        annoy_ = fminf(1.2f, annoy_ + 0.15f);
+        // Different expressions depending on whether it was a sharp movement or a slow tilt.
+        uint8_t expr = gyroMag >= GYRO_SHAKE_THR ? EX_DIZZY : EX_CONFUSED;
+        react(expr, 2200, false, true, gyroMag >= GYRO_SHAKE_THR ? "shook it" : "tilted");
       }
     }
+    lastPitchDeg_ = pitchDeg;
     lastImuMag_ = mag;
+  }
+
+  // ---- Audio-reactive behaviors --------------------------------------------------
+  // React only when outside a cooldown window, one event per cooldown period.
+  if (act_ != SHOW && act_ != REACTING && act_ != INFO &&
+      (int32_t)(nowMs - audioReactAt_) >= 0) {
+    float level = s.audioLevel;
+    float floor = s.audioFloor > 0.001f ? s.audioFloor : 0.005f;
+    float ratio = level / floor;
+    // Loud bang (> ~6× floor or absolute > 0.2): startle
+    if (level > AUDIO_BANG_LVL) {
+      audioReactAt_ = nowMs + AUDIO_BANG_COOL_MS;
+      react(EX_DIZZY, 2000, false, true, "a loud noise");
+    }
+    // Voice detected (> ~3× floor for several frames — Listener already sets this flag)
+    else if (s.voice && s.soundDirValid) {
+      audioReactAt_ = nowMs + AUDIO_VOICE_COOL_MS;
+      face_->lookAt((-s.soundDir / 60.0f), 0.05f, 1200);
+      react(EX_CURIOUS, 1800, false, false, "it heard someone");
+    }
+    // Soft ambient presence (above floor but below voice): ears twitch toward source
+    else if (ratio >= AUDIO_WHISPER_RATIO && s.soundDirValid) {
+      audioReactAt_ = nowMs + AUDIO_WHISPER_COOL_MS;
+      face_->lookAt((-s.soundDir / 60.0f), 0.02f, 800);
+      react(EX_LISTENING, 1500, false, false, "it heard something quiet");
+    }
   }
 
   if (s.gesture != G_NONE && act_ != SHOW) {
