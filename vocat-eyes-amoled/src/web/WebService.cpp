@@ -301,7 +301,11 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
     if (tagEnd > n) tagEnd = n;
     uint32_t p = 10;
     while (p + 10 <= tagEnd) {
-      uint32_t fsz = ((uint32_t)data[p + 4] << 24) | ((uint32_t)data[p + 5] << 16) | ((uint32_t)data[p + 6] << 8) | data[p + 7];
+      uint32_t fsz;
+      if (data[3] == 4)  // ID3v2.4: frame sizes are synchsafe
+        fsz = ((data[p + 4] & 0x7f) << 21) | ((data[p + 5] & 0x7f) << 14) | ((data[p + 6] & 0x7f) << 7) | (data[p + 7] & 0x7f);
+      else
+        fsz = ((uint32_t)data[p + 4] << 24) | ((uint32_t)data[p + 5] << 16) | ((uint32_t)data[p + 6] << 8) | data[p + 7];
       if (fsz == 0 || p + 10 + fsz > tagEnd) break;
       if (!memcmp(data + p, "APIC", 4)) {
         uint32_t q = p + 10 + 1;  // skip text encoding
@@ -312,6 +316,7 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
         q += 1;  // picture type
         while (q < p + 10 + fsz && data[q]) q++;  // description (latin1)
         q++;
+        if (q > p + 10 + fsz) q = p + 10 + fsz;
         uint32_t imgLen = (p + 10 + fsz) - q;
         if (imgLen > 0 && q + imgLen <= n) {
           String cp = coverBase + (strstr(mime, "png") ? ".png" : ".jpg");
@@ -319,6 +324,7 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
           if (cf) {
             cf.write(data + q, imgLen);
             cf.close();
+            Serial.printf("mp3: cover %u bytes -> %s\n", (unsigned)imgLen, cp.c_str());
           }
         }
         break;
@@ -337,17 +343,26 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
     free(data);
     return false;
   }
-  static int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+  int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+  static int16_t outBuf[512];
+  uint32_t outN = 0;
   static float mono[1152];
   mp3dec_frame_info_t info;
   uint64_t base = 0, k = 0;
   double step = 1.0;
   int guard = 0;
+  Serial.printf("mp3: %u bytes, audioOff %u\n", (unsigned)n, (unsigned)audioOff);
   while (bytes > 0 && guard++ < 200000) {
     int samples = mp3dec_decode_frame(&dec, buf, bytes, pcm, &info);
-    if (samples <= 0 || info.frame_bytes <= 0) {
+    if ((guard % 50) == 0) Serial.printf("mp3: g%d bytes=%u samples=%d hz=%u fb=%d\n", guard, (unsigned)bytes, samples, info.hz, info.frame_bytes);
+    if (samples <= 0 || info.frame_bytes <= 0 || (uint32_t)info.frame_bytes > bytes) {
       buf++;
       bytes--;
+      continue;  // resync
+    }
+    if (info.hz < 8000) {  // invalid header: skip this frame (avoid step == 0)
+      buf += info.frame_bytes;
+      bytes -= info.frame_bytes;
       continue;
     }
     step = (double)info.hz / 16000.0;
@@ -367,16 +382,35 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
       int iv = (int)(v * 32767.0f);
       if (iv > 32767) iv = 32767;
       if (iv < -32768) iv = -32768;
-      fo.write((uint8_t *)&iv, 2);
+      outBuf[outN++] = (int16_t)iv;
+      if (outN == 512) {
+        fo.write((uint8_t *)outBuf, sizeof(outBuf));
+        outN = 0;
+      }
       k++;
     }
     base += samples;
     buf += info.frame_bytes;
     bytes -= info.frame_bytes;
   }
+  if (outN) fo.write((uint8_t *)outBuf, outN * sizeof(int16_t));
+  Serial.printf("mp3: done %llu samples\n", (unsigned long long)k);
   fo.close();
   free(data);
   return k > 0;
+}
+
+// minimp3 uses a ~16 KB stack scratch; run the decode on a big-stack task so the
+// main loop task never overflows.
+static volatile bool gConvDone = false;
+static volatile bool gConvOk = false;
+static char gConvIn[40], gConvOut[48], gConvCover[48];
+
+static void mp3ConvTask(void *arg) {
+  (void)arg;
+  gConvOk = convertMp3ToVok(gConvIn, gConvOut, gConvCover);
+  gConvDone = true;
+  vTaskDelete(nullptr);
 }
 
 // Called once the upload is complete: convert (if WAV) and store as /audio/<name>.vok.
@@ -401,7 +435,18 @@ static void finalizeUpload(String name) {
   if (riff) {
     ok = convertWavToVok(tmp, out);
   } else if (mp3) {
-    ok = convertMp3ToVok(tmp, out, "/audio/" + name);
+    strncpy(gConvIn, tmp, sizeof(gConvIn) - 1);
+    gConvIn[sizeof(gConvIn) - 1] = 0;
+    strncpy(gConvOut, out.c_str(), sizeof(gConvOut) - 1);
+    gConvOut[sizeof(gConvOut) - 1] = 0;
+    strncpy(gConvCover, ("/audio/" + name).c_str(), sizeof(gConvCover) - 1);
+    gConvCover[sizeof(gConvCover) - 1] = 0;
+    gConvDone = false;
+    gConvOk = false;
+    xTaskCreatePinnedToCore(mp3ConvTask, "mp3conv", 65536, nullptr, 3, nullptr, 1);
+    uint32_t t0 = millis();
+    while (!gConvDone && (millis() - t0) < 20000) delay(10);
+    ok = gConvOk;
   } else {
     ok = LittleFS.rename(tmp, out);  // raw s16le 16 kHz mono
   }
@@ -414,7 +459,7 @@ static void finalizeUpload(String name) {
   }
   if (LittleFS.exists(tmp) && ok) LittleFS.remove(tmp);
   if (ok) {
-    Serial.printf("audio: stored %s (%s)\n", out.c_str(), riff ? "wav->pcm" : "raw");
+    Serial.printf("audio: stored %s (%s)\n", out.c_str(), riff ? "wav->pcm" : (mp3 ? "mp3->pcm" : "raw"));
     sendJson(200, String("{\"ok\":true,\"name\":\"") + name + "\"}");
   } else {
     sendJson(500, "{\"ok\":false,\"error\":\"store failed\"}");
@@ -744,6 +789,31 @@ static void handleApiAudioDelete() {
   sendJson(removed ? 200 : 404, removed ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
 }
 
+static void handleApiAudioCover() {
+  String name = cleanName(server->arg("name"));
+  String jpg = "/audio/" + name + ".jpg";
+  String png = "/audio/" + name + ".png";
+  String path = LittleFS.exists(jpg) ? jpg : (LittleFS.exists(png) ? png : "");
+  if (!path.length()) {
+    sendJson(404, "{\"error\":\"no cover\"}");
+    return;
+  }
+  File f = LittleFS.open(path);
+  if (!f) {
+    sendJson(404, "{\"error\":\"no cover\"}");
+    return;
+  }
+  server->chunkResponseBegin(contentTypeFor(path));
+  uint8_t buf[512];
+  while (f.available()) {
+    size_t n = f.read(buf, sizeof(buf));
+    if (!n) break;
+    server->chunkWrite((const char *)buf, n);
+  }
+  f.close();
+  server->chunkResponseEnd();
+}
+
 // Multipart upload: stream the file to a temp path. The handler is void(); the
 // current chunk is read from server->upload().
 static void handleAudioUpload() {
@@ -946,6 +1016,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/audio/list", handleApiAudioList);
   server->on("/api/audio/play", HTTP_POST, handleApiAudioPlay);
   server->on("/api/audio/delete", HTTP_POST, handleApiAudioDelete);
+  server->on("/api/audio/cover", handleApiAudioCover);
   server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
   server->onNotFound(handleRoot);
   server->begin();
