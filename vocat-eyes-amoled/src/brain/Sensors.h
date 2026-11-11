@@ -19,7 +19,9 @@ enum Gesture : uint8_t {
   G_NONE = 0,
   G_TAP,        // short press, no movement
   G_HOLD,       // long press, no movement
-  G_STROKE,     // movement while pressed
+  G_STROKE,     // movement while pressed (generic)
+  G_SWIPE_DOWN, // net upward finger travel > 20 FU  → scroll down in menus
+  G_SWIPE_UP,   // net downward finger travel > 20 FU → scroll up in menus
 };
 
 // One consolidated sensor snapshot for the Brain.
@@ -40,6 +42,7 @@ struct SensorState {
   float touchX = 0.0f, touchY = 0.0f;
   Gesture gesture = G_NONE;
   float gestureX = 0.0f, gestureY = 0.0f;
+  float strokeLength = 0.0f;  // cumulative travel during a stroke/swipe (face units)
 
   // Battery (AXP2101) - uses hw/Battery.h BatteryState
   BatteryState battery;
@@ -82,6 +85,8 @@ class Sensors {
   // touch gesture detection
   uint32_t touchDownMs_ = 0;
   float touchStartX_ = 0, touchStartY_ = 0;
+  float strokeLen_ = 0.0f;      // cumulative travel while finger is down
+  float lastTouchX_ = 0, lastTouchY_ = 0;  // previous touch pos for per-frame delta
   bool touchWasDown_ = false;
 };
 

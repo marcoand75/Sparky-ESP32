@@ -97,6 +97,23 @@
 #define BTN_Y             (LCD_HEIGHT - BTN_BAR_HEIGHT / 2)
 #define BTN_RADIUS        20                // button touch radius
 
+// ---- Physical side buttons (right edge of board) ----------------------------------
+// GPIO0 = BOOT button (active LOW, pull-up). Shared with USB download mode; safe
+// to read during normal operation since the button pulls to GND only when pressed.
+// GPIO1 = POWER button (active LOW, pull-up). This pin is muxed with SDMMC_CMD;
+// reading it works because the expander controls SD_CS via bit-7 and the SDMMC
+// peripheral never asserts the pin itself — the vendor ESP-IDF example uses the
+// same configuration.
+#define PIN_BUTTON_BOOT     0
+#define PIN_BUTTON_POWER    1
+#define BUTTON_DEBOUNCE_MS  200           // minimum interval between physical-button events
+
+// ---- IMU reaction thresholds ----------------------------------------------------
+// Tilt angle from upright that triggers a reaction (degrees).
+#define TILT_REACT_DEG     25.0f
+// Minimum acceleration magnitude delta to count as a shake (m/s²).
+#define SHAKE_THRESHOLD    3.0f
+
 // ---- Behaviour -------------------------------------------------------------------
 #define T_DARK_TO_SLEEP_MS  8000UL
 #define T_BORED_MS       (2UL * 60 * 1000)

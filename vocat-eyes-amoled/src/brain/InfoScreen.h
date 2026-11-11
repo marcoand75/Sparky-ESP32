@@ -8,7 +8,8 @@
 
 namespace InfoScreen {
 // `net`: the Wi-Fi line under the battery (IP or why not); `netOk` paints it green.
-void draw(Canvas &c, const SensorState &s, float time, const char *net = nullptr, bool netOk = false);
+// `sdMounted`: true when the SD card is present and accessible.
+void draw(Canvas &c, const SensorState &s, float time, const char *net = nullptr, bool netOk = false, bool sdMounted = false);
 }
 
 #endif

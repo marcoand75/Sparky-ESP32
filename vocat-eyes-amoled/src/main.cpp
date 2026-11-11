@@ -56,6 +56,14 @@ static uint32_t infoSince = 0;
 static bool wasInfo = false;
 static float light = 0.0f;  // backlight, smoothed
 
+// ---- physical side buttons ---------------------------------------------------------
+// GPIO0 (BOOT): press → back/close menu, same as left touch button
+// GPIO1 (POWER): press → request info screen (same as long-press on glass)
+// Active LOW with pull-up; debounced to avoid double-triggering.
+static bool physBtnLastBoot = true;
+static bool physBtnLastPower = true;
+static uint32_t physBtnDebounceMs = 0;
+
 // ---- serial console -----------------------------------------------------------------
 //   <expression>      go to that face (try: happy, love, furious, asleep ...)
 //   act <name>        play an act (try: rainbow, aquarium, pacman, radar ...)
@@ -373,6 +381,38 @@ void loop() {
     }
   }
 
+  // Physical side buttons (active LOW with pull-up).
+  bool bootNow = digitalRead(PIN_BUTTON_BOOT) == LOW;
+  bool powerNow = digitalRead(PIN_BUTTON_POWER) == LOW;
+  bool physBootPressed = !bootNow && physBtnLastBoot && (now - physBtnDebounceMs) > BUTTON_DEBOUNCE_MS;
+  bool physPowerPressed = !powerNow && physBtnLastPower && (now - physBtnDebounceMs) > BUTTON_DEBOUNCE_MS;
+  physBtnLastBoot = bootNow;
+  physBtnLastPower = powerNow;
+  if (physBootPressed || physPowerPressed) physBtnDebounceMs = now;
+  if (physBootPressed) {
+    // Same as left touch button: close menus or open settings.
+    if (wifiSetup.active()) {
+      wifiSetup.cancel();
+    } else if (settingsScreen.active()) {
+      settingsScreen.close();
+    } else if (talk.active()) {
+      talk.stop();
+    } else {
+      settingsScreen.open();
+    }
+  }
+  if (physPowerPressed) {
+    // Same as long-press on glass: show info screen.
+    brain.requestInfo("physical POWER button");
+  }
+
+  // Swipe gestures on the glass: DOWN → info screen, UP → open settings (convenient when settings are closed).
+  if (s.gesture == G_SWIPE_DOWN && !wifiSetup.active() && !settingsScreen.active()) {
+    brain.requestInfo("swipe down");
+  } else if (s.gesture == G_SWIPE_UP && !wifiSetup.active() && !settingsScreen.active() && !brain.showInfo()) {
+    settingsScreen.open();
+  }
+
   // a tap on the clock screen opens the settings; they own the glass until they close
   if (!wifiSetup.active() && !settingsScreen.active() && brain.showInfo() && s.gesture == G_TAP) {
     settingsScreen.open();
@@ -416,7 +456,8 @@ void loop() {
   bool info = brain.showInfo();
   if (info && !wasInfo) infoSince = now;
   wasInfo = info;
-  if (info) InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, gemini.wifiInfo(), gemini.wifiConnected());
+  if (info) InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, gemini.wifiInfo(), gemini.wifiConnected(),
+                             SD_MMC.cardSize() > 0);
   else {
     face.render(canvas);
     MicIcon::draw(canvas, talk.state(), now);

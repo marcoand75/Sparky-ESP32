@@ -394,6 +394,30 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     return;
   }
 
+  // ---- IMU reactions: tilt and shake ----------------------------------------------
+  if (s.imuValid && act_ != SHOW && act_ != REACTING && act_ != INFO) {
+    // Pitch angle from gravity: positive = device tilted forward (top towards user).
+    float pitchDeg = atan2f(s.accelX, sqrtf(s.accelY * s.accelY + s.accelZ * s.accelZ)) * (180.0f / 3.14159265f);
+    if (fabsf(pitchDeg) >= TILT_REACT_DEG) {
+      if ((int32_t)(nowMs - tiltReactAt_) >= 0) {
+        tiltReactAt_ = nowMs + 4000;  // debounce: once every 4 s
+        annoy_ = fminf(1.2f, annoy_ + 0.2f);
+        react(EX_SURPRISED, 2200, false, true, "tilted too much");
+      }
+    }
+    // Shake detection: rapid change in total acceleration magnitude.
+    float mag = sqrtf(s.accelX * s.accelX + s.accelY * s.accelY + s.accelZ * s.accelZ);
+    float delta = fabsf(mag - lastImuMag_);
+    if (delta >= SHAKE_THRESHOLD && mag > 0.5f) {
+      if ((int32_t)(nowMs - shakeReactAt_) >= 0) {
+        shakeReactAt_ = nowMs + 3000;  // debounce: once every 3 s
+        social_ = fminf(1.0f, social_ + 0.1f);
+        react(EX_EXCITED, 2500, false, true, "shook it");
+      }
+    }
+    lastImuMag_ = mag;
+  }
+
   if (s.gesture != G_NONE && act_ != SHOW) {
     if (aloneBefore > T_LONELY_MS && s.gesture != G_HOLD) {
       // Somebody came back after a long time alone.

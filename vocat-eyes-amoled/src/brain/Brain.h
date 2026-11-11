@@ -109,6 +109,9 @@ class Brain {
 
   bool voice_ = false;
   uint8_t chirp_ = CH_NONE;
+  // IMU reactions: debounce timers and last known acceleration magnitude.
+  uint32_t tiltReactAt_ = 0, shakeReactAt_ = 0;
+  float lastImuMag_ = 0.0f;
 };
 
 #endif

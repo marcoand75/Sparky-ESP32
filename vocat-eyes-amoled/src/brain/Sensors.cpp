@@ -103,6 +103,16 @@ void Sensors::update(uint32_t nowMs) {
     touchStartX_ = state_.touchX;
     touchStartY_ = state_.touchY;
     state_.gesture = G_NONE;
+    strokeLen_ = 0.0f;
+    lastTouchX_ = state_.touchX;
+    lastTouchY_ = state_.touchY;
+  } else if (state_.touching && touchWasDown_) {
+    // Accumulate cumulative travel while finger stays down (for swipe detection).
+    float dx = state_.touchX - lastTouchX_;
+    float dy = state_.touchY - lastTouchY_;
+    strokeLen_ += sqrtf(dx * dx + dy * dy);
+    lastTouchX_ = state_.touchX;
+    lastTouchY_ = state_.touchY;
   } else if (!state_.touching && touchWasDown_) {
     touchWasDown_ = false;
     uint32_t held = nowMs - touchDownMs_;
@@ -111,12 +121,23 @@ void Sensors::update(uint32_t nowMs) {
     // MOVE_PX is a distance in pixels, the gesture works in face units
     float limit = MOVE_PX / FU_PX;
 
+    state_.strokeLength = strokeLen_;
+
     if (held >= HOLD_MS) {
       state_.gesture = G_HOLD;
       state_.gestureX = touchStartX_;
       state_.gestureY = touchStartY_;
     } else if (dx * dx + dy * dy > limit * limit) {
-      state_.gesture = G_STROKE;
+      // Distinguish vertical swipes from generic strokes for menu scrolling.
+      // Vertical displacement threshold: 20 face units (~58 px).
+      // Horizontal must be smaller than vertical so pure up/down scrolls are
+      // not misclassified as swipes when the user intended a long drag.
+      const float SWIPE_THRESH = 20.0f;
+      if (fabsf(dy) >= SWIPE_THRESH && fabsf(dy) > fabsf(dx)) {
+        state_.gesture = (dy < 0) ? G_SWIPE_UP : G_SWIPE_DOWN;
+      } else {
+        state_.gesture = G_STROKE;
+      }
       state_.gestureX = touchStartX_;
       state_.gestureY = touchStartY_;
     } else {

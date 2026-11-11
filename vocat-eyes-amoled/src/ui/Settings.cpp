@@ -127,6 +127,19 @@ void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
     return;
   }
   hot_ = s.touching ? rowAt(s.touchX, s.touchY) : -1;
+  // Swipe navigation: up = previous item/page, down = next item/page.
+  if (s.gesture == G_SWIPE_UP) {
+    flashItem_ = -1;
+    page_ = (page_ + PAGES - 1) % PAGES;
+    Serial.println("settings: swipe up");
+    return;
+  }
+  if (s.gesture == G_SWIPE_DOWN) {
+    flashItem_ = -1;
+    page_ = (page_ + 1) % PAGES;
+    Serial.println("settings: swipe down");
+    return;
+  }
   if (s.gesture != G_TAP) return;
   int item = rowAt(s.gestureX, s.gestureY);
   if (item == -2) {
