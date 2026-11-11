@@ -8,10 +8,11 @@
 #include "../core/MathUtil.h"
 #include "../voice/GeminiLive.h"
 
-// Everything in face units: the screen is 368x448, button bar at bottom (48px)
+// Everything in face units, like the original: the 128 unit wide stage is
+// centred on (64, 40). Pixel values here would put the whole screen off the
+// right edge of the glass.
 namespace {
-const float CX = 184.0f;
-const float CY = 200.0f;  // center of usable area (above button bar)
+const float CX = DISC_CX, CY = DISC_CY;
 const float KEY_W = 10.8f, KEY_H = 10.6f, ROW_PITCH = 12.2f, ROW0_Y = 25.0f;
 const Rgb KEY_BG = 0x1E2534, KEY_HOT = 0x35E0FF, FIELD_BG = 0x0E1218;
 
@@ -23,7 +24,8 @@ const char *LAYER_ROWS[3][3] = {
 const char *LAYER_ROW3[3] = {"zxcvbnm", "ZXCVBNM", "~`"};
 
 bool inScreen(float x, float y) {
-  return x >= 0 && x < 368.0f && y >= 0 && y < 400.0f;  // above button bar
+  // The whole stage is usable (the button bar at the bottom is drawn over it).
+  return x >= 0.0f && x < 128.0f && y >= -24.0f && y < 104.0f;
 }
 }  // namespace
 
@@ -251,7 +253,9 @@ void WifiSetup::drawList(Canvas &c, uint32_t nowMs) {
     int idx = page_ * PER_PAGE + i;
     if (idx >= netCount_) break;
     float y = 16.0f + i * 10.0f;
-    float half = 160.0f;  // half screen width
+    float d = y + 4.0f - CY;
+    float rr = DISC_R;
+    float half = (d * d < rr * rr) ? sqrtf(rr * rr - d * d) - 4.0f : 0.0f;
     bool hot = hotItem_ == idx;
     c.fillRoundRect(CX - half, y, half * 2.0f, 9.0f, 2.5f, hot ? Paint(KEY_HOT, 0.35f) : Paint(KEY_BG));
     char name[20];

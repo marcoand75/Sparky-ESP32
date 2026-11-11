@@ -334,17 +334,20 @@ void loop() {
   sensors.update(now);
   const SensorState &s = sensors.state();
 
-  // Check on-screen buttons
+  // Check on-screen buttons. The action runs on the press edge only: keeping
+  // the finger down must not toggle the screens over and over, and the next
+  // tap on the same button has to be seen as a new press.
   TouchButton btn = BTN_NONE;
   static TouchButton lastBtn = BTN_NONE;
-  if (s.touching) {
-    btn = Touch::hitButton((int16_t)Canvas::toPxX(s.touchX), (int16_t)Canvas::toPxY(s.touchY));
-    if (btn != lastBtn) {
-      Serial.printf("button: %s (touch %d,%d px)\n",
-                    btn == BTN_LEFT ? "LEFT" : btn == BTN_RIGHT ? "RIGHT" : "none",
-                    (int)Canvas::toPxX(s.touchX), (int)Canvas::toPxY(s.touchY));
-      lastBtn = btn;
-    }
+  if (s.touching) btn = Touch::hitButton((int16_t)Canvas::toPxX(s.touchX), (int16_t)Canvas::toPxY(s.touchY));
+  bool pressed = (btn != BTN_NONE && btn != lastBtn);
+  if (btn != lastBtn) {
+    Serial.printf("button: %s (touch %d,%d px)\n",
+                  btn == BTN_LEFT ? "LEFT" : btn == BTN_RIGHT ? "RIGHT" : "none",
+                  (int)Canvas::toPxX(s.touchX), (int)Canvas::toPxY(s.touchY));
+    lastBtn = btn;
+  }
+  if (pressed) {
     if (btn == BTN_LEFT) {
       // Left button: back/menu
       if (wifiSetup.active()) {

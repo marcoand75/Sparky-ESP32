@@ -58,8 +58,10 @@ void Settings::save() const {
 
 // ---- the screen ---------------------------------------------------------------------------
 namespace {
-const float CX = 184.0f;
-const float CY = 200.0f;
+// FACE UNITS, like the original: the 128 unit wide stage is centred on (64, 40).
+// The drawing API takes face units, so pixel values here would put the whole
+// menu off the right edge of the glass.
+const float CX = DISC_CX, CY = DISC_CY;
 const Rgb ROW_BG = 0x1E2534, ROW_HOT = 0x2F6F8A;
 const float ROW0_Y = 15.0f, ROW_PITCH = 10.0f, ROW_H = 9.0f;
 const char *const LABELS[] = {"Volumen", "Brillo", "Voz", "Wi-Fi", "Hi ESP", "Sonidos", "Autonomo", "Fin charla"};
@@ -67,7 +69,7 @@ const int PAGES = (SettingsScreen::ITEM_COUNT + 4) / 5;
 
 float rowHalf(float y) {
   float d = y + ROW_H * 0.5f - CY;
-  float r = 160.0f;  // half screen width for rectangular display
+  float r = DISC_R;
   if (d * d > r * r) return 0;
   return sqrtf(r * r - d * d) - 5.0f;
 }

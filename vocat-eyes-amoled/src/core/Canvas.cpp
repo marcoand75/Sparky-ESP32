@@ -41,6 +41,9 @@ void unitAt(float angle, float &c, float &s) {
 
 inline uint16_t tileMask(int x0, int x1) {
   int t0 = x0 / TILE_PX, t1 = x1 / TILE_PX;
+  if (t0 > TILES_W - 1) t0 = TILES_W - 1;
+  if (t1 > TILES_W - 1) t1 = TILES_W - 1;
+  if (t1 < t0) t1 = t0;
   return (uint16_t)(((1u << (t1 + 1)) - 1u) & ~((1u << t0) - 1u));
 }
 
@@ -85,8 +88,16 @@ void Canvas::clear() {
       }
       int start = tx;
       while (tx < TILES_W && (m & (1u << tx))) tx++;
-      size_t bytes = (size_t)(tx - start) * TILE_PX * sizeof(uint16_t);
-      for (int y = ty * TILE_PX; y < (ty + 1) * TILE_PX; y++) memset(fb_ + y * SCREEN_W + start * TILE_PX, 0, bytes);
+      // The last tile of a row is only half full: never touch memory past the
+      // right edge of the glass.
+      int x0 = start * TILE_PX;
+      int xe = tx * TILE_PX;
+      if (xe > SCREEN_W) xe = SCREEN_W;
+      size_t bytes = (size_t)(xe - x0) * sizeof(uint16_t);
+      int y0 = ty * TILE_PX;
+      int y1 = y0 + TILE_PX - 1;
+      if (y1 > SCREEN_H - 1) y1 = SCREEN_H - 1;
+      for (int y = y0; y <= y1; y++) memset(fb_ + (size_t)y * SCREEN_W + x0, 0, bytes);
     }
   }
 }

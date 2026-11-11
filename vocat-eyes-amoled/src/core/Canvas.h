@@ -43,8 +43,11 @@
 #define DISC_R 64.0f
 
 #define TILE_PX 24
-#define TILES_W (SCREEN_W / TILE_PX)  // 15 tiles wide (368/24 ≈ 15.33)
-#define TILES_H (SCREEN_H / TILE_PX)  // 18 tiles high (448/24 ≈ 18.66)
+// The grid has to cover every pixel of the glass: 368 = 15*24 + 8 and
+// 448 = 18*24 + 16, so the last tile of a row and of a column is only half
+// full. Leaving them out would freeze the pixels under them on the screen.
+#define TILES_W ((SCREEN_W + TILE_PX - 1) / TILE_PX)  // 16 tiles wide
+#define TILES_H ((SCREEN_H + TILE_PX - 1) / TILE_PX)  // 19 tiles high
 #define TILES (TILES_W > TILES_H ? TILES_W : TILES_H)  // max for array size
 
 // How a shape is filled: one color, or a vertical gradient between two rows.

@@ -22,13 +22,18 @@ uint32_t AmoledLcd::push(const Canvas &c) {
   const uint16_t *px = c.pixels();
   if (!px) return 0;
   uint32_t bytes = 0;
-  for (int ty = 0; ty < TILES; ty++) {
-    uint16_t m = first_ ? 0x7FFF : c.changedTiles(ty);
-    for (int tx = 0; tx < TILES; tx++) {
+  for (int ty = 0; ty < TILES_H; ty++) {
+    uint16_t m = first_ ? 0xFFFF : c.changedTiles(ty);
+    for (int tx = 0; tx < TILES_W; tx++) {
       if (!(m & (1u << tx))) continue;
-      for (int y = ty * TILE_PX; y < (ty + 1) * TILE_PX; y++)
-        for (int x = tx * TILE_PX; x < (tx + 1) * TILE_PX; x++) emuHw.lcd[y * SCREEN_W + x] = px[y * SCREEN_W + x];
-      bytes += TILE_PX * TILE_PX * 2;
+      // The last tile of a row and of a column is only half full.
+      int x0 = tx * TILE_PX, x1 = x0 + TILE_PX - 1;
+      if (x1 > SCREEN_W - 1) x1 = SCREEN_W - 1;
+      int y0 = ty * TILE_PX, y1 = y0 + TILE_PX - 1;
+      if (y1 > SCREEN_H - 1) y1 = SCREEN_H - 1;
+      for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) emuHw.lcd[y * SCREEN_W + x] = px[y * SCREEN_W + x];
+      bytes += (uint32_t)(x1 - x0 + 1) * (uint32_t)(y1 - y0 + 1) * 2;
     }
   }
   first_ = false;
@@ -97,7 +102,7 @@ uint32_t AmoledLcd::push(const Canvas &c) {
   bool dirty[SCREEN_H];
   for (int y = 0; y < SCREEN_H; y++) dirty[y] = false;
   for (int ty = 0; ty < TILES_H; ty++) {
-    uint16_t m = first_ ? 0x7FFF : c.changedTiles(ty);
+    uint16_t m = first_ ? 0xFFFF : c.changedTiles(ty);
     if (!m) continue;
     int y0 = ty * TILE_PX;
     int y1 = y0 + TILE_PX - 1;

@@ -5,15 +5,19 @@
 
 #include <stdint.h>
 
+#include "../../Config.h"
 #include "../core/Canvas.h"
 #include "../voice/Talk.h"
 
 namespace MicIcon {
 
-// Position in face units (the screen is 368x448, button bar at bottom)
-const float X = 184.0f;
-const float Y = 424.0f;  // in the button bar area
-const float HIT_R = 20.0f;  // generous: a fingertip is wide
+// Position in FACE UNITS (the drawing API takes face units, not pixels).
+// The microphone sits in the bottom bar, between the two touch buttons: the
+// middle of the glass in pixels is the middle of the 128 unit stage in face
+// units, and the bar row is the row of the buttons.
+const float X = Canvas::fromPxX(SCREEN_W * 0.5f);  // 64 units = 184 px
+const float Y = Canvas::fromPxY(BTN_Y);            // 102.6 units = 424 px
+const float HIT_R = 12.0f;  // generous: a fingertip is wide
 
 bool hit(float x, float y);
 void draw(Canvas &c, Talk::State state, uint32_t nowMs);
