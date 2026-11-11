@@ -185,6 +185,18 @@ void Brain::dismissInfo() {
   goRest("info dismissed");
 }
 
+void Brain::setPlaybackHold(bool on) {
+  if (on == playbackHold_) return;
+  playbackHold_ = on;
+  if (on) {
+    int act = Acts::find("Headphones");
+    if (act < 0) act = Acts::find("Notify");
+    if (act >= 0) forceAct(act);
+  } else {
+    goRest("audio done");
+  }
+}
+
 void Brain::forceAct(int act) {
   if (act < 0 || act >= Acts::count()) return;
   if (act_ == INFO) face_->setCurtain(false);
@@ -247,6 +259,9 @@ void Brain::onTouch(const SensorState &s) {
 // ---------------------------------------------------------------------------------
 void Brain::update(const SensorState &s, uint32_t nowMs) {
   now_ = nowMs;
+  // While a clip is playing, hold the "playing audio" act (headphones) and skip
+  // the autonomous/idle logic so the expression stays until playback ends.
+  if (playbackHold_) return;
   if (!started_) {
     started_ = true;
     lastMs_ = nowMs;

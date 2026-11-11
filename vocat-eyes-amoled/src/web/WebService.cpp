@@ -8,6 +8,7 @@
 #include <LittleFS.h>
 #include <FS.h>
 #include <SD_MMC.h>
+#include <WiFiClientSecure.h>
 #include <math.h>
 
 #include "../brain/Sensors.h"
@@ -15,9 +16,14 @@
 #include "../ui/Settings.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
+#include "../voice/GeminiLive.h"
+#include "ChartJs.h"
+#define MINIMP3_IMPLEMENTATION
+#include <minimp3.h>
 
 static WebServer *server = nullptr;
 static Sensors *sensors_ = nullptr;
+static GeminiLive *gemini_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
 
 // Defined at the bottom of this file (large PROGMEM page).
@@ -141,6 +147,16 @@ static bool startPlayback(const String &name) {
 
 // Convert a PCM16 WAV to raw s16le 16 kHz mono. Supports mono/stereo and any rate
 // (linear resample). Falls back to a direct copy for the fast path.
+static float decodeSample(const uint8_t *p, uint16_t bits) {
+  switch (bits) {
+    case 8:  return ((int)p[0] - 128) / 128.0f;
+    case 16: { int16_t v = (int16_t)(p[0] | (p[1] << 8)); return v / 32768.0f; }
+    case 24: { int32_t v = (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)); if (v & 0x800000) v |= ~0xFFFFFF; return v / 8388608.0f; }
+    case 32: { int32_t v = (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24)); return v / 2147483648.0f; }
+    default: return 0.0f;
+  }
+}
+
 static bool convertWavToVok(const String &in, const String &out) {
   File fi = LittleFS.open(in, "r");
   if (!fi) return false;
@@ -157,13 +173,15 @@ static bool convertWavToVok(const String &in, const String &out) {
     uint32_t sz = (uint32_t)ck[4] | ((uint32_t)ck[5] << 8) | ((uint32_t)ck[6] << 16) | ((uint32_t)ck[7] << 24);
     uint32_t pos = fi.position();
     if (!memcmp(ck, "fmt ", 4)) {
-      uint8_t f[16];
-      uint32_t rd = sz < 16 ? sz : 16;
+      uint8_t f[40];
+      uint32_t rd = sz < 40 ? sz : 40;
       if (fi.read(f, rd) != rd) break;
       fmt = (uint16_t)f[0] | ((uint16_t)f[1] << 8);
       ch = (uint16_t)f[2] | ((uint16_t)f[3] << 8);
       rate = (uint32_t)f[4] | ((uint32_t)f[5] << 8) | ((uint32_t)f[6] << 16) | ((uint32_t)f[7] << 24);
       bits = (uint16_t)f[14] | ((uint16_t)f[15] << 8);
+      // WAVE_FORMAT_EXTENSIBLE: the real format is the first 2 bytes of the SubFormat GUID.
+      if (fmt == 0xFFFE && rd >= 26) fmt = (uint16_t)f[24] | ((uint16_t)f[25] << 8);
     } else if (!memcmp(ck, "data", 4)) {
       dataOff = pos;
       dataLen = sz;
@@ -172,7 +190,9 @@ static bool convertWavToVok(const String &in, const String &out) {
     fi.seek(pos + sz + (sz & 1));
   }
   fi.close();
-  if (!dataOff || !rate || !ch || bits != 16 || fmt != 1) return false;
+  if (!dataOff || !rate || !ch || bits == 0 || fmt != 1) return false;
+  uint16_t bytes = bits / 8;
+  if (bytes < 1) return false;
 
   fi = LittleFS.open(in, "r");
   fi.seek(dataOff);
@@ -193,16 +213,24 @@ static bool convertWavToVok(const String &in, const String &out) {
     free(raw);
     return false;
   }
-  int16_t *samples = (int16_t *)raw;
-  uint32_t frames = len / (2 * ch);
+  uint32_t frames = len / ((uint32_t)bytes * ch);
   File fo = LittleFS.open(out, "w");
   if (!fo) {
     free(raw);
     return false;
   }
-  if (frames < 2 || (rate == 16000 && ch == 1)) {
-    fo.write(raw, len);  // already 16 kHz mono (or too short to resample)
-  } else {
+  if (rate == 16000 && ch == 1 && bits == 16) {
+    fo.write(raw, len);  // already 16 kHz mono 16-bit
+    fo.close();
+    free(raw);
+    return true;
+  }
+  if (frames < 2) {
+    fo.close();
+    free(raw);
+    return false;
+  }
+  {
     float *mono = (float *)malloc(sizeof(float) * frames);
     if (!mono) {
       fo.close();
@@ -211,11 +239,11 @@ static bool convertWavToVok(const String &in, const String &out) {
     }
     for (uint32_t i = 0; i < frames; i++) {
       if (ch == 1) {
-        mono[i] = samples[i] / 32768.0f;
+        mono[i] = decodeSample(raw + i * bytes, bits);
       } else {
         float s = 0;
-        for (uint16_t c = 0; c < ch; c++) s += samples[i * ch + c];
-        mono[i] = s / (ch * 32768.0f);
+        for (uint16_t c = 0; c < ch; c++) s += decodeSample(raw + (i * ch + c) * bytes, bits);
+        mono[i] = s / ch;
       }
     }
     double ratio = (double)rate / 16000.0;
@@ -245,6 +273,112 @@ static bool convertWavToVok(const String &in, const String &out) {
   return true;
 }
 
+// Decode an MP3 to 16 kHz mono s16le, and save the ID3v2 APIC cover next to it.
+static bool convertMp3ToVok(const String &in, const String &out, const String &coverBase) {
+  File fi = LittleFS.open(in, "r");
+  if (!fi) return false;
+  uint32_t n = fi.size();
+  if (n < 16 || n > 4u * 1024 * 1024) {
+    fi.close();
+    return false;
+  }
+  uint8_t *data = (uint8_t *)malloc(n);
+  if (!data) {
+    fi.close();
+    return false;
+  }
+  if (fi.read(data, n) != n) {
+    free(data);
+    fi.close();
+    return false;
+  }
+  fi.close();
+
+  uint32_t audioOff = 0;
+  if (n > 10 && data[0] == 'I' && data[1] == 'D' && data[2] == '3') {
+    uint32_t tagSize = ((data[6] & 0x7f) << 21) | ((data[7] & 0x7f) << 14) | ((data[8] & 0x7f) << 7) | (data[9] & 0x7f);
+    uint32_t tagEnd = 10 + tagSize;
+    if (tagEnd > n) tagEnd = n;
+    uint32_t p = 10;
+    while (p + 10 <= tagEnd) {
+      uint32_t fsz = ((uint32_t)data[p + 4] << 24) | ((uint32_t)data[p + 5] << 16) | ((uint32_t)data[p + 6] << 8) | data[p + 7];
+      if (fsz == 0 || p + 10 + fsz > tagEnd) break;
+      if (!memcmp(data + p, "APIC", 4)) {
+        uint32_t q = p + 10 + 1;  // skip text encoding
+        char mime[32] = {0};
+        uint32_t m = 0;
+        while (q < p + 10 + fsz && data[q] && m < sizeof(mime) - 1) mime[m++] = data[q++];
+        q++;     // null
+        q += 1;  // picture type
+        while (q < p + 10 + fsz && data[q]) q++;  // description (latin1)
+        q++;
+        uint32_t imgLen = (p + 10 + fsz) - q;
+        if (imgLen > 0 && q + imgLen <= n) {
+          String cp = coverBase + (strstr(mime, "png") ? ".png" : ".jpg");
+          File cf = LittleFS.open(cp, "w");
+          if (cf) {
+            cf.write(data + q, imgLen);
+            cf.close();
+          }
+        }
+        break;
+      }
+      p += 10 + fsz;
+    }
+    audioOff = tagEnd;
+  }
+
+  mp3dec_t dec;
+  mp3dec_init(&dec);
+  const uint8_t *buf = data + audioOff;
+  uint32_t bytes = (audioOff < n) ? (n - audioOff) : 0;
+  File fo = LittleFS.open(out, "w");
+  if (!fo) {
+    free(data);
+    return false;
+  }
+  static int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+  static float mono[1152];
+  mp3dec_frame_info_t info;
+  uint64_t base = 0, k = 0;
+  double step = 1.0;
+  int guard = 0;
+  while (bytes > 0 && guard++ < 200000) {
+    int samples = mp3dec_decode_frame(&dec, buf, bytes, pcm, &info);
+    if (samples <= 0 || info.frame_bytes <= 0) {
+      buf++;
+      bytes--;
+      continue;
+    }
+    step = (double)info.hz / 16000.0;
+    uint16_t ch = info.channels ? info.channels : 1;
+    for (int i = 0; i < samples && i < 1152; i++) {
+      mono[i] = (ch == 1) ? pcm[i] / 32768.0f : (pcm[2 * i] + pcm[2 * i + 1]) / 65536.0f;
+    }
+    while ((double)k * step < (double)(base + samples)) {
+      double idx = (double)k * step - (double)base;
+      if (idx < 0) idx = 0;
+      uint32_t i0 = (uint32_t)idx;
+      float frac = (float)(idx - i0);
+      if (i0 >= (uint32_t)samples) i0 = samples - 1;
+      float s0 = mono[i0];
+      float s1 = (i0 + 1 < (uint32_t)samples) ? mono[i0 + 1] : mono[samples - 1];
+      float v = s0 * (1.0f - frac) + s1 * frac;
+      int iv = (int)(v * 32767.0f);
+      if (iv > 32767) iv = 32767;
+      if (iv < -32768) iv = -32768;
+      fo.write((uint8_t *)&iv, 2);
+      k++;
+    }
+    base += samples;
+    buf += info.frame_bytes;
+    bytes -= info.frame_bytes;
+  }
+  fo.close();
+  free(data);
+  return k > 0;
+}
+
 // Called once the upload is complete: convert (if WAV) and store as /audio/<name>.vok.
 static void finalizeUpload(String name) {
   name = cleanName(name);
@@ -260,18 +394,23 @@ static void finalizeUpload(String name) {
     fi.close();
   }
   bool riff = !memcmp(h, "RIFF", 4);
+  bool mp3 = (h[0] == 'I' && h[1] == 'D' && h[2] == '3') || (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0);
   String out = "/audio/" + name + ".vok";
   if (LittleFS.exists(out)) LittleFS.remove(out);
   bool ok = false;
   if (riff) {
     ok = convertWavToVok(tmp, out);
+  } else if (mp3) {
+    ok = convertMp3ToVok(tmp, out, "/audio/" + name);
   } else {
     ok = LittleFS.rename(tmp, out);  // raw s16le 16 kHz mono
   }
   if (!ok) {
-    // Last resort: keep the raw bytes so the user still gets the clip.
-    if (LittleFS.exists(out)) LittleFS.remove(out);
-    ok = LittleFS.rename(tmp, out);
+    // A WAV that could not be converted must be rejected: storing it raw would
+    // make it play at 16 kHz (slow, distorted, header noise).
+    if (LittleFS.exists(tmp)) LittleFS.remove(tmp);
+    sendJson(415, "{\"ok\":false,\"error\":\"unsupported wav format (use PCM 8/16/24/32-bit)\"}");
+    return;
   }
   if (LittleFS.exists(tmp) && ok) LittleFS.remove(tmp);
   if (ok) {
@@ -289,6 +428,12 @@ static void handleRoot() {
   server->send_P(200, "text/html", kHtmlPage);
 }
 
+static void handleChartJs() {
+  if (!server) return;
+  server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->send_P(200, "text/javascript", kChartJs);
+}
+
 static void handleApiInfo() {
   if (!sensors_) {
     sendJson(503, "{\"error\":\"no sensors\"}");
@@ -298,15 +443,24 @@ static void handleApiInfo() {
   JsonDocument doc;
   doc["device"] = "voki-esp32s3";
   doc["fw"] = "1.0.0";
+  doc["uptime"] = (uint32_t)(millis() / 1000);
   doc["heap"] = ESP.getFreeHeap();
+  doc["heapMin"] = ESP.getMinFreeHeap();
+  doc["psram"] = ESP.getFreePsram();
   doc["rtcValid"] = s.rtcValid;
   doc["time"] = String((int)s.clock.hour) + ":" + (s.clock.minute < 10 ? "0" : "") + String((int)s.clock.minute);
   doc["netOk"] = WiFi.status() == WL_CONNECTED;
   doc["ip"] = WiFi.localIP().toString();
+  doc["rssi"] = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+  doc["ssid"] = WiFi.SSID();
+  doc["sdTotal"] = (uint32_t)(SD_MMC.totalBytes() / 1024);
+  doc["sdUsed"] = (uint32_t)(SD_MMC.usedBytes() / 1024);
   doc["batteryValid"] = s.battery.valid;
   doc["batteryPct"] = s.battery.percent;
   doc["batteryMv"] = s.battery.millivolts;
   doc["charging"] = s.battery.charging;
+  doc["imuValid"] = s.imuValid;
+  doc["micLevel"] = s.audioLevel;
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -583,14 +737,167 @@ static void handleAudioUploadDone() {
   finalizeUpload(queryName());
 }
 
-void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
+// ---- Assistant / profiles ------------------------------------------------------------
+static String nvsGet(const char *ns, const char *key, const char *def = "") {
+  Preferences p;
+  if (!p.begin(ns, true)) return def;
+  String s = p.getString(key, def);
+  p.end();
+  return s;
+}
+static void nvsSet(const char *ns, const char *key, const String &v) {
+  Preferences p;
+  if (!p.begin(ns, false)) return;
+  p.putString(key, v);
+  p.end();
+}
+
+// Minimal HTTPS GET returning the body (after the header block) and status code.
+static bool httpGetJson(const String &url, const String &path, const String &key, String &body, int &code) {
+  int p = url.indexOf("://");
+  if (p < 0) return false;
+  bool https = url.substring(0, p) == "https";
+  String rest = url.substring(p + 3);
+  String host = rest, base = "";
+  int sl = rest.indexOf('/');
+  if (sl >= 0) {
+    host = rest.substring(0, sl);
+    base = rest.substring(sl);
+  }
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  String full = base + path;
+  WiFiClientSecure *wc = new WiFiClientSecure();
+  if (https) wc->setInsecure();
+  wc->setTimeout(8000);
+  if (!wc->connect(host.c_str(), https ? 443 : 80)) {
+    delete wc;
+    code = 0;
+    return false;
+  }
+  wc->printf(
+      "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAuthorization: Bearer %s\r\nAccept: "
+      "application/json\r\nConnection: close\r\n\r\n",
+      full.c_str(), host.c_str(), key.c_str());
+  unsigned long t0 = millis();
+  while (!wc->available() && millis() - t0 < 8000) delay(5);
+  String resp = wc->readString();
+  delete wc;
+  int sp = resp.indexOf(' ');
+  code = sp >= 0 ? resp.substring(sp + 1).toInt() : 0;
+  int hdr = resp.indexOf("\r\n\r\n");
+  body = hdr >= 0 ? resp.substring(hdr + 4) : resp;
+  return code == 200;
+}
+
+static void handleAssistantGet() {
+  String gk = nvsGet("assist", "gkey");
+  String profs = nvsGet("assist", "prof", "[]");
+  String active = nvsGet("assist", "active", "gemini");
+  String out = "{";
+  out += "\"geminiConfigured\":" + String(gk.length() ? "true" : "false");
+  out += ",\"geminiKey\":\"";
+  out += (gk.length() ? "configured" : "");
+  out += "\"";
+  out += ",\"geminiActive\":" + String((gemini_ && gemini_->active()) ? "true" : "false");
+  out += ",\"geminiConnected\":" + String((gemini_ && gemini_->connected()) ? "true" : "false");
+  out += ",\"activeId\":\"" + active + "\"";
+  out += ",\"profiles\":" + profs;
+  out += "}";
+  sendJson(200, out);
+}
+
+static void handleAssistantSave() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain"))) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  if (doc["geminiKey"].is<const char *>()) {
+    String k = doc["geminiKey"].as<const char *>();
+    if (k == "clear") {
+      nvsSet("assist", "gkey", "");
+      if (gemini_) gemini_->setApiKey("");
+    } else if (k.length() && k != "configured") {
+      nvsSet("assist", "gkey", k);
+      if (gemini_) gemini_->setApiKey(k.c_str());
+    }
+  }
+  if (doc["profiles"].is<JsonArray>()) {
+    String pj;
+    serializeJson(doc["profiles"], pj);
+    nvsSet("assist", "prof", pj);
+  }
+  if (doc["activeId"].is<const char *>()) nvsSet("assist", "active", doc["activeId"].as<const char *>());
+  sendJson(200, "{\"ok\":true}");
+}
+
+static void handleAssistantVerify() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain"))) {
+    sendJson(400, "{\"ok\":false}");
+    return;
+  }
+  String url = doc["url"] | "";
+  String key = doc["key"] | "";
+  String path = doc["path"] | "/models";
+  String body;
+  int code = 0;
+  bool ok = url.length() ? httpGetJson(url, path, key, body, code) : false;
+  sendJson(200, "{\"ok\":" + String(ok ? "true" : "false") + ",\"code\":" + String(code) + "}");
+}
+
+static void handleAssistantModels() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain"))) {
+    sendJson(400, "[]");
+    return;
+  }
+  String url = doc["url"] | "";
+  String key = doc["key"] | "";
+  String body;
+  int code = 0;
+  if (!url.length() || !httpGetJson(url, "/models", key, body, code)) {
+    sendJson(200, "[]");
+    return;
+  }
+  JsonDocument d;
+  if (deserializeJson(d, body)) {
+    sendJson(200, "[]");
+    return;
+  }
+  String out = "[";
+  JsonArray arr = d["data"].as<JsonArray>();
+  bool first = true;
+  for (JsonObject m : arr) {
+    if (!first) out += ",";
+    out += "\"" + String(m["id"] | "") + "\"";
+    first = false;
+  }
+  out += "]";
+  sendJson(200, out);
+}
+
+static void handleAssistantStart() {
+  if (gemini_) gemini_->start();
+  Metrics::log("assistant", "gemini start");
+  sendJson(200, "{\"ok\":true}");
+}
+static void handleAssistantStop() {
+  if (gemini_) gemini_->stop();
+  Metrics::log("assistant", "gemini stop");
+  sendJson(200, "{\"ok\":true}");
+}
+
+void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini) {
   sensors_ = sensors;
   apply_ = apply;
+  gemini_ = gemini;
   server = new WebServer(80);
 
   if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
 
   server->on("/", handleRoot);
+  server->on("/app/chart.umd.min.js", handleChartJs);
   server->on("/api/info", handleApiInfo);
   server->on("/api/stats", handleApiStats);
   server->on("/api/stats/export", handleApiStatsExport);
@@ -599,6 +906,12 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
   server->on("/api/fs/download", handleFsDownload);
   server->on("/api/fs/delete", HTTP_POST, handleFsDelete);
   server->on("/api/fs/mkdir", HTTP_POST, handleFsMkdir);
+  server->on("/api/assistant", HTTP_GET, handleAssistantGet);
+  server->on("/api/assistant", HTTP_POST, handleAssistantSave);
+  server->on("/api/assistant/verify", HTTP_POST, handleAssistantVerify);
+  server->on("/api/assistant/models", HTTP_POST, handleAssistantModels);
+  server->on("/api/assistant/start", HTTP_POST, handleAssistantStart);
+  server->on("/api/assistant/stop", HTTP_POST, handleAssistantStop);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
   server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
   server->on("/api/audio/list", handleApiAudioList);
@@ -639,6 +952,7 @@ void WebService::pollPlayback(Player &player) {
 }
 
 bool WebService::isPlaying() { return playing_; }
+void WebService::stopPlayback() { ::stopPlayback(); }
 
 // ---- HTML ----------------------------------------------------------------------------
 const char kHtmlPage[] = R"rawliteral(
@@ -687,15 +1001,18 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 .bar{height:100%;background:linear-gradient(90deg,#245a3a,#3a7bd5)}
 .barLbl{position:absolute;left:8px;top:2px;font-size:12px;color:#e8edf5}
 .barVal{flex:0 0 42px;text-align:right;font-size:12px;color:#9fb0c8}
+.chartBox{position:relative;height:220px;margin:8px 0}
 </style>
 </head>
 <body>
 <h1>Voki</h1>
 <nav>
   <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
+  <button id="tab-info" onclick="showTab('info')">Info</button>
   <button id="tab-tools" onclick="showTab('tools')">Tools</button>
   <button id="tab-stats" onclick="showTab('stats')">Stats</button>
   <button id="tab-files" onclick="showTab('files')">Files</button>
+  <button id="tab-assistant" onclick="showTab('assistant')">Assistant</button>
 </nav>
 
 <section id="settings">
@@ -735,18 +1052,20 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="info" hidden>
+  <div class="card">
+    <h2>Device info</h2>
+    <div id="infoBody"></div>
+  </div>
+</section>
+
 <section id="stats" hidden>
   <div class="card">
-    <h2>Statistics</h2>
-    <div class="row"><span>Uptime</span><span id="stUptime">-</span></div>
-    <div class="row"><span>Free heap</span><span id="stHeap">-</span></div>
-    <div class="row"><span>Wi-Fi RSSI</span><span id="stRssi">-</span></div>
-    <div class="row"><span>IP</span><span id="stIp">-</span></div>
+    <h2>Event statistics</h2>
     <div class="row"><span>Events logged</span><span id="stLines">-</span></div>
+    <div class="chartBox"><canvas id="chTypes"></canvas></div>
     <h2>Top faces</h2>
-    <div id="topFaces"></div>
-    <h2>Event counts</h2>
-    <div id="typeCounts"></div>
+    <div class="chartBox"><canvas id="chFaces"></canvas></div>
     <h2>Recent events</h2>
     <div id="recent"></div>
     <div style="margin-top:12px"><a href="/api/stats/export"><button type="button">Download full history (CSV)</button></a></div>
@@ -771,22 +1090,56 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="assistant" hidden>
+  <div class="card">
+    <h2>Google Gemini (built-in)</h2>
+    <div class="row"><span>Status</span><span id="asGemStatus">-</span></div>
+    <label>API key</label>
+    <input id="asGemKey" type="password" placeholder="AIza... (leave blank to keep)">
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button onclick="asSaveGem()">Save key</button>
+      <button onclick="asVerifyGem()">Verify</button>
+      <button onclick="asToggleGem('start')">Start</button>
+      <button onclick="asToggleGem('stop')">Stop</button>
+    </div>
+    <p class="muted">Fixed default assistant. Used when it is the only one with a key.</p>
+  </div>
+
+  <div class="card">
+    <h2>Custom profiles</h2>
+    <div id="asProfiles"></div>
+    <h2 id="asFormTitle">Add profile</h2>
+    <label>Name</label><input id="asName" type="text" maxlength="24">
+    <label>Chat URL (OpenAI-compatible, e.g. https://api.openai.com/v1)</label><input id="asChatUrl" type="text">
+    <label>Chat API key</label><input id="asChatKey" type="password">
+    <div style="margin-top:8px"><button onclick="asLoadModels()">Load models</button></div>
+    <label>Model</label><select id="asModel"></select>
+    <label>STT URL (voicebox)</label><input id="asSttUrl" type="text">
+    <label>STT model</label><input id="asSttModel" type="text">
+    <label>TTS URL (voicebox)</label><input id="asTtsUrl" type="text">
+    <label>TTS model</label><input id="asTtsModel" type="text">
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button onclick="asSaveProfile()">Save profile</button>
+      <button onclick="asVerifyProfile()">Verify</button>
+      <button onclick="asNewProfile()">Clear</button>
+    </div>
+    <p class="muted">Chat: OpenAI-compatible /models + /chat/completions. STT/TTS: voicebox URLs. One profile active at a time.</p>
+  </div>
+</section>
+
+<script src="/app/chart.umd.min.js"></script>
 <script>
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  document.getElementById('settings').hidden = t!=='settings';
-  document.getElementById('tools').hidden = t!=='tools';
-  document.getElementById('stats').hidden = t!=='stats';
-  document.getElementById('files').hidden = t!=='files';
-  document.getElementById('tab-settings').classList.toggle('active', t==='settings');
-  document.getElementById('tab-tools').classList.toggle('active', t==='tools');
-  document.getElementById('tab-stats').classList.toggle('active', t==='stats');
-  document.getElementById('tab-files').classList.toggle('active', t==='files');
+  ['settings','info','tools','stats','files','assistant'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','stats','files','assistant'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='tools') loadList();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
   if(t==='files') loadFs(window._fsPath||'/');
+  if(t==='info') loadInfo();
+  if(t==='assistant') loadAssistant();
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
 async function load(){
@@ -840,22 +1193,45 @@ async function loadList(){
 }
 async function play(n){try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});flash();}catch(e){}}
 async function del(n){if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});loadList();}catch(e){}}
+let chTypes=null, chFaces=null;
 async function loadStats(){
   try{
     const d=await (await fetch('/api/stats')).json();
-    document.getElementById('stUptime').textContent=d.uptime+' s';
-    document.getElementById('stHeap').textContent=d.heap+' B';
-    document.getElementById('stRssi').textContent=(d.rssi||0)+' dBm';
-    document.getElementById('stIp').textContent=d.ip||'-';
-    document.getElementById('stLines').textContent=d.lines;
-    const tc=document.getElementById('typeCounts'); tc.innerHTML='';
-    d.types.forEach(t=>{ if(t.count>0){ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm">'+t.type+'</span><span>'+t.count+'</span>'; tc.appendChild(row); }});
-    const tp=document.getElementById('topFaces'); tp.innerHTML='';
-    const max=d.top.length?d.top[0].count:1;
-    d.top.forEach(t=>{ const row=document.createElement('div'); row.className='barRow'; row.innerHTML='<div class="barWrap"><div class="bar" style="width:'+Math.round(100*t.count/max)+'%"></div><span class="barLbl">'+t.name+'</span></div><span class="barVal">'+t.count+'</span>'; tp.appendChild(row); });
-    const rc=document.getElementById('recent'); rc.innerHTML='';
-    d.recent.forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm">'+e.up+'s '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
+    const sl=document.getElementById('stLines'); if(sl) sl.textContent=d.lines;
+    const types=(d.types||[]).filter(t=>t.count>0);
+    if(window.Chart){
+      if(chTypes) chTypes.destroy();
+      const tc=document.getElementById('chTypes');
+      if(tc) chTypes=new Chart(tc,{type:'doughnut',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:['#3a7bd5','#245a3a','#d58a3a','#b5483a','#7a5ad5','#3ab5a0','#d53a8a','#5a7a3a','#3a5ad5','#d5c33a','#8a3a3a','#3ad5c3'],borderWidth:0}]},options:{plugins:{legend:{position:'right',labels:{color:'#e8edf5'}}},maintainAspectRatio:false}});
+      if(chFaces) chFaces.destroy();
+      const top=(d.top||[]).slice(0,10);
+      const fc=document.getElementById('chFaces');
+      if(fc) chFaces=new Chart(fc,{type:'bar',data:{labels:top.map(t=>t.name),datasets:[{data:top.map(t=>t.count),backgroundColor:'#3a7bd5',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
+    }
+    const rc=document.getElementById('recent'); if(!rc) return;
+    rc.innerHTML='';
+    (d.recent||[]).forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm">'+e.up+'s '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
   }catch(e){}
+}
+async function loadInfo(){
+  const el=document.getElementById('infoBody'); if(!el) return;
+  try{
+    const d=await (await fetch('/api/info')).json();
+    const rows=[
+      ['Uptime', d.uptime+' s'],
+      ['Free heap', d.heap+' B'],
+      ['Min free heap', d.heapMin+' B'],
+      ['PSRAM free', d.psram+' B'],
+      ['Wi-Fi', (d.ssid||'-')+' '+(d.rssi||0)+' dBm'],
+      ['IP', d.ip||'-'],
+      ['Time', (d.rtcValid?d.time:'--:--')],
+      ['Battery', (d.batteryValid? d.batteryPct+'%'+(d.charging?' +':''):'n/a')],
+      ['SD card', d.sdTotal? (d.sdTotal+' MB total, '+d.sdUsed+' MB used') : 'not mounted'],
+      ['IMU', d.imuValid?'ok':'n/a'],
+      ['Mic level', (d.micLevel||0).toFixed(3)]
+    ];
+    el.innerHTML=rows.map(r=>'<div class="row"><span>'+r[0]+'</span><span>'+r[1]+'</span></div>').join('');
+  }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
 async function upload(ev){
   ev.preventDefault();
@@ -896,6 +1272,36 @@ function fsUp(){ const p=window._fsPath||'/'; if(p==='/') return; const parts=p.
 async function fsDel(p){ if(!confirm('Delete '+p+'?')) return; try{ await fetch('/api/fs/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
 async function fsMkdir(){ const n=prompt('Folder name'); if(!n) return; const p=(window._fsPath||'/')+(window._fsPath==='/'?'':'/')+n; try{ await fetch('/api/fs/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
 async function fsUpload(ev){ ev.preventDefault(); const f=document.getElementById('fsFile').files[0]; if(!f){alert('Pick a file');return false;} const fd=new FormData(); fd.append('file',f); try{ const r=await fetch('/api/fs/upload?path='+encodeURIComponent(window._fsPath||'/'),{method:'POST',body:fd}); const d=await r.json(); if(!d.ok){alert('Upload failed');return false;} flash(); loadFs(window._fsPath); }catch(e){alert('Upload error');} return false; }
+async function asLoad(){
+  try{
+    const d=await (await fetch('/api/assistant')).json();
+    window._as=d;
+    const st=document.getElementById('asGemStatus');
+    if(st) st.textContent = d.geminiConnected?'connected':(d.geminiActive?'active':'idle');
+    const el=document.getElementById('asProfiles'); if(!el) return;
+    el.innerHTML='';
+    const all=[{id:'gemini',name:'Google Gemini',active:(!d.activeId||d.activeId==='gemini')}].concat(d.profiles||[]);
+    all.forEach((p,i)=>{
+      const row=document.createElement('div'); row.className='item';
+      row.innerHTML='<span class="nm">'+p.name+(p.active?' (active)':'')+'</span><span class="btns">'+
+        (p.id!=='gemini'?'<button onclick="asEdit('+(i-1)+')">Edit</button><button class="del" onclick="asDel(\''+p.id+'\')">Del</button>':'')+
+        '<button onclick="asAct(\''+p.id+'\')">Use</button></span>';
+      el.appendChild(row);
+    });
+  }catch(e){}
+}
+async function loadAssistant(){ await asLoad(); }
+async function asSaveGem(){ const k=document.getElementById('asGemKey').value; if(!k) return; await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({geminiKey:k})}); document.getElementById('asGemKey').value=''; flash(); }
+async function asVerifyGem(){ const k=document.getElementById('asGemKey').value; const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:'https://generativelanguage.googleapis.com/v1beta',key:k||((window._as&&window._as.geminiKey)||'')})})).json(); alert('Gemini verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
+async function asToggleGem(a){ await fetch('/api/assistant/'+a,{method:'POST'}); flash(); asLoad(); }
+async function asLoadModels(){ const url=document.getElementById('asChatUrl').value; const key=document.getElementById('asChatKey').value; if(!url){alert('Chat URL first');return;} const r=await (await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,key})})).json(); const s=document.getElementById('asModel'); s.innerHTML=''; (r||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}); if(!r||!r.length) alert('No models returned'); }
+function asFormProfile(){ const id=window._asEdit||('p'+Date.now()); return {id,name:document.getElementById('asName').value,chatUrl:document.getElementById('asChatUrl').value,chatKey:document.getElementById('asChatKey').value,model:document.getElementById('asModel').value,sttUrl:document.getElementById('asSttUrl').value,sttModel:document.getElementById('asSttModel').value,ttsUrl:document.getElementById('asTtsUrl').value,ttsModel:document.getElementById('asTtsModel').value}; }
+async function asSaveProfile(){ const p=asFormProfile(); const list=(window._as&&window._as.profiles)||[]; const i=list.findIndex(x=>x.id===p.id); if(i>=0) list[i]=p; else list.push(p); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); window._asEdit=null; flash(); asLoad(); }
+async function asDel(id){ const list=((window._as&&window._as.profiles)||[]).filter(x=>x.id!==id); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); asLoad(); }
+async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activeId:id})}); asLoad(); }
+function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asSttModel','asTtsUrl','asTtsModel'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
+function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; document.getElementById('asSttModel').value=p.sttModel||''; document.getElementById('asTtsUrl').value=p.ttsUrl||''; document.getElementById('asTtsModel').value=p.ttsModel||''; const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
+async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
 </script>

@@ -41,6 +41,8 @@ class Brain {
    void requestInfo(const char *why = "asked for it");
    // Close the info screen immediately (physical button).
    void dismissInfo();
+   // Hold a "playing audio" act (headphones) until playback ends.
+   void setPlaybackHold(bool on);
    void setAutonomous(bool on) { autonomous_ = on; }
    bool autonomous() const { return autonomous_; }
    // IMU reactions are suppressed while this is false (default off).
@@ -88,6 +90,7 @@ class Brain {
   FaceEngine *face_ = nullptr;
   Rng rng_;
   bool autonomous_ = true;
+  bool playbackHold_ = false;
   bool started_ = false;
   Activity act_ = SLEEPING, prev_ = SLEEPING;
   const char *why_ = "power on";

@@ -411,12 +411,18 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings);
+    WebService::begin(&sensors, applyWebSettings, &gemini);
     webServiceStarted = true;
   }
   WebService::poll(&sensors, millis());
   WebService::pollPlayback(player);
-  listener.setMuted(WebService::isPlaying());  // don't let it hear its own clip
+  bool webPlaying = WebService::isPlaying();
+  static bool wasWebPlaying = false;
+  if (webPlaying != wasWebPlaying) {
+    brain.setPlaybackHold(webPlaying);  // headphones act while a clip plays
+    wasWebPlaying = webPlaying;
+  }
+  listener.setMuted(webPlaying);  // don't let it hear its own clip
   Metrics::loop(millis());
 
   uint32_t now = millis();
@@ -426,6 +432,11 @@ void loop() {
 
   sensors.update(now);
   const SensorState &s = sensors.state();
+  // A touch on the screen interrupts audio playback.
+  if (WebService::isPlaying() && s.touching) {
+    WebService::stopPlayback();
+    Metrics::log("play", "stopped by touch");
+  }
 
   // ---- physical side buttons ------------------------------------------------------
   // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). Each yields a

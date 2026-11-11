@@ -22,6 +22,7 @@
 class Sensors;
 class AudioIo;
 class Player;
+class GeminiLive;
 
 struct Settings;
 
@@ -31,7 +32,7 @@ typedef void (*SettingsApplyFn)(const Settings &s);
 
 // Start HTTP + WebSocket on port 80. `apply` is called after settings change from
 // the web UI so the running firmware picks them up (null = NVS only).
-void begin(Sensors *sensors, SettingsApplyFn apply = nullptr);
+void begin(Sensors *sensors, SettingsApplyFn apply = nullptr, GeminiLive *gemini = nullptr);
 void poll(Sensors *sensors, uint32_t nowMs);
 // Streams the active clip into the player queue; call every loop iteration.
 // Non-blocking: the Player task drains the queue and drives the I2S/PA.
