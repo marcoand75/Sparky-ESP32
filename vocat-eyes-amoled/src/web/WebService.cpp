@@ -642,6 +642,34 @@ static void handleFsMkdir() {
   sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"mkdir failed\"}");
 }
 
+// Rename or move a file/folder: `newPath` may be in another directory.
+static void handleFsRename() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["path"].is<const char *>() ||
+      !doc["newPath"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"path and newPath required\"}");
+    return;
+  }
+  String from = fsPath(String(doc["path"].as<const char *>()));
+  String to = fsPath(String(doc["newPath"].as<const char *>()));
+  if (!from.length() || !to.length() || from == "/" || to == "/") {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad path\"}");
+    return;
+  }
+  if (SD_MMC.exists(to)) {
+    File f = SD_MMC.open(to);
+    if (f && f.isDirectory()) {
+      f.close();
+      SD_MMC.rmdir(to);
+    } else {
+      if (f) f.close();
+      SD_MMC.remove(to);
+    }
+  }
+  bool ok = SD_MMC.rename(from, to);
+  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"rename failed\"}");
+}
+
 static String settingsJson() {
   Settings s = readSettings();
   JsonDocument doc;
@@ -906,6 +934,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/fs/download", handleFsDownload);
   server->on("/api/fs/delete", HTTP_POST, handleFsDelete);
   server->on("/api/fs/mkdir", HTTP_POST, handleFsMkdir);
+  server->on("/api/fs/rename", HTTP_POST, handleFsRename);
   server->on("/api/assistant", HTTP_GET, handleAssistantGet);
   server->on("/api/assistant", HTTP_POST, handleAssistantSave);
   server->on("/api/assistant/verify", HTTP_POST, handleAssistantVerify);
@@ -968,7 +997,10 @@ const char kHtmlPage[] = R"rawliteral(
 body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e8edf5;margin:0;padding:16px;line-height:1.5}
 h1{font-size:22px;margin:0 0 8px}
 h2{font-size:16px;margin:18px 0 8px;color:#9fd0ff}
-nav{display:flex;gap:8px;margin:8px 0 16px}
+nav{display:flex;gap:8px;margin:8px 0 16px;position:sticky;top:52px;z-index:19;background:rgba(15,17,21,0.95);backdrop-filter:blur(6px);padding:8px 0;overflow-x:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;background:rgba(15,17,21,0.95);backdrop-filter:blur(6px);padding:10px 0;z-index:20}
+header h1{margin:0}
+.pill{font-size:12px;color:#9df0c0;background:#173a2a;border:1px solid #2e6b4f;padding:4px 10px;border-radius:999px;white-space:nowrap}
 nav button{flex:0 0 auto}
 button{cursor:pointer;border:none;border-radius:9px;padding:9px 14px;font-size:14px;background:#2a3242;color:#e8edf5}
 button.active{background:#3a7bd5;color:#fff}
@@ -1005,7 +1037,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 </style>
 </head>
 <body>
-<h1>Voki</h1>
+<header><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span></header>
 <nav>
   <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
   <button id="tab-info" onclick="showTab('info')">Info</button>
@@ -1217,8 +1249,10 @@ async function loadInfo(){
   const el=document.getElementById('infoBody'); if(!el) return;
   try{
     const d=await (await fetch('/api/info')).json();
+    let events='-'; try { const s=await (await fetch('/api/stats')).json(); events=s.lines; } catch(e){}
     const rows=[
       ['Uptime', d.uptime+' s'],
+      ['Events logged', events],
       ['Free heap', d.heap+' B'],
       ['Min free heap', d.heapMin+' B'],
       ['PSRAM free', d.psram+' B'],
@@ -1263,12 +1297,13 @@ async function loadFs(path){
       const p = window._fsPath + (window._fsPath==='/'?'':'/') + e.name;
       const left = e.dir ? '<a href="#" onclick="loadFs(\''+p+'\');return false">[dir] '+e.name+'</a>'
                          : '<a href="/api/fs/download?path='+encodeURIComponent(p)+'">'+e.name+'</a>';
-      row.innerHTML='<span class="nm">'+left+'</span><span class="btns"><span class="muted">'+(e.dir?'':e.size)+'</span><button class="del" onclick="fsDel(\''+p+'\')">Del</button></span>';
+      row.innerHTML='<span class="nm">'+left+'</span><span class="btns"><span class="muted">'+(e.dir?'':e.size)+'</span><button onclick="fsRename(\''+p+'\')">Rename</button><button class="del" onclick="fsDel(\''+p+'\')">Del</button></span>';
       el.appendChild(row);
     });
   }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
 function fsUp(){ const p=window._fsPath||'/'; if(p==='/') return; const parts=p.split('/'); parts.pop(); loadFs(parts.join('/')||'/'); }
+async function fsRename(p){ const np=prompt('Rename / move to (full path):', p); if(!np||np===p) return; const r=await (await fetch('/api/fs/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,newPath:np})})).json(); if(!r.ok) alert('Rename failed'); loadFs(window._fsPath); }
 async function fsDel(p){ if(!confirm('Delete '+p+'?')) return; try{ await fetch('/api/fs/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
 async function fsMkdir(){ const n=prompt('Folder name'); if(!n) return; const p=(window._fsPath||'/')+(window._fsPath==='/'?'':'/')+n; try{ await fetch('/api/fs/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
 async function fsUpload(ev){ ev.preventDefault(); const f=document.getElementById('fsFile').files[0]; if(!f){alert('Pick a file');return false;} const fd=new FormData(); fd.append('file',f); try{ const r=await fetch('/api/fs/upload?path='+encodeURIComponent(window._fsPath||'/'),{method:'POST',body:fd}); const d=await r.json(); if(!d.ok){alert('Upload failed');return false;} flash(); loadFs(window._fsPath); }catch(e){alert('Upload error');} return false; }
@@ -1302,8 +1337,11 @@ async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'
 function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asSttModel','asTtsUrl','asTtsModel'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
 function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; document.getElementById('asSttModel').value=p.sttModel||''; document.getElementById('asTtsUrl').value=p.ttsUrl||''; document.getElementById('asTtsModel').value=p.ttsModel||''; const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
+async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); }catch(e){} }
+setInterval(refreshHdr,5000); refreshHdr();
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
+else showTab('info');
 </script>
 </body>
 </html>
