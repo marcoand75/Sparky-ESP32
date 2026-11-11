@@ -85,4 +85,52 @@ void AmoledLcd::setBacklight(uint8_t level) {
     gfx->setBrightness(level);
   }
 }
+
+uint32_t AmoledLcd::push(const Canvas &c) {
+  const uint16_t *src = c.pixels();
+  if (!src || !bus) return 0;
+  uint16_t *px = const_cast<uint16_t *>(src);
+
+  // Which rows must go on the glass?
+  // The tile grid covers TILES_H*TILE_PX rows (432 of 448); the rows below it
+  // belong to no tile, so they are refreshed every frame.
+  bool dirty[SCREEN_H];
+  for (int y = 0; y < SCREEN_H; y++) dirty[y] = false;
+  for (int ty = 0; ty < TILES_H; ty++) {
+    uint16_t m = first_ ? 0x7FFF : c.changedTiles(ty);
+    if (!m) continue;
+    int y0 = ty * TILE_PX;
+    int y1 = y0 + TILE_PX - 1;
+    if (y1 > SCREEN_H - 1) y1 = SCREEN_H - 1;
+    for (int y = y0; y <= y1; y++) dirty[y] = true;
+  }
+  for (int y = TILES_H * TILE_PX; y < SCREEN_H; y++) dirty[y] = true;
+
+  // Send the dirty rows as full width bands. The source of a band is
+  // contiguous in the framebuffer, so it can go out in one DMA burst: no
+  // pixel is ever fetched from the wrong row (that is what used to shear the
+  // picture into stair steps) and the whole band lands in one go, so the
+  // panel never shows a half written frame.
+  uint32_t bytes = 0;
+  int y = 0;
+  while (y < SCREEN_H) {
+    if (!dirty[y]) {
+      y++;
+      continue;
+    }
+    int y0 = y;
+    while (y < SCREEN_H && dirty[y]) y++;
+    int y1 = y - 1;
+    uint32_t pixels = (uint32_t)(y1 - y0 + 1) * SCREEN_W;
+
+    bus->writeC8D16D16(0x2A, LCD_X_GAP, LCD_X_GAP + SCREEN_W - 1);  // column range
+    bus->writeC8D16D16(0x2B, y0, y1);                              // row range
+    bus->writeCommand(0x2C);                                      // RAMWR
+    bus->writePixels(px + (size_t)y0 * SCREEN_W, pixels);          // big endian RGB565
+    bytes += pixels * 2;
+  }
+
+  first_ = false;
+  return bytes;
+}
 #endif

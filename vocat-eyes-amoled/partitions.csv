@@ -1,11 +1,13 @@
 # =============================================================================
 # Partition table - vocat-eyes-amoled
 # 16 MB flash, 8 MB PSRAM (Waveshare ESP32-S3-Touch-AMOLED-1.8 V2)
+# Matches original vocat-eyes layout (ESP32-S3-WROOM-1-N16R16VA)
 # =============================================================================
 
-# Name,      Type, SubType, Offset,      Size,      Flags
-nvs,         data, nvs,     0x00009000,  0x6000,
-otadata,     data, ota,     0x0000F000,  0x2000,
-phy_init,    data, phy,     0x00011000,  0x1000,
-factory,     app,  factory, 0x00200000,  8M,
-storage,     data, spiffs,  0x00A00000,  6M,
+# Name,      Type, SubType, Offset,   Size,     Flags
+nvs,         data, nvs,     0x9000,   0x5000,
+otadata,     data, ota,     0xE000,   0x2000,
+app0,        app,  ota_0,   0x10000,  0x600000,
+spiffs,      data, spiffs,  0x610000, 0x600000,
+model,       data, spiffs,  0xC10000, 0x3E0000,
+coredump,    data, coredump,0xFF0000,  0x10000,

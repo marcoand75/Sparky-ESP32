@@ -107,6 +107,7 @@ void Talk::checkPads(uint32_t) {}
 #else
 // The two capacitive pads on the shell: a touch starts or ends the conversation.
 void Talk::checkPads(uint32_t nowMs) {
+#if USE_INTERNAL_TOUCH_PADS
   const uint8_t pins[2] = {PIN_TOUCH_PAD1, PIN_TOUCH_PAD2};
   uint32_t v[2] = {touchRead(pins[0]), touchRead(pins[1])};
   if (padSamples_ < 20) {
@@ -125,6 +126,7 @@ void Talk::checkPads(uint32_t nowMs) {
     if (!down) padBase_[i] = (padBase_[i] * 63 + v[i]) / 64;  // drifts with temperature
     padDown_[i] = down;
   }
+#endif
 }
 #endif
 

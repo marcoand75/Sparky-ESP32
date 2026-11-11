@@ -8,6 +8,7 @@
 #include "Decor.h"
 #include "ExpressionGraph.h"
 #include "Expressions.h"
+#include "Acts.h"
 
 class Canvas;
 struct SensorState;
@@ -168,25 +169,5 @@ class FaceEngine {
   MouthParams mouth_;
   float mouthX_, mouthY_;
 };
-
-// Global expressions table (in Expressions.cpp)
-namespace Expressions {
-  extern const ExpressionDef TABLE[];
-  extern const int COUNT;
-  const ExpressionDef &get(uint8_t id);
-  const char *name(uint8_t id);
-  uint8_t find(const char *name);
-  uint8_t mood(uint8_t id);
-  const char *moodName(uint8_t mood);
-}
-
-// Global acts table (in Acts.cpp)
-namespace Acts {
-  extern const ActDef TABLE[];
-  extern const int COUNT;
-  const ActDef &get(uint8_t id);
-  int count();
-  int find(const char *name);
-}
 
 #endif

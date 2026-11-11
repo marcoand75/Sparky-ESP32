@@ -15,7 +15,10 @@
 #define LCD_QSPI_HZ    40000000
 #define LCD_WIDTH         368
 #define LCD_HEIGHT        448
-#define LCD_ROTATION       0   // 0..3
+#define LCD_ROTATION       0   // 0..3 - the panel is used in its native orientation
+// The panel shows GRAM columns 16..383 (the Waveshare BSP applies an x_gap of
+// 0x10). Writing columns 0..367 shifts the picture and cuts 16 px on the right.
+#define LCD_X_GAP        16
 
 // ---- Touch (CST820 on I2C) -------------------------------------------------------
 #define PIN_I2C_SDA       15
@@ -23,6 +26,9 @@
 #define I2C_HZ           400000
 #define TOUCH_ADDR       0x15   // CST820 default address
 #define PIN_TOUCH_INT     21
+// Calibration of the raw touch coordinates (0 = no correction)
+#define TOUCH_X_OFFSET     0
+#define TOUCH_Y_OFFSET     0
 
 // ---- Audio (ES8311 codec, I2S) ---------------------------------------------------
 #define PIN_I2S_MCLK      16
@@ -65,6 +71,9 @@
 #define PIN_BOOT           0
 
 // ---- Touch pads (for Talk.cpp) ---------------------------------------------------
+// The ESP32 internal capacitive touch channels. This board has no such pads:
+// GPIO1/GPIO2 are the SD card CMD/CLK lines, so the peripheral must stay off.
+#define USE_INTERNAL_TOUCH_PADS 0
 #define PIN_TOUCH_PAD1     1   // GPIO1
 #define PIN_TOUCH_PAD2     2   // GPIO2
 #define PAD_TOUCH_RATIO    1.25f  // touch detection threshold multiplier

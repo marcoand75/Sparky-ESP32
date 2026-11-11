@@ -1,4 +1,4 @@
-// CST820 capacitive touch (I2C 0x15, INT on GPIO21).
+// Touch controller (CST820 / CST816S) on I2C 0x15, INT on GPIO21.
 // Supports on-screen touch buttons at the bottom of the screen.
 #ifndef HW_TOUCH_H
 #define HW_TOUCH_H
@@ -27,6 +27,8 @@ class Touch {
  private:
   TouchPoint last_;
   uint8_t misses_ = 0;
+  bool cst816s_ = false;  // true = CST816S register map, false = CST820
+  uint8_t reported_ = 0;  // how many touch events were printed (diagnostics)
 };
 
 #endif

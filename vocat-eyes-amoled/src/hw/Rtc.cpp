@@ -18,7 +18,7 @@
 #define PCF85063_YEARS       0x08
 
 void Rtc::begin() {
-  Wire.begin(RTC_SDA, RTC_SCL, I2C_HZ);
+  // I2C already initialized by hwBoardInit()
   delay(10);
 
   // Check if RTC is running

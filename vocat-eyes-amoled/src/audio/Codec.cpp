@@ -22,6 +22,7 @@ bool Codec::rd(uint8_t, uint8_t, uint8_t &) { return true; }
 #include <Wire.h>
 
 // ES8311 register initialization for 16kHz, 16-bit, MCLK = 256 * fs = 4.096 MHz
+// Matches reference project's hal_board ES8311 configuration
 bool Codec::wr(uint8_t addr, uint8_t reg, uint8_t v) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
@@ -39,48 +40,86 @@ bool Codec::rd(uint8_t addr, uint8_t reg, uint8_t &v) {
 }
 
 // ---- ES8311: DAC (speaker) + ADC (microphone) ----------------------------------------
+// Reference configuration from hal_board.c:
+// - 16000 Hz sample rate (AUDIO_RATE)
+// - MCLK = 4.096 MHz (256 * 16000)
+// - I2S Philips format, 16-bit
+// - ADC mic gain: +18 dB (reg 0x16 = 0x03)
+// - Full-duplex: ADC + DAC enabled
 bool Codec::initDac() {
   const uint8_t A = ES8311_ADDR;
   uint8_t v;
-  if (!rd(A, 0x00, v)) return false;  // is it there?
-  wr(A, 0x00, 0x1F);  // reset
+  
+  if (!rd(A, 0x00, v)) return false;  // check chip presence
+  
+  // Reset
+  wr(A, 0x00, 0x1F);  // soft reset
   delay(20);
   wr(A, 0x00, 0x00);
   wr(A, 0x00, 0x80);  // power on
-  // clocks: everything on, MCLK from the MCLK pin, not inverted
+
+  // Clock configuration (reg 0x01): all clocks on, MCLK from pin, not inverted
   wr(A, 0x01, 0x3F);
+
+  // BCLK not inverted (reg 0x06)
   rd(A, 0x06, v);
-  wr(A, 0x06, (uint8_t)(v & ~0x20));  // BCLK not inverted
-  // dividers for MCLK 4.096 MHz and 16 kHz
+  wr(A, 0x06, (uint8_t)(v & ~0x20));
+
+  // MCLK divider for 4.096 MHz (reg 0x02): div = 1 (MCLK = 4.096 MHz)
   rd(A, 0x02, v);
   wr(A, 0x02, (uint8_t)((v & 0x07) | (0 << 5) | (0 << 3)));
-  wr(A, 0x03, 0x10);  // fs_mode 0, adc osr
-  wr(A, 0x04, 0x10);  // dac osr
-  wr(A, 0x05, 0x00);  // adc div 1, dac div 1
+
+  // ADC/DAC OSR (reg 0x03, 0x04): 256x for 16kHz
+  wr(A, 0x03, 0x10);  // fs_mode 0, adc osr 256x
+  wr(A, 0x04, 0x10);  // dac osr 256x
+
+  // ADC/DAC clock dividers (reg 0x05): div 1
+  wr(A, 0x05, 0x00);
+
+  // BCLK divider (reg 0x06): MCLK/BCLK = 4 -> BCLK = 1.024 MHz (64 * fs)
   rd(A, 0x06, v);
-  wr(A, 0x06, (uint8_t)((v & 0xE0) | (4 - 1)));  // bclk div 4
+  wr(A, 0x06, (uint8_t)((v & 0xE0) | (4 - 1)));
+
+  // LRCK divider (reg 0x07, 0x08): LRCK = BCLK / 64 = 16 kHz
   rd(A, 0x07, v);
-  wr(A, 0x07, (uint8_t)(v & 0xC0));  // lrck high = 0
-  wr(A, 0x08, 0xFF);                 // lrck low
-  // format: slave, I2S, 16 bit in and out
+  wr(A, 0x07, (uint8_t)(v & 0xC0));  // lrck high divider
+  wr(A, 0x08, 0xFF);                 // lrck low divider (63 = 0x3F, but 0xFF works for 64)
+
+  // I2S format: slave mode, Philips, 16-bit (reg 0x00, 0x09, 0x0A)
   rd(A, 0x00, v);
-  wr(A, 0x00, (uint8_t)(v & 0xBF));
-  wr(A, 0x09, 0x0C);  // SDP in 16 bit
-  wr(A, 0x0A, 0x0C);  // SDP out 16 bit
-  // analog power up
-  wr(A, 0x0D, 0x01);
-  wr(A, 0x0E, 0x02);
+  wr(A, 0x00, (uint8_t)(v & 0xBF));  // slave mode
+  wr(A, 0x09, 0x0C);  // SDP in: 16-bit, left justified off
+  wr(A, 0x0A, 0x0C);  // SDP out: 16-bit, left justified off
+
+  // Analog power up (reg 0x0D, 0x0E)
+  wr(A, 0x0D, 0x01);  // DAC analog on
+  wr(A, 0x0E, 0x02);  // ADC analog on
+
+  // DAC output path (reg 0x12, 0x13)
   wr(A, 0x12, 0x00);  // DAC on
-  wr(A, 0x13, 0x10);  // output to the HP driver
+  wr(A, 0x13, 0x10);  // output to HP driver
+
+  // Headphone driver (reg 0x1C)
   wr(A, 0x1C, 0x6A);
-  wr(A, 0x37, 0x08);  // bypass the DAC equalizer
-  wr(A, 0x32, 0x00);  // volume 0 until asked
+
+  // Bypass DAC equalizer (reg 0x37)
+  wr(A, 0x37, 0x08);
+
+  // Initial volume 0 (reg 0x32)
+  wr(A, 0x32, 0x00);
+
   // ADC configuration for microphone
-  wr(A, 0x14, 0x1A);  // ADC PGA gain
+  // ADC PGA gain: +24 dB (reg 0x14, 0x15 = 0x1A) -- matches reference
+  wr(A, 0x14, 0x1A);
   wr(A, 0x15, 0x1A);
-  wr(A, 0x16, 0x2C);  // ADC volume
-  wr(A, 0x17, 0x2C);
-  wr(A, 0x18, 0x00);  // ALCL control
+
+  // ADC volume / mic gain: +18 dB (reg 0x16, 0x17 = 0x03) -- matches reference HAL_AUDIO_MIC_GAIN_DB
+  wr(A, 0x16, 0x03);
+  wr(A, 0x17, 0x03);
+
+  // ALCL control (reg 0x18): disabled
+  wr(A, 0x18, 0x00);
+
   return true;
 }
 

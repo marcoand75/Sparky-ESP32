@@ -2,9 +2,9 @@
 #ifndef BUILD_VERSION_H
 #define BUILD_VERSION_H
 
-#define BUILD_VERSION "unknown"
-#define BUILD_DATE "2026-11-10"
-#define BUILD_TIME "19:30:48"
-#define BUILD_TIMESTAMP "20261110_193048"
+#define BUILD_VERSION "94d1daa-dirty"
+#define BUILD_DATE "2026-11-11"
+#define BUILD_TIME "09:19:17"
+#define BUILD_TIMESTAMP "20261111_091917"
 
 #endif

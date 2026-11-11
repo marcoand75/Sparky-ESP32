@@ -5,6 +5,7 @@
 #include <math.h>
 
 #include "../../Config.h"
+#include "../core/Canvas.h"
 #include "../hw/Battery.h"
 #include "../hw/Imu.h"
 #include "../hw/Rtc.h"
@@ -16,7 +17,7 @@ static Rtc rtc;
 static Touch touch;
 
 void Sensors::begin() {
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_HZ);
+  // I2C already initialized by hwBoardInit()
 
   battery.begin();
   imu.begin();
@@ -70,8 +71,10 @@ void Sensors::poll() {
   // Touch
   TouchPoint tp = touch.read();
   state_.touching = tp.down;
-  state_.touchX = tp.x;
-  state_.touchY = tp.y;
+  // Face units, like the original: the Brain, the settings list and the wifi
+  // keyboard all work in the 128 x 104 face coordinate system.
+  state_.touchX = Canvas::fromPxX((float)tp.x);
+  state_.touchY = Canvas::fromPxY((float)tp.y);
 
   // Dark detection (based on time if no light sensor)
   // Night hours: 23:00 - 07:00
@@ -105,13 +108,14 @@ void Sensors::update(uint32_t nowMs) {
     uint32_t held = nowMs - touchDownMs_;
     float dx = state_.touchX - touchStartX_;
     float dy = state_.touchY - touchStartY_;
-    float dist = sqrtf(dx * dx + dy * dy);
+    // MOVE_PX is a distance in pixels, the gesture works in face units
+    float limit = MOVE_PX / FU_PX;
 
     if (held >= HOLD_MS) {
       state_.gesture = G_HOLD;
       state_.gestureX = touchStartX_;
       state_.gestureY = touchStartY_;
-    } else if (dist > MOVE_PX) {
+    } else if (dx * dx + dy * dy > limit * limit) {
       state_.gesture = G_STROKE;
       state_.gestureX = touchStartX_;
       state_.gestureY = touchStartY_;

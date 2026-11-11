@@ -31,53 +31,66 @@ int16_t stereoFrame[2 * 320];  // stereo frames for output
 }  // namespace
 
 bool AudioIo::begin() {
-  // TX channel (speaker output) - stereo
-  i2s_chan_config_t txChanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-  txChanCfg.auto_clear = true;
-  txChanCfg.dma_desc_num = 6;
-  txChanCfg.dma_frame_num = 320;
-  if (i2s_new_channel(&txChanCfg, &txChan, nullptr) != ESP_OK) return false;
+  // Full-duplex I2S on single controller (I2S_NUM_0)
+  // TX: stereo output to ES8311 DAC
+  // RX: mono input from ES8311 ADC
+  // This matches the reference project's hal_board implementation
+  
+  i2s_chan_config_t chanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  chanCfg.auto_clear = true;
+  chanCfg.dma_desc_num = 6;
+  chanCfg.dma_frame_num = 320;
+  
+  if (i2s_new_channel(&chanCfg, &txChan, &rxChan) != ESP_OK) {
+    Serial.println("I2S: failed to create channels");
+    return false;
+  }
 
-  // RX channel (microphone input) - TDM 4 slots for ES7210
-  i2s_chan_config_t rxChanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-  rxChanCfg.auto_clear = true;
-  rxChanCfg.dma_desc_num = 6;
-  rxChanCfg.dma_frame_num = 320;
-  if (i2s_new_channel(&rxChanCfg, nullptr, &rxChan) != ESP_OK) return false;
-
-  // Standard I2S configuration (Philips format) for TX
+  // Standard I2S configuration (Philips format) - matching reference
   i2s_std_config_t stdCfg = {
-    .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_RATE),
+    .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_RATE),  // 16000 Hz
     .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
     .gpio_cfg = {
-      .mclk = (gpio_num_t)PIN_I2S_MCLK,
-      .bclk = (gpio_num_t)PIN_I2S_BCLK,
-      .ws = (gpio_num_t)PIN_I2S_WS,
-      .dout = (gpio_num_t)PIN_I2S_DOUT,
-      .din = (gpio_num_t)PIN_I2S_DIN,
+      .mclk = (gpio_num_t)PIN_I2S_MCLK,   // GPIO 16
+      .bclk = (gpio_num_t)PIN_I2S_BCLK,   // GPIO 9
+      .ws   = (gpio_num_t)PIN_I2S_WS,     // GPIO 45
+      .dout = (gpio_num_t)PIN_I2S_DOUT,   // GPIO 8
+      .din  = (gpio_num_t)PIN_I2S_DIN,    // GPIO 10
       .invert_flags = {
         .mclk_inv = false,
         .bclk_inv = false,
-        .ws_inv = false,
+        .ws_inv   = false,
       },
     },
   };
 
-  // Configure TX (stereo output)
+  // Configure TX for stereo output
   stdCfg.slot_cfg.slot_mode = I2S_SLOT_MODE_STEREO;
   stdCfg.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
-  if (i2s_channel_init_std_mode(txChan, &stdCfg) != ESP_OK) return false;
+  if (i2s_channel_init_std_mode(txChan, &stdCfg) != ESP_OK) {
+    Serial.println("I2S: TX init failed");
+    return false;
+  }
 
-  // Configure RX for mono input (simplified - use standard I2S mono)
-  // The ES7210 outputs TDM but we'll read the first slot for mono
+  // Configure RX for mono input
   stdCfg.slot_cfg.slot_mode = I2S_SLOT_MODE_MONO;
   stdCfg.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;
-  if (i2s_channel_init_std_mode(rxChan, &stdCfg) != ESP_OK) return false;
+  if (i2s_channel_init_std_mode(rxChan, &stdCfg) != ESP_OK) {
+    Serial.println("I2S: RX init failed");
+    return false;
+  }
 
-  if (i2s_channel_enable(txChan) != ESP_OK) return false;
-  if (i2s_channel_enable(rxChan) != ESP_OK) return false;
+  if (i2s_channel_enable(txChan) != ESP_OK) {
+    Serial.println("I2S: TX enable failed");
+    return false;
+  }
+  if (i2s_channel_enable(rxChan) != ESP_OK) {
+    Serial.println("I2S: RX enable failed");
+    return false;
+  }
 
   ok_ = true;
+  Serial.printf("I2S initialized: %u Hz, stereo TX, mono RX\n", AUDIO_RATE);
   return true;
 }
 
@@ -85,13 +98,14 @@ size_t AudioIo::readMono(int16_t *out, size_t frames) {
   if (!ok_) return 0;
   size_t got = 0;
   // Read mono samples directly (16-bit, 1 channel)
-  i2s_channel_read(rxChan, out, frames * sizeof(int16_t), &got, portMAX_DELAY);
+  esp_err_t ret = i2s_channel_read(rxChan, out, frames * sizeof(int16_t), &got, portMAX_DELAY);
+  if (ret != ESP_OK) return 0;
   return got / sizeof(int16_t);
 }
 
 size_t AudioIo::read4(int16_t *out4, size_t frames) {
   if (!ok_) return 0;
-  // For now, just read mono and duplicate to 4 slots (placeholder for TDM)
+  // Read mono and duplicate to 4 slots (placeholder for TDM/quad mic)
   size_t got = 0;
   int16_t mono[320];
   size_t monoFrames = readMono(mono, frames);
@@ -116,7 +130,8 @@ size_t AudioIo::writeMono(const int16_t *mono, size_t n) {
       stereoFrame[2 * i + 1] = mono[done + i]; // right
     }
     size_t wrote = 0;
-    i2s_channel_write(txChan, stereoFrame, k * 2 * sizeof(int16_t), &wrote, portMAX_DELAY);
+    esp_err_t ret = i2s_channel_write(txChan, stereoFrame, k * 2 * sizeof(int16_t), &wrote, portMAX_DELAY);
+    if (ret != ESP_OK) break;
     done += k;
   }
   return done;

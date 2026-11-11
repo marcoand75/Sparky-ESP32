@@ -9,25 +9,27 @@
 //
 // The same sketch runs on Windows through emulator/ (see README.md).
 #include <Wire.h>
+#include <SD_MMC.h>
 
-#include "Config.h"
-#include "src/core/Canvas.h"
-#include "src/face/FaceEngine.h"
-#include "src/hw/AmoledLcd.h"
-#include "src/hw/Touch.h"
-#include "src/brain/Sensors.h"
-#include "src/brain/Brain.h"
-#include "src/brain/InfoScreen.h"
-#include "src/audio/Codec.h"
-#include "src/audio/AudioIo.h"
-#include "src/audio/Player.h"
-#include "src/audio/Listener.h"
-#include "src/audio/WakeWord.h"
-#include "src/voice/GeminiLive.h"
-#include "src/voice/Talk.h"
-#include "src/ui/WifiSetup.h"
-#include "src/ui/MicIcon.h"
-#include "src/ui/Settings.h"
+#include "../Config.h"
+#include "core/Canvas.h"
+#include "face/FaceEngine.h"
+#include "hw/AmoledLcd.h"
+#include "hw/Touch.h"
+#include "hw/BoardInit.h"
+#include "brain/Sensors.h"
+#include "brain/Brain.h"
+#include "brain/InfoScreen.h"
+#include "audio/Codec.h"
+#include "audio/AudioIo.h"
+#include "audio/Player.h"
+#include "audio/Listener.h"
+#include "audio/WakeWord.h"
+#include "voice/GeminiLive.h"
+#include "voice/Talk.h"
+#include "ui/WifiSetup.h"
+#include "ui/MicIcon.h"
+#include "ui/Settings.h"
 
 #ifndef EMULATOR
 #include <esp_random.h>
@@ -238,12 +240,54 @@ static void applySetting(SettingsScreen::Item item) {
   }
 }
 
+// The two touch buttons at the bottom of the glass. They have to be drawn,
+// otherwise there is nothing on the screen the user can aim at.
+static void drawTouchButtons(Canvas &c, TouchButton hot) {
+  const float r = BTN_RADIUS / FU_PX;  // touch radius in face units
+  const float t = r * 0.16f;                  // ring thickness
+  const float d = r * 0.42f;                  // arrow size
+
+  struct Btn { int16_t px; bool left; };
+  const Btn btns[2] = {{BTN_LEFT_X, true}, {BTN_RIGHT_X, false}};
+
+  for (int i = 0; i < 2; i++) {
+    float x = Canvas::fromPxX(btns[i].px);
+    float y = Canvas::fromPxY(BTN_Y);
+    bool on = (hot == (btns[i].left ? BTN_LEFT : BTN_RIGHT));
+
+    c.fillCircle(x, y, r, Paint(INK_BLACK, 0.45f));
+    c.ring(x, y, r, t, Paint(on ? INK_CYAN : INK_WHITE, on ? 1.0f : 0.70f));
+    if (btns[i].left) {
+      c.fillTriangle(x + d, y - d, x + d, y + d, x - d, y,
+                     Paint(on ? INK_CYAN : INK_WHITE, on ? 1.0f : 0.85f));
+    } else {
+      c.fillTriangle(x - d, y - d, x - d, y + d, x + d, y,
+                     Paint(on ? INK_CYAN : INK_WHITE, on ? 1.0f : 0.85f));
+    }
+  }
+}
+
 // -------------------------------------------------------------------------------------
 void setup() {
   Serial.begin(SERIAL_BAUD);
+  
+  // Board-level initialization FIRST (I2C, TCA9554, display power-cycle, PMU)
+  // This is CRITICAL for CO5300 display to work after warm reboot
+  hwBoardInit();
+  
   if (!canvas.begin()) Serial.println("no memory for the frame buffer");
   if (!lcd.begin()) Serial.println("the display did not answer");
   lcd.setBacklight(0);
+
+// Initialize SD card (SDMMC 1-bit mode: CLK=2, CMD=1, D0=3)
+// Note: SD_CS is controlled by TCA9554 expander (pin 7), set HIGH in hwBoardInit
+// Must set pins first for custom pinout
+SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
+if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
+    Serial.println("SD card mount failed (card may be absent)");
+  } else {
+    Serial.printf("SD card mounted: %llu MB\n", SD_MMC.cardSize() / (1024 * 1024));
+  }
 
   // A different personality on every start.
 #ifdef EMULATOR
@@ -292,8 +336,15 @@ void loop() {
 
   // Check on-screen buttons
   TouchButton btn = BTN_NONE;
+  static TouchButton lastBtn = BTN_NONE;
   if (s.touching) {
-    btn = Touch::hitButton(s.touchX * lcd.width(), s.touchY * lcd.height());
+    btn = Touch::hitButton((int16_t)Canvas::toPxX(s.touchX), (int16_t)Canvas::toPxY(s.touchY));
+    if (btn != lastBtn) {
+      Serial.printf("button: %s (touch %d,%d px)\n",
+                    btn == BTN_LEFT ? "LEFT" : btn == BTN_RIGHT ? "RIGHT" : "none",
+                    (int)Canvas::toPxX(s.touchX), (int)Canvas::toPxY(s.touchY));
+      lastBtn = btn;
+    }
     if (btn == BTN_LEFT) {
       // Left button: back/menu
       if (wifiSetup.active()) {
@@ -303,7 +354,9 @@ void loop() {
       } else if (talk.active()) {
         talk.stop();
       } else {
-        brain.requestInfo("left button");
+        // Nothing else is open: the left button opens the settings directly,
+        // so the menu is reachable without knowing the hidden tap gesture.
+        settingsScreen.open();
       }
     } else if (btn == BTN_RIGHT) {
       // Right button: action/select
@@ -327,6 +380,7 @@ void loop() {
   if (settingsScreen.active()) {
     face.update(now);
     settingsScreen.draw(canvas, now);
+    drawTouchButtons(canvas, btn);
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);
@@ -364,6 +418,7 @@ void loop() {
     face.render(canvas);
     MicIcon::draw(canvas, talk.state(), now);
   }
+  drawTouchButtons(canvas, btn);
   lcd.push(canvas);
   updateBacklight(s);
 

@@ -24,13 +24,13 @@
 #define AXP2101_POWER_STATUS      0x1B
 
 void Battery::begin() {
-  Wire.begin(PMU_SDA, PMU_SCL, I2C_HZ);
+  // I2C already initialized by hwBoardInit()
   delay(10);
 
-  // Check chip ID
+  // Check chip ID (accept 0x28 for AXP2101 variant, 0x41 for standard)
   uint8_t chipId = 0;
   readReg8(AXP2101_CHIP_ID, chipId);
-  if (chipId != 0x41) {  // AXP2101 chip ID
+  if (chipId != 0x28 && chipId != 0x41) {
     Serial.printf("AXP2101: unexpected chip ID 0x%02X\n", chipId);
   }
 

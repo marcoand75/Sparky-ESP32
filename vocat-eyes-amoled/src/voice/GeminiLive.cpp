@@ -78,10 +78,8 @@ void GeminiLive::probe() { Serial.println("probe: not on the emulator"); }
 #include "../../secrets.h"
 #include "google_roots.h"
 
-using namespace websockets;
-
 namespace {
-WebsocketsClient *ws = nullptr;
+WebSocketsClient *ws = nullptr;
 GeminiLive *self = nullptr;
 StaticStreamBuffer_t micStatic;
 
@@ -170,64 +168,6 @@ void GeminiLive::emit(uint8_t kind, const char *name, const char *text) {
 bool GeminiLive::wifiConnected() const { return WiFi.status() == WL_CONNECTED; }
 const char *GeminiLive::wifiInfo() const { return wifiInfo_; }
 
-// ---- the microphone comes in from the Listener's task -------------------------------------
-void GeminiLive::micSink(void *arg, const int16_t *pcm, size_t n) {
-  GeminiLive *g = (GeminiLive *)arg;
-  if (!g->mic_ || !g->connected_) return;
-  xStreamBufferSend((StreamBufferHandle_t)g->mic_, pcm, n * sizeof(int16_t), 0);
-}
-
-// ---- Wi-Fi --------------------------------------------------------------------------------
-void GeminiLive::ensureWifi() {
-  if (reconnect_) {
-    reconnect_ = false;
-    wifiStarted_ = false;
-    WiFi.disconnect(false, true);
-    vTaskDelay(pdMS_TO_TICKS(100));
-  }
-  if (WiFi.status() == WL_CONNECTED) return;
-  if (strlen(ssid_) == 0) {
-    strcpy(wifiInfo_, "sin red");
-    return;
-  }
-  // a failed attempt is not always retried by the driver (wrong password, router asleep):
-  // start again every 15 s
-  if (wifiStarted_ && millis() - wifiSinceMs_ > 15000) {
-    WiFi.disconnect(false, false);
-    vTaskDelay(pdMS_TO_TICKS(200));
-    wifiStarted_ = false;
-  }
-  if (!wifiStarted_) {
-    wifiStarted_ = true;
-    wifiSinceMs_ = millis();
-    lastReason_ = 0;
-    WiFi.mode(WIFI_STA);
-    WiFi.setSleep(false);
-    WiFi.setAutoReconnect(true);
-    // routers in WPA/WPA2 mixed mode are refused with the default minimum (WPA2): reason 210
-    WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
-    // several access points with the same name (mesh, repeater): take the strongest
-    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-    WiFi.begin(ssid_, pass_);
-    Serial.printf("wifi: joining %s\n", ssid_);
-  }
-  // what the router answered last time
-  uint8_t r = lastReason_;
-  // 210 is what a WPA/WPA2 mixed router gives for a wrong password (seen on David's router)
-  if (r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT ||
-      r == WIFI_REASON_MIC_FAILURE || r == WIFI_REASON_802_1X_AUTH_FAILED ||
-      r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY)
-    strcpy(wifiInfo_, "clave erronea");
-  else if (r == WIFI_REASON_NO_AP_FOUND ||
-           r == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD || r == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD)
-    strcpy(wifiInfo_, "no veo la red");
-  else if (r)
-    snprintf(wifiInfo_, sizeof(wifiInfo_), "falla (%d)", (int)r);
-  else
-    strcpy(wifiInfo_, "conectando");
-}
-
 void GeminiLive::requestScan() {
   scanCount_ = 0;
   scanState_ = 1;
@@ -283,7 +223,6 @@ void GeminiLive::doScan() {
   }
 }
 
-// ---- the session --------------------------------------------------------------------------
 void GeminiLive::probe() {
   Serial.printf("probe: time=%ld wifi=%s ip=%s heap=%u\n", (long)time(nullptr), WiFi.isConnected() ? "up" : "down",
                 WiFi.localIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
@@ -320,22 +259,30 @@ void GeminiLive::probe() {
   c.stop();
 }
 
+// WebSocket event handler
+void wsEvent(WStype_t type, uint8_t *payload, size_t length) {
+  if (!self) return;
+  switch (type) {
+    case WStype_DISCONNECTED:
+      self->connected_ = false;
+      break;
+    case WStype_CONNECTED:
+      self->setupDone_ = false;
+      break;
+    case WStype_TEXT:
+      if (length > 0) self->onMessage((const char *)payload, length);
+      break;
+    case WStype_ERROR:
+      break;
+    default:
+      break;
+  }
+}
+
 bool GeminiLive::openSession() {
   if (!ws) {
-    ws = new WebsocketsClient();
-    ws->setCACert(GOOGLE_ROOTS);  // Google's roots; needs the clock set (NTP) to check them
-    ws->onMessage([](WebsocketsMessage m) {
-      if (self) self->onMessage(m.data().c_str(), m.data().length());
-    });
-    ws->onEvent([](WebsocketsEvent ev, String data) {
-      if (ev != WebsocketsEvent::ConnectionClosed || !self) return;
-      self->connected_ = false;
-      // a close frame carries a 2-byte code and then the reason, e.g. "quota exceeded"
-      if (data.length() > 2) {
-        strncpy(self->closeText_, data.c_str() + 2, sizeof(self->closeText_) - 1);
-        Serial.printf("gemini: closed: %s\n", self->closeText_);
-      }
-    });
+    ws = new WebSocketsClient();
+    ws->onEvent(wsEvent);
   }
   String url = String("wss://") + HOST + PATH + GEMINI_API_KEY;
   emit(TE_CONNECTING, "", "");
@@ -343,7 +290,14 @@ bool GeminiLive::openSession() {
   // the certificate check needs the real date: wait for NTP a little, if it is not there yet
   for (int i = 0; i < 50 && time(nullptr) < 1700000000; i++) vTaskDelay(pdMS_TO_TICKS(100));
   if (time(nullptr) < 1700000000) Serial.println("gemini: clock not set yet, the certificate may fail");
-  if (!ws->connect(url)) {
+  ws->beginSslWithCA(HOST, 443, url.c_str(), GOOGLE_ROOTS);
+  // wait for connection
+  uint32_t t0 = millis();
+  while (!ws->isConnected() && millis() - t0 < 10000) {
+    ws->loop();
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  if (!ws->isConnected()) {
     emit(TE_FAILED, "", "could not reach Gemini");
     return false;
   }
@@ -354,7 +308,6 @@ bool GeminiLive::openSession() {
   JsonObject gen = setup["generationConfig"].to<JsonObject>();
   gen["responseModalities"].add("AUDIO");
   gen["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] = voice_;
-  // no languageCode: the native-audio models refuse it (1007) and follow the prompt
   setup["systemInstruction"]["parts"][0]["text"] = prompt_;
   JsonDocument toolsDoc(&psram);
   if (deserializeJson(toolsDoc, tools_) == DeserializationError::Ok) setup["tools"][0]["functionDeclarations"] = toolsDoc.as<JsonArray>();
@@ -363,10 +316,10 @@ bool GeminiLive::openSession() {
   String msg;
   serializeJson(doc, msg);
   setupDone_ = false;
-  ws->send(msg);
-  uint32_t t0 = millis();
-  while (!setupDone_ && millis() - t0 < 10000 && ws->available()) {
-    ws->poll();
+  ws->sendTXT(msg);
+  uint32_t t1 = millis();
+  while (!setupDone_ && millis() - t1 < 10000) {
+    ws->loop();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   if (!setupDone_) {
@@ -377,7 +330,7 @@ bool GeminiLive::openSession() {
     } else {
       emit(TE_FAILED, "", "Gemini did not accept the setup");
     }
-    ws->close();
+    ws->disconnect();
     return false;
   }
   xStreamBufferReset((StreamBufferHandle_t)mic_);
@@ -402,15 +355,16 @@ bool GeminiLive::openSession() {
     snprintf(first, sizeof(first), "(te acaban de activar: saluda en una frase corta y pregunta que quiero)");
   }
   turn["parts"][0]["text"] = first;
+  turn["turnComplete"] = true;
   hello["clientContent"]["turnComplete"] = true;
   String hi;
   serializeJson(hello, hi);
-  ws->send(hi);
+  ws->sendTXT(hi);
   return true;
 }
 
 void GeminiLive::closeSession() {
-  if (ws && ws->available()) ws->close();
+  if (ws && ws->isConnected()) ws->disconnect();
   connected_ = false;
   player_->clear();
   emit(TE_CLOSED, "", "");
@@ -424,7 +378,7 @@ void GeminiLive::sendAudio(const int16_t *pcm, size_t n) {
   memcpy(txBuf, head, hl);
   if (mbedtls_base64_encode((unsigned char *)txBuf + hl, TX_BUF - hl - 8, &olen, (const unsigned char *)pcm, n * 2) != 0) return;
   memcpy(txBuf + hl + olen, tail, strlen(tail) + 1);
-  ws->send(txBuf, hl + olen + strlen(tail));
+  ws->sendTXT(txBuf, hl + olen + strlen(tail));
 }
 
 void GeminiLive::sendToolResponse(const char *id, const char *name) {
@@ -435,7 +389,7 @@ void GeminiLive::sendToolResponse(const char *id, const char *name) {
   r["response"]["result"] = "ok";
   String msg;
   serializeJson(doc, msg);
-  ws->send(msg);
+  ws->sendTXT(msg);
 }
 
 // Sends the microphone up, 100 ms at a time, unless the robot is talking (it would hear itself).
@@ -450,7 +404,6 @@ void GeminiLive::pumpMic() {
   if (listener_->voice()) lastVoiceMs_ = millis();
 }
 
-// ---- what Gemini sends ----------------------------------------------------------------------
 void GeminiLive::onMessage(const char *data, size_t len) {
   JsonDocument doc(&psram);
   if (deserializeJson(doc, data, len) != DeserializationError::Ok) return;
@@ -510,20 +463,57 @@ void GeminiLive::onMessage(const char *data, size_t len) {
   if (doc["goAway"].is<JsonObject>()) want_ = false;
 }
 
-// ---- the task ---------------------------------------------------------------------------------
+void GeminiLive::micSink(void *arg, const int16_t *pcm, size_t n) {
+  GeminiLive *g = (GeminiLive *)arg;
+  if (!g->mic_ || !g->connected_) return;
+  xStreamBufferSend((StreamBufferHandle_t)g->mic_, pcm, n * sizeof(int16_t), 0);
+}
+
 void GeminiLive::taskEntry(void *arg) { ((GeminiLive *)arg)->task(); }
 
 void GeminiLive::task() {
   bool clockSet = false;
   for (;;) {
     if (scanState_ == 1 && !active_) doScan();
-    ensureWifi();
+    // Wi-Fi management
+    if (reconnect_) {
+      reconnect_ = false;
+      wifiStarted_ = false;
+      WiFi.disconnect(false, true);
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
     if (WiFi.status() == WL_CONNECTED) {
       if (wifiInfo_[0] != '1' && wifiInfo_[0] != '2') snprintf(wifiInfo_, sizeof(wifiInfo_), "%s", WiFi.localIP().toString().c_str());
       if (!clockSet) {
         clockSet = true;
         configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
       }
+    } else {
+      if (!wifiStarted_) {
+        wifiStarted_ = true;
+        wifiSinceMs_ = millis();
+        lastReason_ = 0;
+        WiFi.mode(WIFI_STA);
+        WiFi.setSleep(false);
+        WiFi.setAutoReconnect(true);
+        WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
+        WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+        WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+        WiFi.begin(ssid_, pass_);
+        Serial.printf("wifi: joining %s\n", ssid_);
+      }
+      uint8_t r = lastReason_;
+      if (r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT ||
+          r == WIFI_REASON_MIC_FAILURE || r == WIFI_REASON_802_1X_AUTH_FAILED ||
+          r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY)
+        strcpy(wifiInfo_, "clave erronea");
+      else if (r == WIFI_REASON_NO_AP_FOUND ||
+               r == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD || r == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD)
+        strcpy(wifiInfo_, "no veo la red");
+      else if (r)
+        snprintf(wifiInfo_, sizeof(wifiInfo_), "falla (%d)", (int)r);
+      else
+        strcpy(wifiInfo_, "conectando");
     }
 
     if (want_ && !active_) {
@@ -537,17 +527,12 @@ void GeminiLive::task() {
     }
 
     if (active_) {
-      if (!want_ || !ws->available()) {
-        closeSession();
-        active_ = want_ = false;
-      } else {
-        ws->poll();
-        pumpMic();
-        uint32_t now = millis();
-        bool quiet = now - lastServerMs_ > idleEndMs_ && now - lastVoiceMs_ > idleEndMs_ && !player_->playing();
-        if (quiet || now - startedMs_ > TALK_MAX_MS) want_ = false;
-        vTaskDelay(pdMS_TO_TICKS(5));
-      }
+      ws->loop();
+      pumpMic();
+      uint32_t now = millis();
+      bool quiet = now - lastServerMs_ > idleEndMs_ && now - lastVoiceMs_ > idleEndMs_ && !player_->playing();
+      if (quiet || now - startedMs_ > TALK_MAX_MS) want_ = false;
+      vTaskDelay(pdMS_TO_TICKS(5));
     } else {
       vTaskDelay(pdMS_TO_TICKS(50));
     }

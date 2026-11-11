@@ -70,7 +70,7 @@
 Imu::Imu() : initialized_(false), accelScale_(0.0f), gyroScale_(0.0f) {}
 
 bool Imu::begin() {
-  Wire.begin(IMU_SDA, IMU_SCL, I2C_HZ);
+  // I2C already initialized by hwBoardInit()
   delay(10);
 
   // Check WHOAMI

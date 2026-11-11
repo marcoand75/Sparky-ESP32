@@ -18,6 +18,7 @@
 namespace Acts {
 int count();
 const ActDef &get(int i);
+inline const ActDef &get(uint8_t i) { return get((int)i); }
 // -1 when not found (case insensitive)
 int find(const char *name);
 // Text shown by the act "Say" (copied, up to 20 characters).
