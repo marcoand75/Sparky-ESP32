@@ -364,7 +364,7 @@ void begin(Sensors *sensors) {
 bool poll(const Sensors &, uint32_t) {
   if (!gSrv) return false;
   gSrv->handleClient();
-  return gWs ? gWs->clientCount() > 0 : false;
+  return gWs ? gWs->connectedClients() > 0 : false;
 }
 
 void readSettings(Settings &out) { readNvs(out); }

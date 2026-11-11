@@ -324,7 +324,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   wifiSetup.begin(&gemini);
-  WebService::begin(&sensors);
+  // Note: WebService::begin() is called later in loop(), once WiFi is connected.
   gemini.setVoice(settings.voiceName());
   gemini.setIdleEndMs(settings.talkEndMs());
   talk.setSounds(settings.sounds);
@@ -342,6 +342,12 @@ void loop() {
   // Feed Listener's per-frame level/floor/direction into Sensors state.
   sensors.injectAudioLevel(listener.level(), listener.floor(), listener.direction(), millis());
   readSerial();
+  // Start the resident web service once WiFi is connected (one-shot).
+  static bool webServiceStarted = false;
+  if (!webServiceStarted && gemini.wifiConnected()) {
+    WebService::begin(&sensors);
+    webServiceStarted = true;
+  }
   WebService::poll(sensors, millis());
 
   uint32_t now = millis();
