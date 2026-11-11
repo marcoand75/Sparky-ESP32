@@ -50,6 +50,9 @@ class SettingsScreen {
 
  private:
   static const int PER_PAGE = 5;
+  // Cooldown in ms between swipe events to prevent accidental rapid page flips.
+  static constexpr uint32_t SWIPE_COOLDOWN_MS = 600u;
+
   int rowAt(float x, float y) const;  // item index, -2 page button, -1 nothing
   void change(int item, int dir);
   void valueText(int item, char *out, int n) const;
@@ -58,7 +61,7 @@ class SettingsScreen {
   ChangeFn onChange_ = nullptr;
   bool open_ = false, wifiOk_ = false;
   int page_ = 0, hot_ = -1;
-  uint32_t lastTouchMs_ = 0, flashUntil_ = 0;
+  uint32_t lastTouchMs_ = 0, flashUntil_ = 0, lastSwipeMs_ = 0;
   int flashItem_ = -1;
 };
 

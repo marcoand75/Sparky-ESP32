@@ -121,23 +121,33 @@ void SettingsScreen::change(int item, int dir) {
 
 void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_ || !cfg_) return;
-  if (s.touching || s.gesture != G_NONE) lastTouchMs_ = nowMs;
+  // Hold or 30 s of inactivity → close + save.
   if (s.gesture == G_HOLD || nowMs - lastTouchMs_ > 30000) {
     close();
     return;
   }
+  // Reset the activity timer whenever the user interacts (touch or new gesture).
+  if (s.touching || s.gesture != G_NONE) lastTouchMs_ = nowMs;
   hot_ = s.touching ? rowAt(s.touchX, s.touchY) : -1;
-  // Swipe navigation: up = previous item/page, down = next item/page.
-  if (s.gesture == G_SWIPE_UP) {
-    flashItem_ = -1;
-    page_ = (page_ + PAGES - 1) % PAGES;
-    Serial.println("settings: swipe up");
+  // Swipe navigation: vertical swipe scrolls between pages; ignore repeats
+  // within SWIPE_COOLDOWN_MS so the user can't accidentally page-flip dozens
+  // of times while dragging their finger around the glass.
+  if (s.gesture == G_SWIPE_DOWN) {
+    if ((int32_t)(nowMs - lastSwipeMs_) >= 0) {
+      flashItem_ = -1;
+      page_ = (page_ + 1) % PAGES;
+      lastSwipeMs_ = nowMs + SWIPE_COOLDOWN_MS;
+      Serial.println("settings: swipe down");
+    }
     return;
   }
-  if (s.gesture == G_SWIPE_DOWN) {
-    flashItem_ = -1;
-    page_ = (page_ + 1) % PAGES;
-    Serial.println("settings: swipe down");
+  if (s.gesture == G_SWIPE_UP) {
+    if ((int32_t)(nowMs - lastSwipeMs_) >= 0) {
+      flashItem_ = -1;
+      page_ = (page_ + PAGES - 1) % PAGES;
+      lastSwipeMs_ = nowMs + SWIPE_COOLDOWN_MS;
+      Serial.println("settings: swipe up");
+    }
     return;
   }
   if (s.gesture != G_TAP) return;
@@ -145,7 +155,7 @@ void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
   if (item == -2) {
     page_ = (page_ + 1) % PAGES;
   } else if (item == WIFI) {
-    if (onChange_) onChange_(WIFI);  // the caller closes this screen and opens the Wi-Fi one
+    if (onChange_) onChange_(WIFI);  // the caller closes this screen and opens the Wi-Fi setup
   } else if (item >= 0) {
     // left half: less / previous, right half: more / next
     change(item, s.gestureX < CX ? -1 : 1);

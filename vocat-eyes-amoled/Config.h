@@ -106,7 +106,7 @@
 // same configuration.
 #define PIN_BUTTON_BOOT     0
 #define PIN_BUTTON_POWER    1
-#define BUTTON_DEBOUNCE_MS  200           // minimum interval between physical-button events
+#define BUTTON_DEBOUNCE_MS  400           // minimum interval between physical-button events
 
 // ---- IMU reaction thresholds ----------------------------------------------------
 // Tilt angle from upright that triggers a reaction (degrees).
