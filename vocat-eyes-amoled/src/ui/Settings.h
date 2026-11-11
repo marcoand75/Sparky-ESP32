@@ -18,6 +18,8 @@ struct Settings {
   bool sounds = true;       // the chirps of the face
   bool autonomous = true;   // looks around, plays, sleeps on its own
   uint8_t talkEnd = 1;      // index in Settings::TALK_END_S
+  bool imuEnabled = false;  // react to tilt / shake (default off for testing)
+  bool audioEnabled = true; // react to sounds / voice (default on)
 
   static const char *const VOICES[];
   static const int VOICE_COUNT;
@@ -32,7 +34,9 @@ struct Settings {
 
 class SettingsScreen {
  public:
-  enum Item : uint8_t { VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, TALK_END, ITEM_COUNT };
+  enum Item : uint8_t {
+    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, ITEM_COUNT
+  };
   // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);
 

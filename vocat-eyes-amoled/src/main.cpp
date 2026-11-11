@@ -57,9 +57,10 @@ static bool wasInfo = false;
 static float light = 0.0f;  // backlight, smoothed
 
 // ---- physical side buttons ---------------------------------------------------------
-// GPIO0 (BOOT): press → back/close menu, same as left touch button
-// GPIO1 (POWER): press → request info screen (same as long-press on glass)
-// Active LOW with pull-up; debounced to avoid double-triggering.
+// GPIO0 (BOOT): long-press 500 ms → toggle Settings screen
+// GPIO1 (POWER): long-press 500 ms → toggle Info screen
+// Active LOW with pull-up; both debounced against each other so a simultaneous
+// press only counts once per half-second window.
 static bool physBtnLastBoot = true;
 static bool physBtnLastPower = true;
 static uint32_t physBtnDebounceMs = 0;
@@ -243,6 +244,8 @@ static void applySetting(SettingsScreen::Item item) {
     case SettingsScreen::WAKE: wakeWord.setEnabled(settings.wakeWord); break;
     case SettingsScreen::SOUNDS: talk.setSounds(settings.sounds); break;
     case SettingsScreen::AUTONOMOUS: brain.setAutonomous(settings.autonomous); break;
+    case SettingsScreen::IMU: brain.setImuEnabled(settings.imuEnabled); break;
+    case SettingsScreen::AUDIO: brain.setAudioEnabled(settings.audioEnabled); break;
     case SettingsScreen::TALK_END: gemini.setIdleEndMs(settings.talkEndMs()); break;
     default: break;  // brightness: updateBacklight reads it every frame
   }
@@ -324,6 +327,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   gemini.setIdleEndMs(settings.talkEndMs());
   talk.setSounds(settings.sounds);
   brain.setAutonomous(settings.autonomous);
+  brain.setImuEnabled(settings.imuEnabled);
+  brain.setAudioEnabled(settings.audioEnabled);
   settingsScreen.begin(&settings, applySetting);
 
   nextFrame = millis();
@@ -383,42 +388,40 @@ void loop() {
     }
   }
 
-  // Physical side buttons (active LOW with pull-up).
+  // Physical side buttons (active LOW with pull-up, 500 ms hold to activate).
+  // Toggles: while open it closes; while closed it opens.  This keeps the UI
+  // predictable — no surprise new screens appearing on every release.
   bool bootNow = digitalRead(PIN_BUTTON_BOOT) == LOW;
   bool powerNow = digitalRead(PIN_BUTTON_POWER) == LOW;
-  bool physBootPressed = !bootNow && physBtnLastBoot && (now - physBtnDebounceMs) > BUTTON_DEBOUNCE_MS;
-  bool physPowerPressed = !powerNow && physBtnLastPower && (now - physBtnDebounceMs) > BUTTON_DEBOUNCE_MS;
+  bool physBootReleased = bootNow && !physBtnLastBoot && (now - physBtnDebounceMs) >= BUTTON_DEBOUNCE_MS;
+  bool physPowerReleased = powerNow && !physBtnLastPower && (now - physBtnDebounceMs) >= BUTTON_DEBOUNCE_MS;
   physBtnLastBoot = bootNow;
   physBtnLastPower = powerNow;
-  if (physBootPressed || physPowerPressed) physBtnDebounceMs = now;
-  if (physBootPressed) {
-    // Same as left touch button: close menus or open settings.
-    if (wifiSetup.active()) {
-      wifiSetup.cancel();
-    } else if (settingsScreen.active()) {
+  if (physBootReleased || physPowerReleased) physBtnDebounceMs = now;
+
+  if (physBootReleased) {
+    // BOOT: toggle Settings
+    if (settingsScreen.active()) {
       settingsScreen.close();
-    } else if (talk.active()) {
-      talk.stop();
+    } else if (wifiSetup.active()) {
+      wifiSetup.cancel();
     } else {
       settingsScreen.open();
     }
   }
-  if (physPowerPressed) {
-    // Same as long-press on glass: show info screen.
-    brain.requestInfo("physical POWER button");
+  if (physPowerReleased) {
+    // POWER: toggle Info
+    if (brain.showInfo()) {
+      brain.release();
+    } else {
+      brain.requestInfo("physical POWER button");
+    }
   }
 
-  // Swipe gestures on the glass: DOWN → info screen, UP → open settings (convenient when settings are closed).
-  if (s.gesture == G_SWIPE_DOWN && !wifiSetup.active() && !settingsScreen.active()) {
-    brain.requestInfo("swipe down");
-  } else if (s.gesture == G_SWIPE_UP && !wifiSetup.active() && !settingsScreen.active() && !brain.showInfo()) {
-    settingsScreen.open();
-  }
+  // Touch-based swipes and taps on the clock do NOT open any menu.
+  // Swipe gestures are used only inside Settings for page navigation.
 
-  // a tap on the clock screen opens the settings; they own the glass until they close
-  if (!wifiSetup.active() && !settingsScreen.active() && brain.showInfo() && s.gesture == G_TAP) {
-    settingsScreen.open();
-  } else if (settingsScreen.active()) {
+  if (settingsScreen.active()) {
     settingsScreen.setWifiState(gemini.wifiConnected());
     settingsScreen.update(s, now);  // may close it, or switch to the Wi-Fi setup
   }

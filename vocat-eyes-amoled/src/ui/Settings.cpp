@@ -38,6 +38,8 @@ void Settings::load() {
   sounds = p.getBool("sounds", sounds);
   autonomous = p.getBool("auto", autonomous);
   talkEnd = p.getUChar("talkend", talkEnd) % TALK_END_COUNT;
+  imuEnabled = p.getBool("imu", imuEnabled);
+  audioEnabled = p.getBool("aud", audioEnabled);
   p.end();
 }
 
@@ -51,6 +53,8 @@ void Settings::save() const {
   p.putBool("sounds", sounds);
   p.putBool("auto", autonomous);
   p.putUChar("talkend", talkEnd);
+  p.putBool("imu", imuEnabled);
+  p.putBool("aud", audioEnabled);
   p.end();
   Serial.println("settings: saved");
 }
@@ -64,7 +68,7 @@ namespace {
 const float CX = DISC_CX, CY = DISC_CY;
 const Rgb ROW_BG = 0x1E2534, ROW_HOT = 0x2F6F8A;
 const float ROW0_Y = 15.0f, ROW_PITCH = 10.0f, ROW_H = 9.0f;
-const char *const LABELS[] = {"Volumen", "Brillo", "Voz", "Wi-Fi", "Hi ESP", "Sonidos", "Autonomo", "Fin charla"};
+const char *const LABELS[] = {"Volumen", "Brillo", "Voz", "Wi-Fi", "Hi ESP", "Sonidos", "Autonomo", "IMU", "Audio", "Fin charla"};
 const int PAGES = (SettingsScreen::ITEM_COUNT + 4) / 5;
 
 float rowHalf(float y) {
@@ -111,6 +115,8 @@ void SettingsScreen::change(int item, int dir) {
     case WAKE: c.wakeWord = !c.wakeWord; break;
     case SOUNDS: c.sounds = !c.sounds; break;
     case AUTONOMOUS: c.autonomous = !c.autonomous; break;
+    case IMU: c.imuEnabled = !c.imuEnabled; break;
+    case AUDIO: c.audioEnabled = !c.audioEnabled; break;
     case TALK_END: c.talkEnd = (uint8_t)((c.talkEnd + Settings::TALK_END_COUNT + dir) % Settings::TALK_END_COUNT); break;
     default: break;
   }
@@ -172,6 +178,8 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case WAKE: snprintf(out, n, "%s", c.wakeWord ? "si" : "no"); break;
     case SOUNDS: snprintf(out, n, "%s", c.sounds ? "si" : "no"); break;
     case AUTONOMOUS: snprintf(out, n, "%s", c.autonomous ? "si" : "no"); break;
+    case IMU: snprintf(out, n, "%s", c.imuEnabled ? "si" : "no"); break;
+    case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "si" : "no"); break;
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
     default: out[0] = 0; break;
   }

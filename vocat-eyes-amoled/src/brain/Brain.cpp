@@ -395,7 +395,7 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
   }
 
   // ---- IMU reactions: reactive to CHANGE, not static position -------------------
-  if (s.imuValid && act_ != SHOW && act_ != REACTING && act_ != INFO) {
+  if (imuEnabled_ && s.imuValid && act_ != SHOW && act_ != REACTING && act_ != INFO) {
     float mag = sqrtf(s.accelX * s.accelX + s.accelY * s.accelY + s.accelZ * s.accelZ);
     float gyroMag = sqrtf(s.gyroX * s.gyroX + s.gyroY * s.gyroY + s.gyroZ * s.gyroZ);
     // Track the pitch angle to detect tilt onset (not sustained hold).
@@ -417,7 +417,7 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
 
   // ---- Audio-reactive behaviors --------------------------------------------------
   // React only when outside a cooldown window, one event per cooldown period.
-  if (act_ != SHOW && act_ != REACTING && act_ != INFO &&
+  if (audioEnabled_ && act_ != SHOW && act_ != REACTING && act_ != INFO &&
       (int32_t)(nowMs - audioReactAt_) >= 0) {
     float level = s.audioLevel;
     float floor = s.audioFloor > 0.001f ? s.audioFloor : 0.005f;

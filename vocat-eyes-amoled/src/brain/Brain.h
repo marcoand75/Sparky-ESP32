@@ -38,9 +38,13 @@ class Brain {
   void release();
   // Speech balloon with a short text.
   void say(const char *text);
-  void requestInfo(const char *why = "asked for it");
-  void setAutonomous(bool on) { autonomous_ = on; }
-  bool autonomous() const { return autonomous_; }
+   void requestInfo(const char *why = "asked for it");
+   void setAutonomous(bool on) { autonomous_ = on; }
+   bool autonomous() const { return autonomous_; }
+   // IMU reactions are suppressed while this is false (default off).
+   void setImuEnabled(bool on) { imuEnabled_ = on; }
+   // Audio reactions are suppressed while this is false (default on).
+   void setAudioEnabled(bool on) { audioEnabled_ = on; }
 
   // ---- state
   Activity activity() const { return act_; }
@@ -112,6 +116,8 @@ class Brain {
   // IMU reactions: cooldowns and last-known state for change detection.
   uint32_t tiltReactAt_ = 0, shakeReactAt_ = 0;
   float lastImuMag_ = 0.0f, lastPitchDeg_ = 0.0f;
+  bool imuEnabled_ = false;
+  bool audioEnabled_ = true;
   // Audio-reactive cooldown: until when to suppress further reactions.
   uint32_t audioReactAt_ = 0;
 };
