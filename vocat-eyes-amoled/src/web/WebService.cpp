@@ -3,7 +3,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
-#include <WebSocketsServer.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <LittleFS.h>
@@ -16,7 +15,6 @@
 #include "../audio/Player.h"
 
 static WebServer *server = nullptr;
-static WebSocketsServer *ws = nullptr;
 static Sensors *sensors_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
 
@@ -406,34 +404,10 @@ static void handleAudioUploadDone() {
   finalizeUpload(queryName());
 }
 
-// ---- WebSocket -----------------------------------------------------------------------
-static void broadcastTask(void *arg) {
-  (void)arg;
-  for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    if (!ws || !sensors_) continue;
-    const SensorState &s = sensors_->state();
-    JsonDocument doc;
-    doc["batteryValid"] = s.battery.valid;
-    doc["batteryPct"] = s.battery.percent;
-    doc["batteryMv"] = s.battery.millivolts;
-    doc["charging"] = s.battery.charging;
-    doc["netOk"] = WiFi.status() == WL_CONNECTED;
-    doc["rtcValid"] = s.rtcValid;
-    doc["time"] = String((int)s.clock.hour) + ":" + (s.clock.minute < 10 ? "0" : "") + String((int)s.clock.minute);
-    doc["playing"] = playing_;
-    doc["clip"] = playingName_;
-    String out;
-    serializeJson(doc, out);
-    ws->broadcastTXT(out);
-  }
-}
-
 void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
   sensors_ = sensors;
   apply_ = apply;
   server = new WebServer(80);
-  ws = new WebSocketsServer(80);
 
   if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
 
@@ -448,7 +422,6 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
   server->onNotFound(handleRoot);
   server->begin();
 
-  xTaskCreatePinnedToCore(broadcastTask, "web_broadcast", 8192, nullptr, 2, nullptr, 1);
   Serial.printf("web: ready at http://%s/\n", WiFi.localIP().toString().c_str());
 }
 

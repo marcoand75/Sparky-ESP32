@@ -483,15 +483,26 @@ void GeminiLive::task() {
       vTaskDelay(pdMS_TO_TICKS(100));
     }
     if (WiFi.status() == WL_CONNECTED) {
+      lastWifiOkMs_ = millis();
       if (wifiInfo_[0] != '1' && wifiInfo_[0] != '2') snprintf(wifiInfo_, sizeof(wifiInfo_), "%s", WiFi.localIP().toString().c_str());
       if (!clockSet) {
         clockSet = true;
         configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
       }
     } else {
+      // Auto-reconnect can silently give up (e.g. the link drops while the
+      // speaker amp is on). If we were up recently but have been down for a
+      // while, force a fresh WiFi.begin().
+      if (wifiStarted_ && lastWifiOkMs_ && (millis() - lastWifiOkMs_ > 5000) &&
+          (millis() - lastWifiBeginMs_ > 6000)) {
+        Serial.println("wifi: link lost, reconnecting");
+        WiFi.disconnect(false, false);
+        wifiStarted_ = false;
+      }
       if (!wifiStarted_) {
         wifiStarted_ = true;
         wifiSinceMs_ = millis();
+        lastWifiBeginMs_ = millis();
         lastReason_ = 0;
         WiFi.mode(WIFI_STA);
         WiFi.setSleep(false);

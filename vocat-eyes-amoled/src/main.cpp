@@ -454,30 +454,21 @@ void loop() {
     ctx = INFO;
 
   if (ctx == FACE) {
+    // BOOT short: screen on/off. PWR long: info page. Everything else is
+    // intentionally inert (settings are opened from the on-screen touch buttons).
     if (bootShort) {
       gScreenOff = true;
       Serial.println("screen: off");
-    } else if (pwrShort) {
-      settingsScreen.open();
     } else if (pwrLong) {
       brain.requestInfo("PWR long press");
-    } else if (bootLong) {
-      // Single-button fallback: if the PWR line is unavailable, BOOT long opens
-      // the settings (touch still handles navigation and closing).
-      settingsScreen.open();
     }
   } else if (ctx == SETTINGS) {
-    if (bootShort)
-      settingsScreen.moveCursor(-1);
-    else if (pwrShort)
-      settingsScreen.moveCursor(1);
-    else if (bootLong)
-      settingsScreen.activateCursor(1);
-    else if (pwrLong)
-      settingsScreen.close();
+    // Navigation and closing are touch-driven (on-screen buttons + 30 s idle).
+    // PWR long still closes, as a convenience.
+    if (pwrLong) settingsScreen.close();
   } else if (ctx == INFO) {
-    // The info page has no editable items: both long presses close it.
-    if (bootLong || pwrLong) brain.dismissInfo();
+    // PWR long closes the info page (it also opened it).
+    if (pwrLong) brain.dismissInfo();
   } else {  // WIFI: touch-driven; PWR long aborts back to the face
     if (pwrLong) wifiSetup.cancel();
   }

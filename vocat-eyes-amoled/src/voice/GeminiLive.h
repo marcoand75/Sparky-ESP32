@@ -95,8 +95,10 @@ void onMessage(const char *data, size_t len);
     bool wifiStarted_ = false;
     volatile bool reconnect_ = false;
     volatile uint8_t lastReason_ = 0;  // why the router said no (wifi_err_reason_t)
-    uint32_t wifiSinceMs_ = 0;
-    char wifiInfo_[40] = "no wifi yet";
+  uint32_t wifiSinceMs_ = 0;
+  uint32_t lastWifiOkMs_ = 0;      // last time the link was up (for auto-reconnect)
+  uint32_t lastWifiBeginMs_ = 0;   // throttle forced re-connects
+  char wifiInfo_[40] = "no wifi yet";
     void doScan();
     volatile int8_t scanState_ = 0;  // 0 idle, 1 asked, 2 done
     int scanCount_ = 0;
