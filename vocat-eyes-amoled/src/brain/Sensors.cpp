@@ -9,6 +9,7 @@
 #include "../hw/Battery.h"
 #include "../hw/Imu.h"
 #include "../hw/Rtc.h"
+#include "Metrics.h"
 #include "../hw/Touch.h"
 
 static Battery battery;
@@ -96,12 +97,14 @@ void Sensors::poll() {
     state_.soundDirValid = true;
     state_.soundDir = latchDir_;
     state_.soundLevel = latchLevel_;
+    Metrics::log("audio", "bang", latchLevel_);
   }
   if (latchVoice_) {
     latchVoice_ = false;
     state_.voice = true;
     state_.soundDirValid = true;
     state_.soundDir = latchDir_;
+    Metrics::log("audio", "voice", latchLevel_);
   }
   if (latchWake_) {
     latchWake_ = false;
@@ -109,6 +112,7 @@ void Sensors::poll() {
     state_.soundDirValid = true;
     state_.soundDir = latchDir_;
     state_.soundLevel = 1.0f;
+    Metrics::log("audio", "wake");
   }
   state_.lightEdge = false;
 }

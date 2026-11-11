@@ -23,6 +23,7 @@
 #include "brain/Sensors.h"
 #include "brain/Brain.h"
 #include "brain/InfoScreen.h"
+#include "brain/Metrics.h"
 #include "audio/Codec.h"
 #include "audio/AudioIo.h"
 #include "audio/Player.h"
@@ -365,6 +366,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   } else {
     Serial.printf("LittleFS ready: %u bytes free\n", (unsigned)LittleFS.totalBytes());
   }
+  Metrics::begin();
 
   // A different personality on every start.
 #ifdef EMULATOR
@@ -415,6 +417,7 @@ void loop() {
   WebService::poll(&sensors, millis());
   WebService::pollPlayback(player);
   listener.setMuted(WebService::isPlaying());  // don't let it hear its own clip
+  Metrics::loop(millis());
 
   uint32_t now = millis();
   if ((int32_t)(now - nextFrame) < 0) return;
@@ -430,6 +433,10 @@ void loop() {
   bool bootShort = false, bootLong = false, pwrShort = false, pwrLong = false;
   pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong);
   pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong);
+  if (s.gesture == G_TAP) Metrics::log("touch", "tap", Canvas::toPxX(s.gestureX));
+  else if (s.gesture == G_STROKE) Metrics::log("touch", "stroke");
+  else if (s.gesture == G_SWIPE_UP) Metrics::log("touch", "swipe up");
+  else if (s.gesture == G_SWIPE_DOWN) Metrics::log("touch", "swipe down");
 
   // Screen off: any button or a touch wakes it. Nothing else runs while dark.
   if (gScreenOff) {
@@ -458,19 +465,30 @@ void loop() {
     // intentionally inert (settings are opened from the on-screen touch buttons).
     if (bootShort) {
       gScreenOff = true;
+      Metrics::log("button", "boot short: screen off");
       Serial.println("screen: off");
     } else if (pwrLong) {
       brain.requestInfo("PWR long press");
+      Metrics::log("button", "pwr long: info");
     }
   } else if (ctx == SETTINGS) {
     // Navigation and closing are touch-driven (on-screen buttons + 30 s idle).
     // PWR long still closes, as a convenience.
-    if (pwrLong) settingsScreen.close();
+    if (pwrLong) {
+      settingsScreen.close();
+      Metrics::log("button", "pwr long: close settings");
+    }
   } else if (ctx == INFO) {
     // PWR long closes the info page (it also opened it).
-    if (pwrLong) brain.dismissInfo();
+    if (pwrLong) {
+      brain.dismissInfo();
+      Metrics::log("button", "pwr long: close info");
+    }
   } else {  // WIFI: touch-driven; PWR long aborts back to the face
-    if (pwrLong) wifiSetup.cancel();
+    if (pwrLong) {
+      wifiSetup.cancel();
+      Metrics::log("button", "pwr long: cancel wifi");
+    }
   }
 
   // Copy the NTP-synced system clock into the PCF85063A once, so the time
@@ -564,9 +582,18 @@ void loop() {
     brain.update(s, now);
   }
   face.update(now);
+  static int lastLoggedExpr = -1;
+  int curExpr = face.current();
+  if (curExpr != lastLoggedExpr && curExpr >= 0) {
+    Metrics::log("face", Expressions::name(curExpr));
+    lastLoggedExpr = curExpr;
+  }
 
   bool info = brain.showInfo();
-  if (info && !wasInfo) infoSince = now;
+  if (info && !wasInfo) {
+    infoSince = now;
+    Metrics::log("info", "shown");
+  }
   wasInfo = info;
   if (info)
     InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, gemini.wifiInfo(), gemini.wifiConnected(),

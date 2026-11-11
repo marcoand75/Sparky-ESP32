@@ -10,6 +10,7 @@
 #include <math.h>
 
 #include "../brain/Sensors.h"
+#include "../brain/Metrics.h"
 #include "../ui/Settings.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
@@ -132,6 +133,7 @@ static bool startPlayback(const String &name) {
   if (!playFile_) return false;
   playing_ = true;
   strncpy(playingName_, name.c_str(), sizeof(playingName_) - 1);
+  Metrics::log("play", name.c_str());
   Serial.printf("playback: %s\n", p.c_str());
   return true;
 }
@@ -309,6 +311,17 @@ static void handleApiInfo() {
   sendJson(200, out);
 }
 
+static void handleApiStats() {
+  sendJson(200, Metrics::statsJson());
+}
+
+static void handleApiStatsExport() {
+  if (!server) return;
+  String csv = Metrics::historyCsv();
+  server->sendHeader("Content-Disposition", "attachment; filename=\"metrics.csv\"");
+  server->send(200, "text/csv", csv);
+}
+
 static String settingsJson() {
   Settings s = readSettings();
   JsonDocument doc;
@@ -413,6 +426,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
 
   server->on("/", handleRoot);
   server->on("/api/info", handleApiInfo);
+  server->on("/api/stats", handleApiStats);
+  server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
   server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
   server->on("/api/audio/list", handleApiAudioList);
@@ -496,6 +511,11 @@ input:checked+.slider:before{transform:translateX(20px)}
 .item .btns button.del{background:#5a2430}
 .muted{color:#8fa0b8;font-size:12px}
 code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-break:break-all}
+.barRow{display:flex;align-items:center;gap:8px;margin:4px 0}
+.barWrap{position:relative;flex:1;height:20px;background:#0f131a;border-radius:6px;overflow:hidden}
+.bar{height:100%;background:linear-gradient(90deg,#245a3a,#3a7bd5)}
+.barLbl{position:absolute;left:8px;top:2px;font-size:12px;color:#e8edf5}
+.barVal{flex:0 0 42px;text-align:right;font-size:12px;color:#9fb0c8}
 </style>
 </head>
 <body>
@@ -503,6 +523,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 <nav>
   <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
   <button id="tab-tools" onclick="showTab('tools')">Tools</button>
+  <button id="tab-stats" onclick="showTab('stats')">Stats</button>
 </nav>
 
 <section id="settings">
@@ -542,6 +563,24 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="stats" hidden>
+  <div class="card">
+    <h2>Statistics</h2>
+    <div class="row"><span>Uptime</span><span id="stUptime">-</span></div>
+    <div class="row"><span>Free heap</span><span id="stHeap">-</span></div>
+    <div class="row"><span>Wi-Fi RSSI</span><span id="stRssi">-</span></div>
+    <div class="row"><span>IP</span><span id="stIp">-</span></div>
+    <div class="row"><span>Events logged</span><span id="stLines">-</span></div>
+    <h2>Top faces</h2>
+    <div id="topFaces"></div>
+    <h2>Event counts</h2>
+    <div id="typeCounts"></div>
+    <h2>Recent events</h2>
+    <div id="recent"></div>
+    <div style="margin-top:12px"><a href="/api/stats/export"><button type="button">Download full history (CSV)</button></a></div>
+  </div>
+</section>
+
 <div id="saved">Saved</div>
 
 <script>
@@ -550,9 +589,13 @@ const TALKEND=[10,20,30,60];
 function showTab(t){
   document.getElementById('settings').hidden = t!=='settings';
   document.getElementById('tools').hidden = t!=='tools';
+  document.getElementById('stats').hidden = t!=='stats';
   document.getElementById('tab-settings').classList.toggle('active', t==='settings');
   document.getElementById('tab-tools').classList.toggle('active', t==='tools');
+  document.getElementById('tab-stats').classList.toggle('active', t==='stats');
   if(t==='tools') loadList();
+  if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
+  else { if(window._st){ clearInterval(window._st); window._st=null; } }
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
 async function load(){
@@ -606,6 +649,23 @@ async function loadList(){
 }
 async function play(n){try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});flash();}catch(e){}}
 async function del(n){if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});loadList();}catch(e){}}
+async function loadStats(){
+  try{
+    const d=await (await fetch('/api/stats')).json();
+    document.getElementById('stUptime').textContent=d.uptime+' s';
+    document.getElementById('stHeap').textContent=d.heap+' B';
+    document.getElementById('stRssi').textContent=(d.rssi||0)+' dBm';
+    document.getElementById('stIp').textContent=d.ip||'-';
+    document.getElementById('stLines').textContent=d.lines;
+    const tc=document.getElementById('typeCounts'); tc.innerHTML='';
+    d.types.forEach(t=>{ if(t.count>0){ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm">'+t.type+'</span><span>'+t.count+'</span>'; tc.appendChild(row); }});
+    const tp=document.getElementById('topFaces'); tp.innerHTML='';
+    const max=d.top.length?d.top[0].count:1;
+    d.top.forEach(t=>{ const row=document.createElement('div'); row.className='barRow'; row.innerHTML='<div class="barWrap"><div class="bar" style="width:'+Math.round(100*t.count/max)+'%"></div><span class="barLbl">'+t.name+'</span></div><span class="barVal">'+t.count+'</span>'; tp.appendChild(row); });
+    const rc=document.getElementById('recent'); rc.innerHTML='';
+    d.recent.forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm">'+e.up+'s '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
+  }catch(e){}
+}
 async function upload(ev){
   ev.preventDefault();
   const f=document.getElementById('file').files[0]; if(!f){alert('Pick a file');return false;}

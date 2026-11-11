@@ -1,6 +1,7 @@
 #include "Brain.h"
 #include "../../Config.h"
 #include "../face/Acts.h"
+#include "Metrics.h"
 
 #include <string.h>
 
@@ -416,6 +417,7 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
         // Different expressions depending on whether it was a sharp movement or a slow tilt.
         uint8_t expr = gyroMag >= GYRO_SHAKE_THR ? EX_DIZZY : EX_CONFUSED;
         react(expr, 2200, false, true, gyroMag >= GYRO_SHAKE_THR ? "shook it" : "tilted");
+        Metrics::log("imu", gyroMag >= GYRO_SHAKE_THR ? "shake" : "tilt", gyroMag);
       }
     }
     lastPitchDeg_ = pitchDeg;
