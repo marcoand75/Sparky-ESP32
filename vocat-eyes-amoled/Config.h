@@ -97,16 +97,19 @@
 #define BTN_Y             (LCD_HEIGHT - BTN_BAR_HEIGHT / 2)
 #define BTN_RADIUS        20                // button touch radius
 
-// ---- Physical side buttons (right edge of board) ----------------------------------
-// GPIO0 = BOOT button (active LOW, pull-up). Shared with USB download mode; safe
-// to read during normal operation since the button pulls to GND only when pressed.
-// GPIO1 = POWER button (active LOW, pull-up). This pin is muxed with SDMMC_CMD;
-// reading it works because the expander controls SD_CS via bit-7 and the SDMMC
-// peripheral never asserts the pin itself — the vendor ESP-IDF example uses the
-// same configuration.
+// ---- Physical side buttons (Waveshare ESP32-S3-Touch-AMOLED-1.8 V2) --------------
+// BOOT button  -> GPIO0, active LOW, external pull-up (also the download strap).
+// PWR button   -> not a direct GPIO. It is on the AXP2101 PWRON path; its
+//                 conditioned state "SYS_OUT" is readable on the TCA9554 IO
+//                 expander pin P4 / EXIO4, active HIGH (high = pressed).
+//                 GPIO1 is the microSD CMD line and must NOT be read as a button.
 #define PIN_BUTTON_BOOT     0
-#define PIN_BUTTON_POWER    1
-#define BUTTON_DEBOUNCE_MS  400           // minimum interval between physical-button events
+#define PIN_BUTTON_PWR_EXIO 4             // TCA9554 P4 (EXIO4), active HIGH
+// Press shorter than this = short click; longer = long press (both measured on
+// release). The PWR hardware powers the board off after ~6 s, so stay below that.
+#define PHYS_LONG_MS        500
+#define PHYS_DEBOUNCE_MS    30            // ignore contact bounce on press
+#define BUTTON_DEBOUNCE_MS  400           // (kept for compatibility) min interval between events
 
 // ---- IMU reaction thresholds ----------------------------------------------------
 // Delta pitch angle (degrees) that triggers a reaction (changed from static position).
@@ -121,7 +124,7 @@
 // Linear-acceleration delta used as secondary shake validator (g-force units).
 #define SHAKE_DELTA_G      0.25f
 // Audio-reactive level thresholds (RMS 0..1). Floor typically ~0.005 in quiet room.
-#define AUDIO_BANG_LVL     0.18f         // loud bang → EX_DIZZY
+#define AUDIO_BANG_LVL     0.10f         // loud bang → EX_DIZZY
 #define AUDIO_VOICE_RATIO  3.0f          // voice = > floor × this ratio
 #define AUDIO_WHISPER_RATIO 2.0f         // ambient presence = > floor × this ratio
 // Cooldowns so the robot does not spam reactions.
@@ -148,7 +151,7 @@
 // ---- Sound -----------------------------------------------------------------------
 #define SPEAKER_VOLUME   60                 // 0..100 at power up
 #define VOICE_LEVEL_MIN  0.004f
-#define NOISE_LEVEL_MIN  0.12f
+#define NOISE_LEVEL_MIN  0.09f
 #define WAKE_WORD        1                  // 1 = listens for "Hi ESP" (ESP-SR)
 // The WakeNet9 model must be flashed in the "model" partition (0xC10000, 0x3E0000)
 // before the wake word can be started: set this to 1 when it is there.

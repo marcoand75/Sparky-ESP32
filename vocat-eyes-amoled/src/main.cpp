@@ -10,6 +10,9 @@
 // The same sketch runs on Windows through emulator/ (see README.md).
 #include <Wire.h>
 #include <SD_MMC.h>
+#include <LittleFS.h>
+#include <WiFi.h>
+#include <time.h>
 
 #include "../Config.h"
 #include "core/Canvas.h"
@@ -58,13 +61,22 @@ static bool wasInfo = false;
 static float light = 0.0f;  // backlight, smoothed
 
 // ---- physical side buttons ---------------------------------------------------------
-// GPIO0 (BOOT): long-press 500 ms → toggle Settings screen
-// GPIO1 (POWER): long-press 500 ms → toggle Info screen
-// Active LOW with pull-up; both debounced against each other so a simultaneous
-// press only counts once per half-second window.
-static bool physBtnLastBoot = true;
-static bool physBtnLastPower = true;
-static uint32_t physBtnDebounceMs = 0;
+// BOOT = GPIO0 (active LOW). PWR = TCA9554 EXIO4 (active HIGH), read through the
+// expander. Each button reports a short click and a long press (>= PHYS_LONG_MS).
+struct SideButton {
+  bool stable = false;       // debounced pressed state
+  bool raw = false;          // last raw sample
+  uint32_t rawChangeMs = 0;  // when the raw level last changed
+  uint32_t pressStart = 0;   // when the stable press began
+  bool longSent = false;     // long press already fired for this hold
+  bool active = false;       // stable press in progress
+};
+
+static SideButton gBootBtn;
+static SideButton gPwrBtn;
+static bool gScreenOff = false;  // display on/off (BOOT short on the face screen)
+static String gIpStr;            // last known IP for the info screen
+static bool gRtcWritten = false; // NTP time copied into the PCF85063A once
 
 // ---- serial console -----------------------------------------------------------------
 //   <expression>      go to that face (try: happy, love, furious, asleep ...)
@@ -221,6 +233,11 @@ static void readSerial() {
 
 // Asleep the screen is dim; at night it does not dazzle.
 static void updateBacklight(const SensorState &s) {
+  if (gScreenOff) {
+    light = 0.0f;
+    if (lcd.backlight() != 0) lcd.setBacklight(0);
+    return;
+  }
   float top = BACKLIGHT_MAX * settings.brightness / 100.0f;
   float want = top;
   if (brain.activity() == Brain::SLEEPING) want = fminf(top, BACKLIGHT_ASLEEP);
@@ -228,6 +245,32 @@ static void updateBacklight(const SensorState &s) {
   light += (want - light) * 0.08f;
   uint8_t level = (uint8_t)(light + 0.5f);
   if (level != lcd.backlight()) lcd.setBacklight(level);
+}
+
+// Debounce one side button and report a short click and a long press.
+static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt, bool &longEvt) {
+  shortEvt = longEvt = false;
+  if (raw != b.raw) {
+    b.raw = raw;
+    b.rawChangeMs = now;
+  }
+  if ((now - b.rawChangeMs) < PHYS_DEBOUNCE_MS) return;  // still bouncing
+  if (raw != b.stable) {
+    b.stable = raw;
+    if (b.stable) {
+      b.pressStart = now;
+      b.longSent = false;
+      b.active = true;
+    } else {
+      if (b.active && !b.longSent && (now - b.pressStart) < PHYS_LONG_MS) shortEvt = true;
+      b.active = false;
+    }
+  }
+  // Long press fires once, while still held, at the threshold.
+  if (b.stable && b.active && !b.longSent && (now - b.pressStart) >= PHYS_LONG_MS) {
+    longEvt = true;
+    b.longSent = true;
+  }
 }
 
 // A setting changed on the glass (or at start, for all of them).
@@ -250,6 +293,20 @@ static void applySetting(SettingsScreen::Item item) {
     case SettingsScreen::TALK_END: gemini.setIdleEndMs(settings.talkEndMs()); break;
     default: break;  // brightness: updateBacklight reads it every frame
   }
+}
+
+// Apply settings coming from the web UI (Settings are already in NVS at this point).
+static void applyWebSettings(const Settings &s) {
+  settings = s;
+  applySetting(SettingsScreen::VOLUME);
+  applySetting(SettingsScreen::VOICE);
+  applySetting(SettingsScreen::WAKE);
+  applySetting(SettingsScreen::SOUNDS);
+  applySetting(SettingsScreen::AUTONOMOUS);
+  applySetting(SettingsScreen::IMU);
+  applySetting(SettingsScreen::AUDIO);
+  applySetting(SettingsScreen::TALK_END);
+  Serial.println("web: settings applied");
 }
 
 // The two touch buttons at the bottom of the glass. They have to be drawn,
@@ -286,6 +343,7 @@ void setup() {
   // Board-level initialization FIRST (I2C, TCA9554, display power-cycle, PMU)
   // This is CRITICAL for CO5300 display to work after warm reboot
   hwBoardInit();
+  pinMode(PIN_BUTTON_BOOT, INPUT_PULLUP);  // BOOT side button, active LOW
   
   if (!canvas.begin()) Serial.println("no memory for the frame buffer");
   if (!lcd.begin()) Serial.println("the display did not answer");
@@ -299,6 +357,13 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
     Serial.println("SD card mount failed (card may be absent)");
   } else {
     Serial.printf("SD card mounted: %llu MB\n", SD_MMC.cardSize() / (1024 * 1024));
+  }
+
+  // Internal flash filesystem for uploaded audio clips (Tools page).
+  if (!LittleFS.begin(true)) {
+    Serial.println("LittleFS mount failed");
+  } else {
+    Serial.printf("LittleFS ready: %u bytes free\n", (unsigned)LittleFS.totalBytes());
   }
 
   // A different personality on every start.
@@ -338,17 +403,18 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
 }
 
 void loop() {
-  sensors.poll();
   // Feed Listener's per-frame level/floor/direction into Sensors state.
   sensors.injectAudioLevel(listener.level(), listener.floor(), listener.direction(), millis());
   readSerial();
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors);
+    WebService::begin(&sensors, applyWebSettings);
     webServiceStarted = true;
   }
-  WebService::poll(sensors, millis());
+  WebService::poll(&sensors, millis());
+  WebService::pollPlayback(player);
+  listener.setMuted(WebService::isPlaying());  // don't let it hear its own clip
 
   uint32_t now = millis();
   if ((int32_t)(now - nextFrame) < 0) return;
@@ -357,6 +423,80 @@ void loop() {
 
   sensors.update(now);
   const SensorState &s = sensors.state();
+
+  // ---- physical side buttons ------------------------------------------------------
+  // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). Each yields a
+  // short click and a long press (>= PHYS_LONG_MS), mapped per screen below.
+  bool bootShort = false, bootLong = false, pwrShort = false, pwrLong = false;
+  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong);
+  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong);
+
+  // Screen off: any button or a touch wakes it. Nothing else runs while dark.
+  if (gScreenOff) {
+    if (bootShort || bootLong || pwrShort || pwrLong || s.touching) {
+      gScreenOff = false;
+      light = 0.0f;
+      Serial.println("screen: on");
+    }
+    updateBacklight(s);
+    talk.update(now);  // keep a conversation alive behind a dark screen
+    return;
+  }
+
+  // Which screen is active?
+  enum Ctx { FACE, SETTINGS, WIFI, INFO };
+  Ctx ctx = FACE;
+  if (wifiSetup.active())
+    ctx = WIFI;
+  else if (settingsScreen.active())
+    ctx = SETTINGS;
+  else if (brain.showInfo())
+    ctx = INFO;
+
+  if (ctx == FACE) {
+    if (bootShort) {
+      gScreenOff = true;
+      Serial.println("screen: off");
+    } else if (pwrShort) {
+      settingsScreen.open();
+    } else if (pwrLong) {
+      brain.requestInfo("PWR long press");
+    } else if (bootLong) {
+      // Single-button fallback: if the PWR line is unavailable, BOOT long opens
+      // the settings (touch still handles navigation and closing).
+      settingsScreen.open();
+    }
+  } else if (ctx == SETTINGS) {
+    if (bootShort)
+      settingsScreen.moveCursor(-1);
+    else if (pwrShort)
+      settingsScreen.moveCursor(1);
+    else if (bootLong)
+      settingsScreen.activateCursor(1);
+    else if (pwrLong)
+      settingsScreen.close();
+  } else if (ctx == INFO) {
+    // The info page has no editable items: both long presses close it.
+    if (bootLong || pwrLong) brain.dismissInfo();
+  } else {  // WIFI: touch-driven; PWR long aborts back to the face
+    if (pwrLong) wifiSetup.cancel();
+  }
+
+  // Copy the NTP-synced system clock into the PCF85063A once, so the time
+  // survives a reboot and the info clock is always plausible.
+  if (!gRtcWritten && gemini.wifiConnected()) {
+    time_t t = time(nullptr);
+    struct tm tm;
+    localtime_r(&t, &tm);
+    if (tm.tm_year + 1900 >= 2024) {
+      ClockTime ct = {true, (uint8_t)tm.tm_hour, (uint8_t)tm.tm_min, (uint8_t)tm.tm_sec,
+                      (uint8_t)tm.tm_mday, (uint8_t)(tm.tm_mon + 1), (uint16_t)(tm.tm_year + 1900)};
+      sensors.setClock(ct);
+      gRtcWritten = true;
+      Serial.printf("rtc: set from NTP %02d:%02d:%02d\n", ct.hour, ct.minute, ct.second);
+    }
+  }
+  if (gemini.wifiConnected()) gIpStr = WiFi.localIP().toString();
 
   // Check on-screen buttons. The action runs on the press edge only: keeping
   // the finger down must not toggle the screens over and over, and the next
@@ -396,39 +536,6 @@ void loop() {
       }
     }
   }
-
-  // Physical side buttons (active LOW with pull-up, 500 ms hold to activate).
-  // Toggles: while open it closes; while closed it opens.  This keeps the UI
-  // predictable — no surprise new screens appearing on every release.
-  bool bootNow = digitalRead(PIN_BUTTON_BOOT) == LOW;
-  bool powerNow = digitalRead(PIN_BUTTON_POWER) == LOW;
-  bool physBootReleased = bootNow && !physBtnLastBoot && (now - physBtnDebounceMs) >= BUTTON_DEBOUNCE_MS;
-  bool physPowerReleased = powerNow && !physBtnLastPower && (now - physBtnDebounceMs) >= BUTTON_DEBOUNCE_MS;
-  physBtnLastBoot = bootNow;
-  physBtnLastPower = powerNow;
-  if (physBootReleased || physPowerReleased) physBtnDebounceMs = now;
-
-  if (physBootReleased) {
-    // BOOT: toggle Settings
-    if (settingsScreen.active()) {
-      settingsScreen.close();
-    } else if (wifiSetup.active()) {
-      wifiSetup.cancel();
-    } else {
-      settingsScreen.open();
-    }
-  }
-  if (physPowerReleased) {
-    // POWER: toggle Info
-    if (brain.showInfo()) {
-      brain.release();
-    } else {
-      brain.requestInfo("physical POWER button");
-    }
-  }
-
-  // Touch-based swipes and taps on the clock do NOT open any menu.
-  // Swipe gestures are used only inside Settings for page navigation.
 
   if (settingsScreen.active()) {
     settingsScreen.setWifiState(gemini.wifiConnected());
@@ -470,8 +577,9 @@ void loop() {
   bool info = brain.showInfo();
   if (info && !wasInfo) infoSince = now;
   wasInfo = info;
-  if (info) InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, gemini.wifiInfo(), gemini.wifiConnected(),
-                             SD_MMC.cardSize() > 0);
+  if (info)
+    InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, gemini.wifiInfo(), gemini.wifiConnected(),
+                     SD_MMC.cardSize() > 0, gIpStr.c_str());
   else {
     face.render(canvas);
     MicIcon::draw(canvas, talk.state(), now);

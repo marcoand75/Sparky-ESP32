@@ -13,17 +13,24 @@
 // Bit 0: LCD_RST      - Display reset
 // Bit 1: DSI_PWR_EN   - Display power enable
 // Bit 2: TOUCH_RST    - Touch controller reset
+// Bit 3: RTC_INT      - PCF85063A interrupt (input)
+// Bit 4: PWR button   - SYS_OUT, HIGH while the PWR side button is pressed (input)
+// Bit 5: AXP_IRQ      - AXP2101 interrupt (input)
+// Bit 6: QMI_INT1     - QMI8658 INT1 (input)
 // Bit 7: SD_CS        - SD card chip select (HIGH = selected)
 #define TCA9554_ADDR          0x20
 #define TCA9554_PIN_LCD_RST   0
 #define TCA9554_PIN_DSI_PWR   1
 #define TCA9554_PIN_TOUCH_RST 2
+#define TCA9554_PIN_PWR_BTN   4
 #define TCA9554_PIN_SD_CS     7
 
 #define TCA9554_DISPLAY_PINS  ((1u << TCA9554_PIN_LCD_RST) | \
                                (1u << TCA9554_PIN_DSI_PWR)  | \
                                (1u << TCA9554_PIN_TOUCH_RST))
 #define TCA9554_ALL_OUTPUT_PINS (TCA9554_DISPLAY_PINS | (1u << TCA9554_PIN_SD_CS))
+// Pins 3..6 are inputs on this board (RTC INT, PWR button, AXP IRQ, IMU INT).
+#define TCA9554_ALL_INPUT_PINS  (0xFFu & ~TCA9554_ALL_OUTPUT_PINS)
 
 // AXP2101 PMU registers
 #define AXP2101_ADDR          0x34
@@ -64,5 +71,10 @@ bool hwPmuPresent();
 // Set SD card chip select (HIGH = selected, LOW = deselected)
 // Note: Polarities may vary; reference uses HIGH for selected
 bool hwSdCsSet(bool select);
+
+// Read the PWR side button through the TCA9554 expander (EXIO4).
+// Returns true while the button is held (active HIGH). The pin is configured as
+// an input by hwExpanderBegin(); do not drive it.
+bool hwPwrButtonPressed();
 
 #endif

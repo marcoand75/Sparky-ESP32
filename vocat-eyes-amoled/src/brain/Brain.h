@@ -39,6 +39,8 @@ class Brain {
   // Speech balloon with a short text.
   void say(const char *text);
    void requestInfo(const char *why = "asked for it");
+   // Close the info screen immediately (physical button).
+   void dismissInfo();
    void setAutonomous(bool on) { autonomous_ = on; }
    bool autonomous() const { return autonomous_; }
    // IMU reactions are suppressed while this is false (default off).

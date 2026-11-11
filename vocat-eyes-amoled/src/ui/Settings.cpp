@@ -68,7 +68,7 @@ namespace {
 const float CX = DISC_CX, CY = DISC_CY;
 const Rgb ROW_BG = 0x1E2534, ROW_HOT = 0x2F6F8A;
 const float ROW0_Y = 15.0f, ROW_PITCH = 10.0f, ROW_H = 9.0f;
-const char *const LABELS[] = {"Volumen", "Brillo", "Voz", "Wi-Fi", "Hi ESP", "Sonidos", "Autonomo", "IMU", "Audio", "Fin charla"};
+const char *const LABELS[] = {"Volume", "Bright", "Voice", "Wi-Fi", "Hi ESP", "Sounds", "Auto", "IMU", "Audio", "Talk end"};
 const int PAGES = (SettingsScreen::ITEM_COUNT + 4) / 5;
 
 float rowHalf(float y) {
@@ -83,6 +83,7 @@ void SettingsScreen::open() {
   open_ = true;
   page_ = 0;
   hot_ = -1;
+  cursor_ = 0;
   flashItem_ = -1;
   lastTouchMs_ = millis();
 }
@@ -91,6 +92,26 @@ void SettingsScreen::close() {
   if (!open_) return;
   open_ = false;
   if (cfg_) cfg_->save();
+}
+
+void SettingsScreen::moveCursor(int d) {
+  if (!open_) return;
+  int next = cursor_ + d;
+  if (next < 0) next = 0;
+  if (next >= ITEM_COUNT) next = ITEM_COUNT - 1;
+  if (next == cursor_) return;
+  cursor_ = next;
+  page_ = cursor_ / PER_PAGE;
+  hot_ = cursor_;
+  flashItem_ = -1;
+  lastTouchMs_ = millis();
+}
+
+void SettingsScreen::activateCursor(int dir) {
+  if (!open_ || !cfg_) return;
+  // WIFI row opens the network setup through the change callback. change() also
+  // persists every modification to NVS in real time.
+  change(cursor_, dir);
 }
 
 int SettingsScreen::rowAt(float x, float y) const {
@@ -122,7 +143,12 @@ void SettingsScreen::change(int item, int dir) {
   }
   flashItem_ = item;
   flashUntil_ = millis() + 400;
+  cursor_ = item;
+  hot_ = item;
+  page_ = item / PER_PAGE;
   if (onChange_) onChange_((Item)item);
+  // Real-time persistence: every change is written to NVS immediately.
+  if (cfg_) cfg_->save();
 }
 
 void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
@@ -142,6 +168,7 @@ void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
     if ((int32_t)(nowMs - lastSwipeMs_) >= 0) {
       flashItem_ = -1;
       page_ = (page_ + 1) % PAGES;
+      cursor_ = page_ * PER_PAGE;
       lastSwipeMs_ = nowMs + SWIPE_COOLDOWN_MS;
       Serial.println("settings: swipe down");
     }
@@ -151,6 +178,7 @@ void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
     if ((int32_t)(nowMs - lastSwipeMs_) >= 0) {
       flashItem_ = -1;
       page_ = (page_ + PAGES - 1) % PAGES;
+      cursor_ = page_ * PER_PAGE;
       lastSwipeMs_ = nowMs + SWIPE_COOLDOWN_MS;
       Serial.println("settings: swipe up");
     }
@@ -175,11 +203,11 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case BRIGHTNESS: snprintf(out, n, "%d%%", c.brightness); break;
     case VOICE: snprintf(out, n, "%s", c.voiceName()); break;
     case WIFI: snprintf(out, n, "%s", wifiOk_ ? "ok >" : "no >"); break;
-    case WAKE: snprintf(out, n, "%s", c.wakeWord ? "si" : "no"); break;
-    case SOUNDS: snprintf(out, n, "%s", c.sounds ? "si" : "no"); break;
-    case AUTONOMOUS: snprintf(out, n, "%s", c.autonomous ? "si" : "no"); break;
-    case IMU: snprintf(out, n, "%s", c.imuEnabled ? "si" : "no"); break;
-    case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "si" : "no"); break;
+    case WAKE: snprintf(out, n, "%s", c.wakeWord ? "yes" : "no"); break;
+    case SOUNDS: snprintf(out, n, "%s", c.sounds ? "yes" : "no"); break;
+    case AUTONOMOUS: snprintf(out, n, "%s", c.autonomous ? "yes" : "no"); break;
+    case IMU: snprintf(out, n, "%s", c.imuEnabled ? "yes" : "no"); break;
+    case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "yes" : "no"); break;
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
     default: out[0] = 0; break;
   }
@@ -188,19 +216,20 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
 void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
   c.clear();
   if (!cfg_) return;
-  c.textCentered(CX, 3.5f, "AJUSTES", 1, INK_GRAY);
+  c.textCentered(CX, 3.5f, "SETTINGS", 1, INK_GRAY);
   for (int i = 0; i < PER_PAGE; i++) {
     int item = page_ * PER_PAGE + i;
     if (item >= ITEM_COUNT) break;
     float y = ROW0_Y + i * ROW_PITCH;
     float half = rowHalf(y);
-    c.fillRoundRect(CX - half, y, half * 2.0f, ROW_H, 2.5f, Paint(hot_ == item ? ROW_HOT : ROW_BG));
+    int selected = (hot_ >= 0 ? hot_ : cursor_);
+    c.fillRoundRect(CX - half, y, half * 2.0f, ROW_H, 2.5f, Paint(selected == item ? ROW_HOT : ROW_BG));
     c.text(CX - half + 3.5f, y + 0.8f, LABELS[item], 1, INK_WHITE);
     char v[16];
     valueText(item, v, sizeof(v));
     bool flash = item == flashItem_ && (int32_t)(flashUntil_ - nowMs) > 0;
     bool toggle = item == WAKE || item == SOUNDS || item == AUTONOMOUS;
-    Rgb color = flash ? INK_CYAN : (toggle ? (strcmp(v, "si") ? INK_ORANGE : INK_MINT) : INK_SKY);
+    Rgb color = flash ? INK_CYAN : (toggle ? (strcmp(v, "yes") ? INK_ORANGE : INK_MINT) : INK_SKY);
     if (item == WIFI) color = wifiOk_ ? INK_MINT : INK_ORANGE;
     float vw = Canvas::textWidth(v, 1);
     c.text(CX + half - 3.5f - vw, y + 0.8f, v, 1, color);
@@ -210,6 +239,6 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
   char t[16];
   snprintf(t, sizeof(t), "%d/%d >", page_ + 1, PAGES);
   c.textCentered(CX, 66.8f, t, 1, INK_SKY);
-  c.textCentered(CX, 77.0f, "izq - / der +", 1, INK_GRAY);
-  c.textCentered(CX, 84.5f, "largo: salir", 1, INK_GRAY);
+  c.textCentered(CX, 77.0f, "left - / right +", 1, INK_GRAY);
+  c.textCentered(CX, 84.5f, "hold: close", 1, INK_GRAY);
 }

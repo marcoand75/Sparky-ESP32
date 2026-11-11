@@ -86,10 +86,30 @@ void Sensors::poll() {
   state_.climateValid = state_.imuValid;
   state_.tempC = 20.0f;  // placeholder
 
-  // Clear event flags (they are set by note* methods and auto-cleared)
-  state_.sound = false;
-  state_.voice = false;
-  state_.wakeWord = false;
+  // ---- audio events: consume the latches left by the Listener task -------------
+  // poll() runs at the top of update(), right before the Brain reads the state, so
+  // events raised asynchronously since the last frame are delivered exactly once.
+  state_.sound = state_.voice = state_.wakeWord = false;
+  if (latchNoise_) {
+    latchNoise_ = false;
+    state_.sound = true;
+    state_.soundDirValid = true;
+    state_.soundDir = latchDir_;
+    state_.soundLevel = latchLevel_;
+  }
+  if (latchVoice_) {
+    latchVoice_ = false;
+    state_.voice = true;
+    state_.soundDirValid = true;
+    state_.soundDir = latchDir_;
+  }
+  if (latchWake_) {
+    latchWake_ = false;
+    state_.wakeWord = true;
+    state_.soundDirValid = true;
+    state_.soundDir = latchDir_;
+    state_.soundLevel = 1.0f;
+  }
   state_.lightEdge = false;
 }
 
@@ -152,24 +172,20 @@ void Sensors::update(uint32_t nowMs) {
 }
 
 void Sensors::noteVoice(float dirDeg, float level) {
-  state_.soundDirValid = true;
-  state_.soundDir = dirDeg;
-  state_.soundLevel = level;
-  state_.voice = true;
+  latchDir_ = dirDeg;
+  latchLevel_ = level;
+  latchVoice_ = true;
 }
 
 void Sensors::noteNoise(float dirDeg, float level) {
-  state_.soundDirValid = true;
-  state_.soundDir = dirDeg;
-  state_.soundLevel = level;
-  state_.sound = true;
+  latchDir_ = dirDeg;
+  latchLevel_ = level;
+  latchNoise_ = true;
 }
 
 void Sensors::noteWakeWord(float dirDeg) {
-  state_.soundDirValid = true;
-  state_.soundDir = dirDeg;
-  state_.soundLevel = 1.0f;
-  state_.wakeWord = true;
+  latchDir_ = dirDeg;
+  latchWake_ = true;
 }
 
 void Sensors::setClock(const ClockTime &t) {

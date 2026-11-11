@@ -48,8 +48,9 @@ bool hwExpanderBegin() {
     return false;
   }
   
-  // Set all pins as outputs
-  if (!i2cWriteReg(TCA9554_ADDR, 0x03, TCA9554_ALL_OUTPUT_PINS)) {  // Config register
+  // Direction register (0x03): 0 = output, 1 = input. The display/SD pins are
+  // outputs; the interrupt and PWR-button lines (P3..P6) must be inputs.
+  if (!i2cWriteReg(TCA9554_ADDR, 0x03, TCA9554_ALL_INPUT_PINS)) {
     Serial.println("TCA9554: failed to set direction");
     return false;
   }
@@ -183,4 +184,11 @@ bool hwSdCsSet(bool select) {
   // In practice, display pins should remain HIGH after power-cycle
   val |= TCA9554_DISPLAY_PINS;
   return i2cWriteReg(TCA9554_ADDR, 0x01, val);
+}
+
+bool hwPwrButtonPressed() {
+  if (!hwExpanderBegin()) return false;
+  uint8_t in = 0;
+  if (!i2cReadReg(TCA9554_ADDR, 0x00, in)) return false;  // input port register
+  return (in >> TCA9554_PIN_PWR_BTN) & 1u;                 // EXIO4, active HIGH
 }

@@ -1,373 +1,656 @@
 #include "WebService.h"
 
 #include <Arduino.h>
+#include <WiFi.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
-#include <WiFi.h>
-#include <SD_MMC.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#include <string.h>
+#include <LittleFS.h>
+#include <FS.h>
+#include <math.h>
 
 #include "../brain/Sensors.h"
-#include "../BuildVersion.h"
+#include "../ui/Settings.h"
+#include "../audio/AudioIo.h"
+#include "../audio/Player.h"
 
-// =============================================================================
-// Static HTML served entirely from flash — no SD / PSRAM allocation needed for page content
-// =============================================================================
-static const char kHtmlPage[] PROGMEM = R"~(<!DOCTYPE html><html lang="it">
-<head><meta charset="utf-8"><title>Vocat Eyes</title>
-<style>
-body{font-family:sans-serif;background:#1a1a2e;color:#e0e0e0;margin:0;padding:16px}
-h1{color:#5be36a;font-size:1.4em;margin:0 0 12px}
-h2{color:#5be36a;font-size:1em;margin:18px 0 8px;border-bottom:1px solid #2a2a4a;padding-bottom:4px}
-label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;
-          padding:7px 0;font-size:.92em;border-bottom:1px solid #222}
-label.row span.val{color:#5be36a;font-weight:bold;min-width:36px;text-align:right}
-input[type=range]{width:130px;accent-color:#5be36a}
-select,input[type=text],input[type=password]{background:#1e2534;color:#e0e0e0;
-  border:1px solid #333;padding:5px 8px;border-radius:4px;font-size:.88em;width:160px}
-button{background:#5be36a;color:#000;border:none;padding:9px 22px;border-radius:6px;
-       font-weight:bold;cursor:pointer;margin-top:14px;font-size:.95em}
-button:hover{background:#4cc75a}
-#status{margin-top:10px;font-size:.82em;color:#888;min-height:1.2em}
-table td,table th{text-align:left;padding:5px 10px;border-bottom:1px solid #222;font-size:.88em}
-table th{color:#666;width:140px}
-</style></head>
-<body>
-<h1>&#x1F916; Vocat Eyes — Web Settings</h1>
-<div id="status">caricamento...</div>
+static WebServer *server = nullptr;
+static WebSocketsServer *ws = nullptr;
+static Sensors *sensors_ = nullptr;
+static WebService::SettingsApplyFn apply_ = nullptr;
 
-<h2>Impostazioni</h2>
-<form id="settingsForm">
-<div class="row"><label>Volume<span class="val" id="v_vol"></span>
-  <input type=range name=volume min=0 max=100 step=5 id=f_volume></label></div>
-<div class="row"><label>Luci<span class="val" id="v_bright"></span>
-  <input type=range name=brightness min=20 max=100 step=5 id=f_brightness></label></div>
-<div class="row"><label>Voice Gemini<select name=voice id=f_voice></select></label></div>
-<div class="row"><label>Hi ESP (wake word)<select name=wakeWord id=f_wake><option value=1>Sì</option><option value=0>No</option></select></label></div>
-<div class="row"><label>Suoni faccia<select name=sounds id=f_sounds><option value=1>Sì</option><option value=0>No</option></select></label></div>
-<div class="row"><label>Autonomo<select name=autonomous id=f_aut><option value=1>Sì</option><option value=0>No</option></select></label></div>
-<div class="row"><label>Risposta IMU<select name=imuEnabled id=f_imu><option value=1>Sì</option><option value=0>No</option></select></label></div>
-<div class="row"><label>Reagisci ai suoni<select name=audioEnabled id=f_audio><option value=1>Sì</option><option value=0>No</option></select></label></div>
-<div class="row"><label>Finisci speech dopo<select name=talkEnd id=f_talkend></select></label></div>
+// Defined at the bottom of this file (large PROGMEM page).
+extern const char kHtmlPage[];
 
-<h2>Wi-Fi</h2>
-<div class="row"><label>SSID attuale<input type=text id=f_ssid readonly style="opacity:.6;width:200px"></label></div>
-<div class="row"><label>Password attuale<input type=password id=f_pass size=22></label></div>
-<div class="row"><label>Nuovo SSID (vuoto = stesso)<input type=text id=f_newssid size=22 placeholder=""></label></div>
-<div class="row"><label>Nuova password<input type=password id=f_newpass size=22 placeholder="(lascia vuoto = stessa)"></label></div>
+// ---- audio playback state -----------------------------------------------------------
+static File playFile_;
+static bool playing_ = false;
+static char playingName_[32] = {0};
 
-<h2>Info dispositivo</h2>
-<table>
-<tr><th>ID dispositivo</th><td id="i_mac">-</td></tr>
-<tr><th>Indirizzo IP</th><td id="i_ip">-</td></tr>
-<tr><th>Batteria</th><td id="i_batt">-</td></tr>
-<tr><th>SD Card</th><td id="i_sd">-</td></tr>
-<tr><th>Firmware</th><td id="i_fw">-</td></tr>
-<tr><th>Uptime</th><td id="i_uptime">-</td></tr>
-<tr><th>Temperatura</th><td id="i_temp">-</td></tr>
-</table>
-
-<button type=submit>Salva impostazioni</button>
-<button type=button onclick="load()">Aggiorna</button>
-</form>
-
-<script>
-var VOICES=['Puck','Charon','Kore','Fenrir','Aoede','Leda','Orus','Zephyr'];
-var TALK_END=[10,20,30,60];
-
-function populate(){
-  var v=document.getElementById('f_voice');v.innerHTML='';
-  VOICES.forEach(function(n,i){var o=document.createElement('option');o.value=i;o.textContent=n;if(!i)o.selected=true;v.appendChild(o)});
-  var t=document.getElementById('f_talkend');t.innerHTML='';
-  TALK_END.forEach(function(s,i){var o=document.createElement('option');o.value=i;o.textContent=s+'s';if(i===1)o.selected=true;t.appendChild(o)});
+static void sendJson(int code, const String &body) {
+  if (!server) return;
+  server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->send(code, "application/json", body);
 }
 
-async function load(){
-  try{
-    var r=await fetch('/api/settings');
-    var d=await r.json();
-    document.getElementById('f_volume').value=d.volume;document.getElementById('v_vol').textContent=d.volume+'%';
-    document.getElementById('f_brightness').value=d.brightness;document.getElementById('v_bright').textContent=d.brightness+'%';
-    document.getElementById('f_voice').value=d.voice;
-    document.getElementById('f_wake').value=d.wakeWord?'1':'0';
-    document.getElementById('f_sounds').value=d.sounds?'1':'0';
-    document.getElementById('f_aut').value=d.autonomous?'1':'0';
-    document.getElementById('f_imu').value=(d.imuEnabled!==undefined?d.imuEnabled:'false')==true?'1':'0';
-    document.getElementById('f_audio').value=(d.audioEnabled!==undefined?d.audioEnabled:'true')==true?'1':'0';
-    document.getElementById('f_talkend').value=d.talkEnd;
-    document.getElementById('f_ssid').value=d.ssid||'(nessuno)';
-    try{
-      var ir=await fetch('/api/info');var id=await ir.json();
-      document.getElementById('i_mac').textContent=id.mac||'-';
-      document.getElementById('i_ip').textContent=id.ip||(id.ssid?d.ssid:'--');
-      document.getElementById('i_batt').textContent=
-        (id.batPercent!=null?id.batPercent+'% ':'')+
-        (id.batCharging?'&#9889; carica':'');
-      document.getElementById('i_sd').textContent=
-        id.sdMounted?'OK ('+Math.round(id.sdSize/(1024*1024))+' MB)':
-        (id.sdError==='not_mounted'?'non presente':'err:'+id.sdError);
-      document.getElementById('i_fw').textContent=id.fwVersion||'-';
-      document.getElementById('i_uptime').textContent=formatUptime(id.uptimeMs);
-      if(id.tempC!=null && id.tempC>=-50)
-        document.getElementById('i_temp').textContent=Number(id.tempC).toFixed(1)+'°C';
-    }catch(e2){}
-    document.getElementById('status').textContent='aggiornato '+new Date().toLocaleTimeString('it-IT');
-  }catch(e){document.getElementById('status').textContent='errore connessione: '+e.message;}
-}
-
-document.getElementById('settingsForm').addEventListener('submit',async function(e){
-  e.preventDefault();var fd=new FormData(this);var obj={};fd.forEach(function(v,k){obj[k]=v});
-  // Convert string booleans
-  ['wakeWord','sounds','autonomous','imuEnabled','audioEnabled'].forEach(function(k){obj[k]=(obj[k]==='1'||obj[k]===true)});
-  // Numeric
-  ['volume','brightness','voice','talkEnd'].forEach(function(k){obj[k]=parseInt(obj[k])});
-  // Wi-Fi creds (only send new values)
-  var newSsid=document.getElementById('f_newssid').value.trim();
-  var newPass=document.getElementById('f_newpass').value.trim();
-  if(newSsid)obj.new_ssid=newSsid;
-  if(newPass)obj.new_pass=newPass;
-  try{
-    var r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
-    if(r.ok){alert('impostazioni salvate!');load();}
-    else alert('errore '+r.status+': '+await r.text());
-  }catch(ex){alert(ex.message);}
-});
-
-function formatUptime(ms){var s=Math.floor(ms/1000),m=Math.floor(s/60),h=Math.floor(m/60),d=Math.floor(h/24);
-  if(d>0)return d+'g '+h%24+'h';if(h>0)return h+'h '+m%60+'m';if(m>0)return m+'m '+s%60+'s';return s+'s';}
-
-populate();load();setInterval(load,12000);
-</script>
-</body></html>)~";
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-static void readNvs(Settings &out) {
-  out = Settings{};
+// ---- settings ------------------------------------------------------------------------
+static Settings readSettings() {
   Preferences p;
-  if (!p.begin("cfg", true)) return;
-  out.volume        = p.getUChar("vol",         out.volume);
-  out.brightness    = p.getUChar("bright",      out.brightness);
-  out.voice         = p.getUChar("voice",       out.voice) % Settings::VOICE_COUNT;
-  out.wakeWord      = p.getBool("wake",         out.wakeWord);
-  out.sounds        = p.getBool("sounds",       out.sounds);
-  out.autonomous    = p.getBool("auto",         out.autonomous);
-  out.talkEnd       = p.getUChar("talkend",     out.talkEnd) % Settings::TALK_END_COUNT;
-  out.imuEnabled    = p.getBool("imu",          out.imuEnabled);
-  out.audioEnabled  = p.getBool("aud",          out.audioEnabled);
+  Settings s;
+  if (!p.begin("cfg", true)) return s;
+  s.volume = p.getUChar("vol", s.volume);
+  s.brightness = p.getUChar("bright", s.brightness);
+  s.voice = p.getUChar("voice", s.voice) % Settings::VOICE_COUNT;
+  s.wakeWord = p.getBool("wake", s.wakeWord);
+  s.sounds = p.getBool("sounds", s.sounds);
+  s.autonomous = p.getBool("auto", s.autonomous);
+  s.talkEnd = p.getUChar("talkend", s.talkEnd) % Settings::TALK_END_COUNT;
+  s.imuEnabled = p.getBool("imu", s.imuEnabled);
+  s.audioEnabled = p.getBool("aud", s.audioEnabled);
   p.end();
+  return s;
 }
 
-static bool writeNvs(const Settings &in) {
+static void writeNvs(const String &body) {
+  if (!server) return;
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
   Preferences p;
-  if (!p.begin("cfg", false)) return false;
-  p.putUChar("vol",      in.volume);
-  p.putUChar("bright",   in.brightness);
-  p.putUChar("voice",    in.voice % Settings::VOICE_COUNT);
-  p.putBool("wake",      in.wakeWord);
-  p.putBool("sounds",    in.sounds);
-  p.putBool("auto",      in.autonomous);
-  p.putUChar("talkend",  in.talkEnd % Settings::TALK_END_COUNT);
-  p.putBool("imu",       in.imuEnabled);
-  p.putBool("aud",       in.audioEnabled);
+  if (!p.begin("cfg", false)) {
+    sendJson(500, "{\"ok\":false,\"error\":\"NVS unavailable\"}");
+    return;
+  }
+  if (doc["volume"].is<int>()) p.putUChar("vol", constrain(doc["volume"].as<int>(), 0, 100));
+  if (doc["brightness"].is<int>()) p.putUChar("bright", constrain(doc["brightness"].as<int>(), 20, 100));
+  if (doc["voice"].is<const char *>()) {
+    for (int i = 0; i < Settings::VOICE_COUNT; i++)
+      if (!strcmp(doc["voice"].as<const char *>(), Settings::VOICES[i])) {
+        p.putUChar("voice", (uint8_t)i);
+        break;
+      }
+  }
+  if (doc["wakeWord"].is<bool>()) p.putBool("wake", doc["wakeWord"].as<bool>());
+  if (doc["sounds"].is<bool>()) p.putBool("sounds", doc["sounds"].as<bool>());
+  if (doc["autonomous"].is<bool>()) p.putBool("auto", doc["autonomous"].as<bool>());
+  if (doc["talkEnd"].is<int>())
+    p.putUChar("talkend", (uint8_t)constrain(doc["talkEnd"].as<int>(), 0, Settings::TALK_END_COUNT - 1));
+  if (doc["imuEnabled"].is<bool>()) p.putBool("imu", doc["imuEnabled"].as<bool>());
+  if (doc["audioEnabled"].is<bool>()) p.putBool("aud", doc["audioEnabled"].as<bool>());
   p.end();
+  if (apply_) {
+    Settings cur = readSettings();
+    apply_(cur);
+  }
+  sendJson(200, "{\"ok\":true}");
+}
+
+// ---- audio helpers -------------------------------------------------------------------
+static String cleanName(const String &in) {
+  String out;
+  for (size_t i = 0; i < in.length() && out.length() < 24; i++) {
+    char c = in[i];
+    if (isalnum((unsigned char)c) || c == '-' || c == '_') out += c;
+  }
+  if (!out.length()) out = "clip";
+  return out;
+}
+
+static String queryName() {
+  if (!server) return "";
+  String v = server->arg("name");  // query parameter ?name=...
+  if (!v.length()) return "";
+  return cleanName(v);
+}
+
+static String resolveClip(const String &name) {
+  if (!name.length()) return "";
+  for (size_t i = 0; i < name.length(); i++) {
+    char c = name[i];
+    if (!(isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.')) return "";
+  }
+  const char *exts[] = {".vok", ".pcm", ".wav", ""};
+  for (int i = 0; i < 4; i++) {
+    String p = "/audio/" + name + exts[i];
+    if (LittleFS.exists(p)) return p;
+  }
+  return "";
+}
+
+static void stopPlayback() {
+  if (playFile_) playFile_.close();
+  playing_ = false;
+  playingName_[0] = 0;
+}
+
+static bool startPlayback(const String &name) {
+  stopPlayback();
+  String p = resolveClip(name);
+  if (!p.length()) return false;
+  playFile_ = LittleFS.open(p, "r");
+  if (!playFile_) return false;
+  playing_ = true;
+  strncpy(playingName_, name.c_str(), sizeof(playingName_) - 1);
+  Serial.printf("playback: %s\n", p.c_str());
   return true;
 }
 
-static String ipToStr() {
-  IPAddress ip = WiFi.localIP();
-  return (ip[0] ? String(ip[0])+"."+String(ip[1])+"."+String(ip[2])+"."+String(ip[3]) : String("0.0.0.0"));
-}
-
-// =============================================================================
-// HTTP handlers
-// =============================================================================
-
-// Forward-declared globals populated in begin().
-static WebServer      *gSrv    = nullptr;
-static WebSocketsServer *gWs   = nullptr;
-static Sensors        *gSensors = nullptr;
-
-static void handleRoot() {
-  gSrv->send_P(200, "text/html; charset=utf-8", kHtmlPage);
-}
-
-static void handleApiSettingsGet() {
-  Settings s{};
-  readNvs(s);
-  DynamicJsonDocument doc(512);
-  doc["volume"]        = s.volume;
-  doc["brightness"]    = s.brightness;
-  doc["voice"]         = (int)s.voice;
-  doc["wakeWord"]      = s.wakeWord;
-  doc["sounds"]        = s.sounds;
-  doc["autonomous"]    = s.autonomous;
-  doc["imuEnabled"]    = s.imuEnabled;
-  doc["audioEnabled"]  = s.audioEnabled;
-  doc["talkEnd"]       = (int)s.talkEnd;
-  doc["ssid"]          = String(WiFi.SSID().c_str());
-  doc["ip"]            = ipToStr();
-  doc["mac"]           = String(WiFi.macAddress().c_str());
-  String out;
-  serializeJson(doc, out);
-  gSrv->send(200, "application/json", out);
-}
-
-static void handleApiSettingsPost() {
-  if (!gSrv->hasArg("plain")) { gSrv->send(400, "text/plain", "no body"); return; }
-  String body = gSrv->arg("plain");
-  DynamicJsonDocument doc(512);
-  DeserializationError err = deserializeJson(doc, body);
-  if (err) { gSrv->send(400, "text/plain", "bad json"); return; }
-
-  Settings cur{};
-  readNvs(cur);
-  if (doc.containsKey("volume"))        cur.volume        = constrain(doc["volume"].as<uint8_t>(),  0, 100);
-  if (doc.containsKey("brightness"))    cur.brightness    = constrain(doc["brightness"].as<uint8_t>(), 20, 100);
-  if (doc.containsKey("voice"))         cur.voice         = constrain(doc["voice"].as<uint8_t>(),  0, Settings::VOICE_COUNT - 1);
-  if (doc.containsKey("wakeWord"))      cur.wakeWord      = doc["wakeWord"].as<bool>();
-  if (doc.containsKey("sounds"))        cur.sounds        = doc["sounds"].as<bool>();
-  if (doc.containsKey("autonomous"))    cur.autonomous    = doc["autonomous"].as<bool>();
-  if (doc.containsKey("imuEnabled"))    cur.imuEnabled    = doc["imuEnabled"].as<bool>();
-  if (doc.containsKey("audioEnabled"))  cur.audioEnabled  = doc["audioEnabled"].as<bool>();
-  if (doc.containsKey("talkEnd"))       cur.talkEnd       = constrain(doc["talkEnd"].as<uint8_t>(), 0, Settings::TALK_END_COUNT - 1);
-
-  // Persist Wi-Fi credentials if provided (stored in separate "wifi" NVS namespace).
-  if (doc.containsKey("new_ssid") && doc["new_ssid"].as<const char*>()[0]) {
-    const char *ns = doc["new_ssid"].as<const char*>();
-    const char *np = doc.containsKey("new_pass") ? doc["new_pass"].as<const char*>() : "";
-    Preferences wp;
-    if (wp.begin("wifi", false)) {
-      wp.putString("ssid", ns);
-      wp.putString("pass", np);
-      wp.end();
-    }
-    Serial.printf("web: wifi creds updated -> ssid=%s\n", ns);
+// Convert a PCM16 WAV to raw s16le 16 kHz mono. Supports mono/stereo and any rate
+// (linear resample). Falls back to a direct copy for the fast path.
+static bool convertWavToVok(const String &in, const String &out) {
+  File fi = LittleFS.open(in, "r");
+  if (!fi) return false;
+  uint8_t h[12];
+  if (fi.read(h, 12) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
+    fi.close();
+    return false;
   }
+  uint16_t fmt = 0, ch = 0, bits = 0;
+  uint32_t rate = 0, dataOff = 0, dataLen = 0;
+  while (fi.position() + 8 <= fi.size()) {
+    uint8_t ck[8];
+    if (fi.read(ck, 8) != 8) break;
+    uint32_t sz = (uint32_t)ck[4] | ((uint32_t)ck[5] << 8) | ((uint32_t)ck[6] << 16) | ((uint32_t)ck[7] << 24);
+    uint32_t pos = fi.position();
+    if (!memcmp(ck, "fmt ", 4)) {
+      uint8_t f[16];
+      uint32_t rd = sz < 16 ? sz : 16;
+      if (fi.read(f, rd) != rd) break;
+      fmt = (uint16_t)f[0] | ((uint16_t)f[1] << 8);
+      ch = (uint16_t)f[2] | ((uint16_t)f[3] << 8);
+      rate = (uint32_t)f[4] | ((uint32_t)f[5] << 8) | ((uint32_t)f[6] << 16) | ((uint32_t)f[7] << 24);
+      bits = (uint16_t)f[14] | ((uint16_t)f[15] << 8);
+    } else if (!memcmp(ck, "data", 4)) {
+      dataOff = pos;
+      dataLen = sz;
+      break;
+    }
+    fi.seek(pos + sz + (sz & 1));
+  }
+  fi.close();
+  if (!dataOff || !rate || !ch || bits != 16 || fmt != 1) return false;
 
-  if (!writeNvs(cur)) { gSrv->send(500, "text/plain", "NVS write failed"); return; }
-  // Notify all WS clients about settings change
-  if (gWs) gWs->broadcastTXT("{\"type\":\"settings_updated\"}");
-  gSrv->send(200, "application/json", "{\"ok\":true}");
+  fi = LittleFS.open(in, "r");
+  fi.seek(dataOff);
+  uint32_t avail = fi.size() - dataOff;
+  uint32_t len = dataLen < avail ? dataLen : avail;
+  if (len < 2 || len > 4u * 1024 * 1024) {
+    fi.close();
+    return false;
+  }
+  uint8_t *raw = (uint8_t *)malloc(len);
+  if (!raw) {
+    fi.close();
+    return false;
+  }
+  size_t rd = fi.read(raw, len);
+  fi.close();
+  if (rd != len) {
+    free(raw);
+    return false;
+  }
+  int16_t *samples = (int16_t *)raw;
+  uint32_t frames = len / (2 * ch);
+  File fo = LittleFS.open(out, "w");
+  if (!fo) {
+    free(raw);
+    return false;
+  }
+  if (frames < 2 || (rate == 16000 && ch == 1)) {
+    fo.write(raw, len);  // already 16 kHz mono (or too short to resample)
+  } else {
+    float *mono = (float *)malloc(sizeof(float) * frames);
+    if (!mono) {
+      fo.close();
+      free(raw);
+      return false;
+    }
+    for (uint32_t i = 0; i < frames; i++) {
+      if (ch == 1) {
+        mono[i] = samples[i] / 32768.0f;
+      } else {
+        float s = 0;
+        for (uint16_t c = 0; c < ch; c++) s += samples[i * ch + c];
+        mono[i] = s / (ch * 32768.0f);
+      }
+    }
+    double ratio = (double)rate / 16000.0;
+    uint32_t outFrames = (uint32_t)((double)frames / ratio);
+    if (outFrames == 0) outFrames = 1;
+    const int CHUNK = 512;
+    int16_t outBuf[CHUNK];
+    for (uint32_t j = 0; j < outFrames; j += CHUNK) {
+      uint32_t n = (outFrames - j) < CHUNK ? (outFrames - j) : CHUNK;
+      for (uint32_t k = 0; k < n; k++) {
+        double sp = (double)(j + k) * ratio;
+        uint32_t i0 = (uint32_t)sp;
+        float frac = (float)(sp - i0);
+        if (i0 + 1 >= frames) i0 = frames - 2;
+        float v = mono[i0] * (1.0f - frac) + mono[i0 + 1] * frac;
+        int iv = (int)(v * 32767.0f);
+        if (iv > 32767) iv = 32767;
+        if (iv < -32768) iv = -32768;
+        outBuf[k] = (int16_t)iv;
+      }
+      fo.write((uint8_t *)outBuf, n * sizeof(int16_t));
+    }
+    free(mono);
+  }
+  fo.close();
+  free(raw);
+  return true;
+}
+
+// Called once the upload is complete: convert (if WAV) and store as /audio/<name>.vok.
+static void finalizeUpload(String name) {
+  name = cleanName(name);
+  const char *tmp = "/audio/_upload.tmp";
+  if (!LittleFS.exists(tmp)) {
+    sendJson(500, "{\"ok\":false,\"error\":\"no upload data\"}");
+    return;
+  }
+  uint8_t h[4] = {0};
+  File fi = LittleFS.open(tmp, "r");
+  if (fi) {
+    fi.read(h, 4);
+    fi.close();
+  }
+  bool riff = !memcmp(h, "RIFF", 4);
+  String out = "/audio/" + name + ".vok";
+  if (LittleFS.exists(out)) LittleFS.remove(out);
+  bool ok = false;
+  if (riff) {
+    ok = convertWavToVok(tmp, out);
+  } else {
+    ok = LittleFS.rename(tmp, out);  // raw s16le 16 kHz mono
+  }
+  if (!ok) {
+    // Last resort: keep the raw bytes so the user still gets the clip.
+    if (LittleFS.exists(out)) LittleFS.remove(out);
+    ok = LittleFS.rename(tmp, out);
+  }
+  if (LittleFS.exists(tmp) && ok) LittleFS.remove(tmp);
+  if (ok) {
+    Serial.printf("audio: stored %s (%s)\n", out.c_str(), riff ? "wav->pcm" : "raw");
+    sendJson(200, String("{\"ok\":true,\"name\":\"") + name + "\"}");
+  } else {
+    sendJson(500, "{\"ok\":false,\"error\":\"store failed\"}");
+  }
+}
+
+// ---- HTTP handlers -------------------------------------------------------------------
+static void handleRoot() {
+  if (!server) return;
+  server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->send_P(200, "text/html", kHtmlPage);
 }
 
 static void handleApiInfo() {
-  DynamicJsonDocument doc(512);
-  if (gSensors) {
-    const auto &st = gSensors->state();
-    doc["batPercent"] = st.battery.valid ? (int)st.battery.percent : -1;
-    doc["batCharging"] = st.battery.charging;
-    doc["rtcValid"]   = st.rtcValid;
-    if (st.rtcValid) {
-      doc["clockHour"]   = (int)st.clock.hour;
-      doc["clockMinute"] = (int)st.clock.minute;
-    }
-    doc["imuValid"] = st.imuValid;
-    doc["tempC"]    = st.climateValid ? st.tempC : -99.0f;
+  if (!sensors_) {
+    sendJson(503, "{\"error\":\"no sensors\"}");
+    return;
   }
-  uint64_t sdSize = SD_MMC.cardSize();
-  if (sdSize > 0) {
-    doc["sdMounted"] = true;
-    doc["sdSize"]    = sdSize;
-  } else {
-    doc["sdMounted"] = false;
-    doc["sdError"]   = "not_mounted";
-  }
-  doc["ip"]     = ipToStr();
-  doc["mac"]    = String(WiFi.macAddress().c_str());
-  doc["ssid"]   = String(WiFi.SSID().c_str());
-  doc["fwVersion"] = BUILD_VERSION;
-  doc["uptimeMs"]  = millis();
+  const SensorState &s = sensors_->state();
+  JsonDocument doc;
+  doc["device"] = "voki-esp32s3";
+  doc["fw"] = "1.0.0";
+  doc["heap"] = ESP.getFreeHeap();
+  doc["rtcValid"] = s.rtcValid;
+  doc["time"] = String((int)s.clock.hour) + ":" + (s.clock.minute < 10 ? "0" : "") + String((int)s.clock.minute);
+  doc["netOk"] = WiFi.status() == WL_CONNECTED;
+  doc["ip"] = WiFi.localIP().toString();
+  doc["batteryValid"] = s.battery.valid;
+  doc["batteryPct"] = s.battery.percent;
+  doc["batteryMv"] = s.battery.millivolts;
+  doc["charging"] = s.battery.charging;
   String out;
   serializeJson(doc, out);
-  gSrv->send(200, "application/json", out);
+  sendJson(200, out);
 }
 
-// =============================================================================
-// WebSocket events + broadcast
-// =============================================================================
+static String settingsJson() {
+  Settings s = readSettings();
+  JsonDocument doc;
+  doc["volume"] = s.volume;
+  doc["brightness"] = s.brightness;
+  doc["voice"] = s.voiceName();
+  doc["wakeWord"] = s.wakeWord;
+  doc["sounds"] = s.sounds;
+  doc["autonomous"] = s.autonomous;
+  doc["talkEnd"] = (int)s.talkEnd;
+  doc["imuEnabled"] = s.imuEnabled;
+  doc["audioEnabled"] = s.audioEnabled;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
 
-static void onWsEvent(uint8_t num, WStype_t type, uint8_t *payload, size_t len) {
-  (void)len;
-  switch (type) {
-    case WStype_CONNECTED:
-      Serial.printf("[WS] client #%u connected from %s\n", num,
-                    gWs->remoteIP(num).toString().c_str());
-      break;
-    case WStype_DISCONNECTED:
-      Serial.printf("[WS] client #%u disconnected\n", num);
-      break;
-    case WStype_TEXT: {
-      String msg((char *)payload);
-      Serial.printf("[WS] client #%u text: %s\n", num, msg.c_str());
-      break;
+static void handleApiSettingsGet() {
+  sendJson(200, settingsJson());
+}
+
+static void handleApiSettingsPost() {
+  writeNvs(server->arg("plain"));
+}
+
+static void handleApiAudioList() {
+  String out = "[";
+  File root = LittleFS.open("/audio");
+  if (root) {
+    bool first = true;
+    for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+      String n = f.name();
+      int slash = n.lastIndexOf('/');
+      if (slash >= 0) n = n.substring(slash + 1);
+      if (n == "_upload.tmp") continue;
+      if (!first) out += ",";
+      out += "\"" + n + "\"";
+      first = false;
     }
-    default: break;
+  }
+  out += "]";
+  sendJson(200, out);
+}
+
+static void handleApiAudioPlay() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["name"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"name required\"}");
+    return;
+  }
+  bool ok = startPlayback(String(doc["name"].as<const char *>()));
+  sendJson(ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
+}
+
+static void handleApiAudioDelete() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["name"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"name required\"}");
+    return;
+  }
+  String name = cleanName(doc["name"].as<const char *>());
+  if (playing_ && !strcmp(playingName_, name.c_str())) stopPlayback();
+  bool removed = false;
+  const char *exts[] = {".vok", ".pcm", ".wav", ""};
+  for (int i = 0; i < 4; i++) {
+    String p = "/audio/" + name + exts[i];
+    if (LittleFS.exists(p)) {
+      LittleFS.remove(p);
+      removed = true;
+    }
+  }
+  sendJson(removed ? 200 : 404, removed ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
+}
+
+// Multipart upload: stream the file to a temp path. The handler is void(); the
+// current chunk is read from server->upload().
+static void handleAudioUpload() {
+  HTTPUpload &up = server->upload();
+  if (up.status == UPLOAD_FILE_START) {
+    if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
+    File f = LittleFS.open("/audio/_upload.tmp", "w");
+    if (f) f.close();
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    File f = LittleFS.open("/audio/_upload.tmp", "a");
+    if (f) {
+      f.write(up.buf, up.currentSize);
+      f.close();
+    }
   }
 }
 
-// Broadcast sensor state to all connected WS clients every 2 seconds.
-// Runs on core 1 so it does not steal cycles from the render loop.
+static void handleAudioUploadDone() {
+  finalizeUpload(queryName());
+}
+
+// ---- WebSocket -----------------------------------------------------------------------
 static void broadcastTask(void *arg) {
   (void)arg;
-  while (true) {
+  for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2000));
-    if (!gWs || gWs->connectedClients() == 0) continue;
-    if (!gSensors) continue;
-    const auto &st = gSensors->state();
-    // Compact JSON per-frame snapshot.
-    char buf[200];
-    snprintf(buf, sizeof(buf),
-      "{\"bat\":%d,\"chg\":%d,\"soc\":%d,"
-       "\"temp\":%.1f,\"imu\":%d,"
-       "\"touch\":%d,\"ang\":%.1f}",
-       st.battery.valid ? (int)st.battery.percent : -1,
-       st.battery.charging ? 1 : 0,
-       st.battery.valid ? (int)st.battery.percent : -1,
-       st.climateValid ? st.tempC : -99.0f,
-       st.imuValid ? 1 : 0,
-       st.touching ? 1 : 0,
-       st.soundDir);
-     gWs->broadcastTXT(buf);
+    if (!ws || !sensors_) continue;
+    const SensorState &s = sensors_->state();
+    JsonDocument doc;
+    doc["batteryValid"] = s.battery.valid;
+    doc["batteryPct"] = s.battery.percent;
+    doc["batteryMv"] = s.battery.millivolts;
+    doc["charging"] = s.battery.charging;
+    doc["netOk"] = WiFi.status() == WL_CONNECTED;
+    doc["rtcValid"] = s.rtcValid;
+    doc["time"] = String((int)s.clock.hour) + ":" + (s.clock.minute < 10 ? "0" : "") + String((int)s.clock.minute);
+    doc["playing"] = playing_;
+    doc["clip"] = playingName_;
+    String out;
+    serializeJson(doc, out);
+    ws->broadcastTXT(out);
   }
 }
 
-// =============================================================================
-// Public API
-// =============================================================================
+void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
+  sensors_ = sensors;
+  apply_ = apply;
+  server = new WebServer(80);
+  ws = new WebSocketsServer(80);
 
-namespace WebService {
+  if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
 
-void begin(Sensors *sensors) {
-  gSensors = sensors;
-  gSrv    = new WebServer(80);
-  gWs     = new WebSocketsServer(80);
-  gWs->onEvent(onWsEvent);
+  server->on("/", handleRoot);
+  server->on("/api/info", handleApiInfo);
+  server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
+  server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
+  server->on("/api/audio/list", handleApiAudioList);
+  server->on("/api/audio/play", HTTP_POST, handleApiAudioPlay);
+  server->on("/api/audio/delete", HTTP_POST, handleApiAudioDelete);
+  server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
+  server->onNotFound(handleRoot);
+  server->begin();
 
-  gSrv->on("/",              handleRoot);
-  gSrv->on("/api/settings",  HTTP_GET,  handleApiSettingsGet);
-  gSrv->on("/api/settings",  HTTP_POST, handleApiSettingsPost);
-  gSrv->on("/api/info",      handleApiInfo);
-  gSrv->begin();
-  gWs->begin();
-
-  xTaskCreatePinnedToCore(broadcastTask, "ws_bcast", 4096, nullptr, 2, nullptr, 1);
-  Serial.println("web service started on http://<device-ip>:80");
+  xTaskCreatePinnedToCore(broadcastTask, "web_broadcast", 8192, nullptr, 2, nullptr, 1);
+  Serial.printf("web: ready at http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
-bool poll(const Sensors &, uint32_t) {
-  if (!gSrv) return false;
-  gSrv->handleClient();
-  return gWs ? gWs->connectedClients() > 0 : false;
+void WebService::poll(Sensors *sensors, uint32_t nowMs) {
+  (void)nowMs;
+  if (server) server->handleClient();
 }
 
-void readSettings(Settings &out) { readNvs(out); }
-void writeSettings(const Settings &in) { writeNvs(in); }
+void WebService::pollPlayback(Player &player) {
+  if (!playing_) return;
+  if (!playFile_) {
+    playing_ = false;
+    return;
+  }
+  // Queue at most ~1.5 s ahead so we never drop samples and never block the
+  // main loop. The Player task drains the ring and enables the PA.
+  if (player.queuedSeconds() > 1.5f) return;
+  int16_t buf[512];
+  size_t got = playFile_.read((uint8_t *)buf, sizeof(buf));
+  size_t samples = got / sizeof(int16_t);
+  if (samples == 0) {
+    playing_ = false;
+    playFile_.close();
+    playingName_[0] = 0;
+    Serial.println("playback: done");
+    return;
+  }
+  player.push16k(buf, samples);
+}
 
-}  // namespace WebService
+bool WebService::isPlaying() { return playing_; }
+
+// ---- HTML ----------------------------------------------------------------------------
+const char kHtmlPage[] = R"rawliteral(
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voki</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e8edf5;margin:0;padding:16px;line-height:1.5}
+h1{font-size:22px;margin:0 0 8px}
+h2{font-size:16px;margin:18px 0 8px;color:#9fd0ff}
+nav{display:flex;gap:8px;margin:8px 0 16px}
+nav button{flex:0 0 auto}
+button{cursor:pointer;border:none;border-radius:9px;padding:9px 14px;font-size:14px;background:#2a3242;color:#e8edf5}
+button.active{background:#3a7bd5;color:#fff}
+button:active{transform:translateY(1px)}
+.card{background:#171b23;border:1px solid #232a36;border-radius:14px;padding:14px;max-width:520px}
+label{display:block;margin:12px 0 4px;font-size:13px;color:#9fb0c8}
+input[type=range]{width:100%}
+select,input[type=text]{width:100%;padding:8px;border-radius:8px;background:#0f131a;color:#e8edf5;border:1px solid #2a3242}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #1e2530}
+.row:last-child{border-bottom:none}
+.switch{position:relative;width:46px;height:26px;flex:0 0 auto}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#333b4a;border-radius:26px;transition:.15s}
+.slider:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+input:checked+.slider{background:#3a7bd5}
+input:checked+.slider:before{transform:translateX(20px)}
+#saved{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:#173a2a;border:1px solid #2e6b4f;color:#9df0c0;padding:8px 16px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none}
+#saved.show{opacity:1}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #1e2530}
+.item:last-child{border-bottom:none}
+.item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .btns{display:flex;gap:6px;flex:0 0 auto}
+.item .btns button{padding:6px 10px;font-size:12px;background:#2a3242}
+.item .btns button.play{background:#245a3a}
+.item .btns button.del{background:#5a2430}
+.muted{color:#8fa0b8;font-size:12px}
+code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>Voki</h1>
+<nav>
+  <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
+  <button id="tab-tools" onclick="showTab('tools')">Tools</button>
+</nav>
+
+<section id="settings">
+  <div class="card">
+    <label>Volume <span id="volVal">60%</span></label>
+    <input id="vol" type="range" min="0" max="100" step="5" value="60">
+    <label>Brightness <span id="bVal">100%</span></label>
+    <input id="b" type="range" min="20" max="100" step="5" value="100">
+    <label>Voice</label>
+    <select id="voice"></select>
+    <label>Conversation end after</label>
+    <select id="talkEnd"></select>
+    <div class="row"><span>Wake word (Hi ESP)</span><label class="switch"><input id="wake" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Face sounds</span><label class="switch"><input id="sounds" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Autonomous</span><label class="switch"><input id="auto" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>React to motion (IMU)</span><label class="switch"><input id="imu" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>React to sound</span><label class="switch"><input id="aud" type="checkbox"><span class="slider"></span></label></div>
+    <div style="margin-top:14px"><button onclick="save()">Save settings</button></div>
+    <p class="muted">Changes are applied immediately and persist in flash.</p>
+  </div>
+</section>
+
+<section id="tools" hidden>
+  <div class="card">
+    <h2>Audio clips</h2>
+    <form id="up" onsubmit="return upload(event)">
+      <label>File (WAV 16-bit PCM or raw s16le 16 kHz mono)</label>
+      <input id="file" name="file" type="file" accept="audio/*,.wav,.pcm">
+      <label>Name</label>
+      <input id="name" type="text" placeholder="clip" maxlength="24">
+      <div style="margin-top:12px"><button type="submit">Upload &amp; play</button></div>
+    </form>
+    <div id="list"></div>
+    <p class="muted">From the network (multipart, works with curl):</p>
+    <p><code>curl -F "file=@clip.wav" "http://DEVICE/api/audio?name=clip"</code></p>
+    <p><code>curl -X POST -d '{"name":"clip"}' "http://DEVICE/api/audio/play"</code></p>
+  </div>
+</section>
+
+<div id="saved">Saved</div>
+
+<script>
+const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
+const TALKEND=[10,20,30,60];
+function showTab(t){
+  document.getElementById('settings').hidden = t!=='settings';
+  document.getElementById('tools').hidden = t!=='tools';
+  document.getElementById('tab-settings').classList.toggle('active', t==='settings');
+  document.getElementById('tab-tools').classList.toggle('active', t==='tools');
+  if(t==='tools') loadList();
+}
+function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
+async function load(){
+  try{
+    const r=await fetch('/api/settings'); const d=await r.json();
+    document.getElementById('vol').value=d.volume; document.getElementById('volVal').textContent=d.volume+'%';
+    document.getElementById('b').value=d.brightness; document.getElementById('bVal').textContent=d.brightness+'%';
+    const vs=document.getElementById('voice'); vs.innerHTML='';
+    VOICES.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;vs.appendChild(o);});
+    vs.value=d.voice;
+    const te=document.getElementById('talkEnd'); te.innerHTML='';
+    TALKEND.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=s+' s';te.appendChild(o);});
+    te.value=d.talkEnd;
+    document.getElementById('wake').checked=!!d.wakeWord;
+    document.getElementById('sounds').checked=!!d.sounds;
+    document.getElementById('auto').checked=!!d.autonomous;
+    document.getElementById('imu').checked=!!d.imuEnabled;
+    document.getElementById('aud').checked=!!d.audioEnabled;
+  }catch(e){console.log(e);}
+}
+document.getElementById('vol').oninput=e=>document.getElementById('volVal').textContent=e.target.value+'%';
+document.getElementById('b').oninput=e=>document.getElementById('bVal').textContent=e.target.value+'%';
+async function save(){
+  const body={
+    volume:+document.getElementById('vol').value,
+    brightness:+document.getElementById('b').value,
+    voice:document.getElementById('voice').value,
+    wakeWord:document.getElementById('wake').checked,
+    sounds:document.getElementById('sounds').checked,
+    autonomous:document.getElementById('auto').checked,
+    talkEnd:+document.getElementById('talkEnd').value,
+    imuEnabled:document.getElementById('imu').checked,
+    audioEnabled:document.getElementById('aud').checked
+  };
+  try{await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});flash();}catch(e){}
+}
+async function loadList(){
+  const el=document.getElementById('list'); el.innerHTML='<p class="muted">loading…</p>';
+  try{
+    const r=await fetch('/api/audio/list'); const d=await r.json();
+    if(!d.length){el.innerHTML='<p class="muted">No clips yet.</p>';return;}
+    el.innerHTML='';
+    d.forEach(n=>{
+      const row=document.createElement('div');row.className='item';
+      row.innerHTML='<span class="nm">'+n+'</span>'+
+        '<span class="btns"><button class="play" onclick="play(\''+n+'\')">Play</button>'+
+        '<button class="del" onclick="del(\''+n+'\')">Delete</button></span>';
+      el.appendChild(row);
+    });
+  }catch(e){el.innerHTML='<p class="muted">error</p>';}
+}
+async function play(n){try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});flash();}catch(e){}}
+async function del(n){if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});loadList();}catch(e){}}
+async function upload(ev){
+  ev.preventDefault();
+  const f=document.getElementById('file').files[0]; if(!f){alert('Pick a file');return false;}
+  const fd=new FormData(); fd.append('file',f);
+  const name=document.getElementById('name').value.trim();
+  try{
+    const r=await fetch('/api/audio'+(name?('?name='+encodeURIComponent(name)):''),{method:'POST',body:fd});
+    const d=await r.json();
+    if(!d.ok){alert('Upload failed: '+(d.error||'?'));return false;}
+    flash();
+    if(d.name) await play(d.name);
+    loadList();
+  }catch(e){alert('Upload error');}
+  return false;
+}
+load();
+if(location.search.indexOf('tools')>=0) showTab('tools');
+</script>
+</body>
+</html>
+)rawliteral";

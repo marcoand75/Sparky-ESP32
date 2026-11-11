@@ -47,7 +47,11 @@ class SettingsScreen {
   void open();
   void close();  // saves
   bool active() const { return open_; }
-  // Shown on the Wi-Fi row.
+  // Physical-button navigation (cursor on a row).
+  void moveCursor(int d);       // -1 up, +1 down (wraps at the ends)
+  void activateCursor(int dir); // change the selected row (dir applies to sliders)
+  int cursor() const { return cursor_; }
+  // Show the Wi-Fi state on the Wi-Fi row.
   void setWifiState(bool ok) { wifiOk_ = ok; }
   void update(const SensorState &s, uint32_t nowMs);
   void draw(Canvas &c, uint32_t nowMs);
@@ -65,6 +69,7 @@ class SettingsScreen {
   ChangeFn onChange_ = nullptr;
   bool open_ = false, wifiOk_ = false;
   int page_ = 0, hot_ = -1;
+  int cursor_ = 0;  // selected row (physical-button navigation)
   uint32_t lastTouchMs_ = 0, flashUntil_ = 0, lastSwipeMs_ = 0;
   int flashItem_ = -1;
 };

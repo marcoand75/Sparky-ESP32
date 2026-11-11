@@ -89,6 +89,16 @@ class Sensors {
  private:
   SensorState state_;
   uint32_t lastPollMs_ = 0;
+
+  // Latches filled by the audio task (Listener) and consumed by poll() in the
+  // main task. Without these the per-frame "clear" in poll() erased the events
+  // before the Brain ever saw them, so the robot never reacted to sound.
+  volatile bool latchNoise_ = false;
+  volatile bool latchVoice_ = false;
+  volatile bool latchWake_ = false;
+  volatile float latchDir_ = 0.0f;
+  volatile float latchLevel_ = 0.0f;
+
   // touch gesture detection
   uint32_t touchDownMs_ = 0;
   float touchStartX_ = 0, touchStartY_ = 0;

@@ -177,6 +177,13 @@ void Brain::release() {
   if (act_ == MANUAL && autonomous_) goRest("released");
 }
 
+void Brain::dismissInfo() {
+  if (act_ != INFO) return;
+  face_->setCurtain(false);
+  infoNext_ = now_ + INFO_EVERY_MS;
+  goRest("info dismissed");
+}
+
 void Brain::forceAct(int act) {
   if (act < 0 || act >= Acts::count()) return;
   if (act_ == INFO) face_->setCurtain(false);

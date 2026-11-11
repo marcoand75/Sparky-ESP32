@@ -40,7 +40,7 @@ void GeminiLive::emit(uint8_t kind, const char *name, const char *text) {
   strncpy(q->text, text, sizeof(q->text) - 1);
 }
 bool GeminiLive::wifiConnected() const { return reconnect_ && millis() - wifiSinceMs_ > 2500; }
-const char *GeminiLive::wifiInfo() const { return wifiConnected() ? "192.168.1.42" : "sin red (emu)"; }
+const char *GeminiLive::wifiInfo() const { return wifiConnected() ? "192.168.1.42" : "no wifi (emu)"; }
 void GeminiLive::requestScan() {}
 int GeminiLive::scanResult(WifiNet *, int) { return 0; }
 void GeminiLive::doScan() {}
@@ -506,14 +506,14 @@ void GeminiLive::task() {
       if (r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT ||
           r == WIFI_REASON_MIC_FAILURE || r == WIFI_REASON_802_1X_AUTH_FAILED ||
           r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY)
-        strcpy(wifiInfo_, "clave erronea");
+        strcpy(wifiInfo_, "wrong password");
       else if (r == WIFI_REASON_NO_AP_FOUND ||
                r == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD || r == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD)
-        strcpy(wifiInfo_, "no veo la red");
+        strcpy(wifiInfo_, "network not found");
       else if (r)
-        snprintf(wifiInfo_, sizeof(wifiInfo_), "falla (%d)", (int)r);
+        snprintf(wifiInfo_, sizeof(wifiInfo_), "error (%d)", (int)r);
       else
-        strcpy(wifiInfo_, "conectando");
+        strcpy(wifiInfo_, "connecting");
     }
 
     if (want_ && !active_) {

@@ -1,63 +1,48 @@
 # PlatformIO extra script for vocat-eyes-amoled
-# Generates version info and handles pre-build tasks
+# Generates version info WITHOUT volatile build flags.
+#
+# IMPORTANT: do not append date/time (or any per-build value) to BUILD_FLAGS.
+# A changing -D flag alters the compile command line of every translation unit,
+# so SCons rebuilds the whole project (including the Arduino framework) every
+# time. Only the git commit hash is stable between edits, so only that is used.
 
 Import("env")
 import os
 import subprocess
-import datetime
 
 def get_git_version():
-    """Get git version string"""
+    """Short commit hash (stable while you edit; no -dirty marker)."""
     try:
-        # Get short commit hash
-        hash = subprocess.check_output(
+        return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"],
             cwd=env.subst("$PROJECT_DIR"), stderr=subprocess.DEVNULL
         ).decode().strip()
-        # Check if dirty
-        status = subprocess.check_output(
-            ["git", "status", "--porcelain"],
-            cwd=env.subst("$PROJECT_DIR"), stderr=subprocess.DEVNULL
-        ).decode().strip()
-        dirty = "-dirty" if status else ""
-        return f"{hash}{dirty}"
-    except:
+    except Exception:
         return "unknown"
 
-def get_build_info():
-    """Generate build info"""
-    now = datetime.datetime.utcnow()
-    return {
-        "version": get_git_version(),
-        "date": now.strftime("%Y-%m-%d"),
-        "time": now.strftime("%H:%M:%S"),
-        "timestamp": now.strftime("%Y%m%d_%H%M%S"),
-    }
-
-# Generate version.h
-build_info = get_build_info()
-version_h = f"""
-#ifndef BUILD_VERSION_H
+version = get_git_version()
+version_path = os.path.join(env.subst("$PROJECT_DIR"), "src", "BuildVersion.h")
+version_h = f"""#ifndef BUILD_VERSION_H
 #define BUILD_VERSION_H
 
-#define BUILD_VERSION "{build_info['version']}"
-#define BUILD_DATE "{build_info['date']}"
-#define BUILD_TIME "{build_info['time']}"
-#define BUILD_TIMESTAMP "{build_info['timestamp']}"
+#define BUILD_VERSION "{version}"
 
 #endif
 """
 
-version_path = os.path.join(env.subst("$PROJECT_DIR"), "src", "BuildVersion.h")
-with open(version_path, "w") as f:
-    f.write(version_h)
+# Write only when the content actually changes (avoids mtime churn / needless
+# recompiles of anything that includes this header).
+old = None
+if os.path.isfile(version_path):
+    try:
+        with open(version_path, "r", encoding="utf-8") as f:
+            old = f.read()
+    except Exception:
+        old = None
+if old != version_h:
+    with open(version_path, "w", encoding="utf-8") as f:
+        f.write(version_h)
+    print(f"Generated {version_path} (BUILD_VERSION={version})")
 
-print(f"Generated {version_path}")
-print(f"Version: {build_info['version']}")
-
-# Add build flags with version info
-env.Append(BUILD_FLAGS=[
-    f'-DBUILD_VERSION="{build_info["version"]}"',
-    f'-DBUILD_DATE="{build_info["date"]}"',
-    f'-DBUILD_TIME="{build_info["time"]}"',
-])
+# Stable across edits: changes only when a new commit is made.
+env.Append(BUILD_FLAGS=[f'-DBUILD_VERSION="{version}"'])

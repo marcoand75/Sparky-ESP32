@@ -96,6 +96,25 @@ ClockTime Rtc::read() {
   bcdToDec(month & 0x1F, dec); t.month = dec;
   bcdToDec(year, dec); t.year = (uint16_t)(2000 + dec);
 
+  // The RTC ships from the factory at 2000-01-01 and is never written unless we
+  // have a time source. Once Wi-Fi/NTP has set the system clock, prefer it so the
+  // on-screen clock shows the real time instead of staying blank.
+  if (t.year < 2024) {
+    time_t now = time(nullptr);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (tm.tm_year + 1900 >= 2024) {
+      t.hour = (uint8_t)tm.tm_hour;
+      t.minute = (uint8_t)tm.tm_min;
+      t.second = (uint8_t)tm.tm_sec;
+      t.day = (uint8_t)tm.tm_mday;
+      t.month = (uint8_t)(tm.tm_mon + 1);
+      t.year = (uint16_t)(tm.tm_year + 1900);
+      t.valid = true;
+      return t;
+    }
+  }
+
   t.valid = set_ || t.year >= 2024;
   return t;
 }

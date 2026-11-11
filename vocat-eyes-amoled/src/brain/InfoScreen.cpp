@@ -62,35 +62,39 @@ void drawBatteryBar(Canvas &c, const SensorState &s, float appear) {
   }
 }
 
-void drawStats(Canvas &c, const SensorState &s, const char *net, bool netOk, bool sdOk, float appear) {
+void drawStats(Canvas &c, const SensorState &s, const char *net, bool netOk, bool sdOk, float appear, const char *ip) {
   const float yBase = 52.0f;
   const float lineH = 8.0f;
-  // Row 1: Wi-Fi status
-  if (net) {
-    char line[24];
-    snprintf(line, sizeof(line), "%.16s", netOk ? "wifi ok" : net);
-    c.textCentered(CX, yBase, line, 1, Paint(netOk ? INK_GREEN : INK_AMBER, appear));
-  }
+  // Row 1: IP address when connected, otherwise the Wi-Fi status/error.
+  char line[26];
+  if (netOk && ip && ip[0])
+    snprintf(line, sizeof(line), "IP %.18s", ip);
+  else if (net)
+    snprintf(line, sizeof(line), "%.20s", net);
+  else
+    snprintf(line, sizeof(line), "no wifi");
+  c.textCentered(CX, yBase, line, 1, Paint(netOk ? INK_MINT : INK_AMBER, appear));
   // Row 2: SD card status
-  c.textCentered(CX, yBase + lineH, sdOk ? "SD   ok" : "SD none", 1, Paint(sdOk ? INK_MINT : INK_GRAY, appear));
-  // Row 3: autonomous / mode
-  const char *mode = s.touching ? "tocando" : "autonomo";
+  c.textCentered(CX, yBase + lineH, sdOk ? "SD card" : "SD none", 1, Paint(sdOk ? INK_MINT : INK_GRAY, appear));
+  // Row 3: mode
+  const char *mode = s.touching ? "awake" : "auto";
   c.textCentered(CX, yBase + lineH * 2.0f, mode, 1, Paint(INK_GRAY, appear));
   // Row 4: hint
-  c.textCentered(CX, yBase + lineH * 3.0f, "toca: ajustes", 1, Paint(INK_GRAY, 0.6f));
+  c.textCentered(CX, yBase + lineH * 3.0f, "tap: settings", 1, Paint(INK_GRAY, 0.6f));
 }
 
 }  // namespace
 
 namespace InfoScreen {
 
-void draw(Canvas &c, const SensorState &s, float time, const char *net, bool netOk, bool sdMounted) {
+void draw(Canvas &c, const SensorState &s, float time, const char *net, bool netOk, bool sdMounted,
+          const char *ip) {
   c.clear();
   float appear = clamp01(time * 3.0f);
 
   drawClockDigital(c, s, appear);
   drawBatteryBar(c, s, appear);
-  drawStats(c, s, net, netOk, sdMounted, appear);
+  drawStats(c, s, net, netOk, sdMounted, appear, ip);
 }
 
 }  // namespace InfoScreen

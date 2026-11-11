@@ -15,28 +15,28 @@
 
 // Who the robot is, for Gemini. One line, JSON-safe (no double quotes).
 static const char *PROMPT =
-    "Eres " ROBOT_NAME ", un pequeno robot de escritorio con una cara rectangular de ojos expresivos. "
-    "Hablas en espanol, con frases cortas y naturales, simpatico y un poco juguetón, como una mascota curiosa. "
-    "No tienes brazos ni piernas: solo ojos, dos microfonos, un altavoz y una bateria. "
-    "Cuando algo te emocione, usa la herramienta set_face para poner la cara que toca (por ejemplo happy, "
-    "surprised, love, sad, thinking, laugh, curious) y play_act para gestos (yes, no). "
-    "Sabes la hora y la fecha porque te las digo al empezar; si te preguntan la bateria, di que mantengan el dedo en tu pantalla para verla. "
-    "Responde siempre con voz, breve.";
+    "You are " ROBOT_NAME ", a small desktop robot with a rectangular face made of expressive eyes. "
+    "Speak English in short, natural sentences, friendly and a little playful, like a curious pet. "
+    "You have no arms or legs: only eyes, two microphones, a speaker and a battery. "
+    "When something excites you, use the set_face tool to show the right face (for example happy, "
+    "surprised, love, sad, thinking, laugh, curious) and play_act for gestures (yes, no). "
+    "You know the time and date because they are given to you at startup; if asked about the battery, say to keep a finger on your screen to see it. "
+    "Always answer with your voice, briefly.";
 
 // Tools Gemini may call (JSON array of function declarations).
 static const char *TOOLS =
-    "[{\"name\":\"set_face\",\"description\":\"Pone una expresion en la cara del robot.\","
+    "[{\"name\":\"set_face\",\"description\":\"Set an expression on the robot face.\","
     "\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"name\":{\"type\":\"STRING\","
     "\"description\":\"happy, glee, excited, love, laugh, proud, shy, surprised, curious, thinking, "
     "attentive, listening, sad, worried, crying, angry, annoyed, scared, dizzy, sleepy, bored, confused, wink\"}},"
     "\"required\":[\"name\"]}},"
-    "{\"name\":\"play_act\",\"description\":\"Reproduce un gesto o animacion corta.\","
+    "{\"name\":\"play_act\",\"description\":\"Play a short gesture or animation.\","
     "\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"name\":{\"type\":\"STRING\","
     "\"description\":\"yes, no, rainbow, hearts, pacman, aquarium, radar, snore\"}},\"required\":[\"name\"]}},"
-    "{\"name\":\"look\",\"description\":\"Mira hacia un lado.\","
+    "{\"name\":\"look\",\"description\":\"Look to one side.\","
     "\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"direction\":{\"type\":\"STRING\","
     "\"description\":\"left, right, up, down, center\"}},\"required\":[\"direction\"]}},"
-    "{\"name\":\"show_text\",\"description\":\"Muestra un texto muy corto (max 12 letras) en un bocadillo.\","
+    "{\"name\":\"show_text\",\"description\":\"Show a very short text (max 12 letters) in a speech bubble.\","
     "\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"text\":{\"type\":\"STRING\"}},\"required\":[\"text\"]}}]";
 
 void Talk::begin(Brain *brain, FaceEngine *face, Sensors *sensors, Player *player, Listener *listener,

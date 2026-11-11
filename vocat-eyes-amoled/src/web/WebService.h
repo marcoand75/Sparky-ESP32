@@ -1,29 +1,45 @@
-// Lightweight resident web service: runs on its own FreeRTOS task on core 1.
-// Pages served from flash (PROGMEM), JSON API writes to NVS.
-// Uses ESP32-core WebServer + project's existing WebSocketsServer.
+// Web service for settings management and tools (audio upload / playback).
+// Lightweight page, dark and to the point: control the device without touching it.
+//
+// Pages (tabs):
+//   /                 Settings (volume, brightness, voice, Wi-Fi, wake word, ...)
+//   /?tab=tools       Tools (upload an audio clip, play it, delete it)
+//
+// JSON API:
+//   GET  /api/settings
+//   POST /api/settings    (form data)
+//   GET  /api/info        (device + battery + Wi-Fi)
+//   GET  /api/audio/list  (names of uploaded clips)
+//   POST /api/audio       (multipart upload, ?name=foo)
+//   POST /api/audio/raw   (raw s16le 16 kHz mono body, ?name=foo)
+//   POST /api/audio/play  { "name": "foo" }
+//   POST /api/audio/delete{ "name": "foo" }
 #ifndef WEB_WEBSERVICE_H
 #define WEB_WEBSERVICE_H
 
-#include <stdint.h>
+#include <Arduino.h>
 
-#include "../ui/Settings.h"
+class Sensors;
+class AudioIo;
+class Player;
 
-class Sensors;  // forward
+struct Settings;
 
 namespace WebService {
 
-// Start HTTP server (port 80) + WebSocket server (port 80). Blocks until
-// WiFi is connected (up to 30 s, then polls once per frame via poll()).
-void begin(Sensors *sensors);
+typedef void (*SettingsApplyFn)(const Settings &s);
 
-// Call once per frame. Drives handleClient() so the HTTP server can serve requests.
-// Returns true while at least one WebSocket client is connected.
-bool poll(const Sensors &s, uint32_t uptime_ms);
-
-// Read / write current settings from/to NVS. Used by the API handler internally;
-// exposed here only for callers that need to synchronise with main().
-void readSettings(Settings &out);
-void writeSettings(const Settings &in);
+// Start HTTP + WebSocket on port 80. `apply` is called after settings change from
+// the web UI so the running firmware picks them up (null = NVS only).
+void begin(Sensors *sensors, SettingsApplyFn apply = nullptr);
+void poll(Sensors *sensors, uint32_t nowMs);
+// Streams the active clip into the player queue; call every loop iteration.
+// Non-blocking: the Player task drains the queue and drives the I2S/PA.
+void pollPlayback(Player &player);
+// True while an uploaded clip is being played.
+bool isPlaying();
+// Stop any playback and close the file.
+void stopPlayback();
 
 }  // namespace WebService
 

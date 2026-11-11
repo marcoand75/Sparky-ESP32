@@ -220,14 +220,14 @@ void WifiSetup::update(const SensorState &s, uint32_t nowMs) {
         snprintf(msg_, sizeof(msg_), "%s", gemini_->wifiInfo());
         mode_ = DONE;
         since_ = nowMs;
-      } else if (nowMs - since_ > 3000 && gemini_ && !strcmp(gemini_->wifiInfo(), "clave erronea")) {
+      } else if (nowMs - since_ > 3000 && gemini_ && !strcmp(gemini_->wifiInfo(), "wrong password")) {
         ok_ = false;  // the router already said no: back to the keyboard sooner
-        strcpy(msg_, "clave incorrecta");
+        strcpy(msg_, "wrong password");
         mode_ = DONE;
         since_ = nowMs;
       } else if (nowMs - since_ > 25000) {
         ok_ = false;
-        snprintf(msg_, sizeof(msg_), "%s", gemini_ ? gemini_->wifiInfo() : "no se pudo conectar");
+        snprintf(msg_, sizeof(msg_), "%s", gemini_ ? gemini_->wifiInfo() : "could not connect");
         mode_ = DONE;
         since_ = nowMs;
       }
@@ -245,9 +245,9 @@ void WifiSetup::update(const SensorState &s, uint32_t nowMs) {
 
 // ---- drawing --------------------------------------------------------------------------------------
 void WifiSetup::drawList(Canvas &c, uint32_t nowMs) {
-  c.textCentered(CX, 4.0f, "REDES WIFI", 1, INK_GRAY);
+  c.textCentered(CX, 4.0f, "WI-FI NETWORKS", 1, INK_GRAY);
   if (netCount_ == 0) {
-    c.textCentered(CX, 36.0f, "ninguna red", 1, INK_GRAY);
+    c.textCentered(CX, 36.0f, "no networks", 1, INK_GRAY);
   }
   for (int i = 0; i < PER_PAGE; i++) {
     int idx = page_ * PER_PAGE + i;
@@ -272,7 +272,7 @@ void WifiSetup::drawList(Canvas &c, uint32_t nowMs) {
   }
   // buttons
   c.fillRoundRect(CX - 50.0f, 67.0f, 46.0f, 10.0f, 3.0f, Paint(KEY_BG));
-  c.textCentered(CX - 27.0f, 68.2f, "buscar", 1, INK_SKY);
+  c.textCentered(CX - 27.0f, 68.2f, "scan", 1, INK_SKY);
   if (netCount_ > PER_PAGE) {
     c.fillRoundRect(CX + 4.0f, 67.0f, 46.0f, 10.0f, 3.0f, Paint(KEY_BG));
     char t[16];
@@ -280,7 +280,7 @@ void WifiSetup::drawList(Canvas &c, uint32_t nowMs) {
     snprintf(t, sizeof(t), "%d/%d >", page_ + 1, totalPages);
     c.textCentered(CX + 27.0f, 68.2f, t, 1, INK_SKY);
   }
-  c.textCentered(CX, 79.0f, "largo: salir", 1, INK_DARK);
+  c.textCentered(CX, 79.0f, "hold: close", 1, INK_DARK);
   (void)nowMs;
 }
 
@@ -320,14 +320,14 @@ void WifiSetup::drawKeyboard(Canvas &c, uint32_t nowMs) {
 void WifiSetup::drawStatus(Canvas &c, uint32_t nowMs) {
   const char *ssid = picked_ >= 0 ? nets_[picked_].ssid : "";
   if (mode_ == SCANNING) {
-    c.textCentered(CX, 30.0f, "buscando redes", 1, INK_WHITE);
+    c.textCentered(CX, 30.0f, "scanning", 1, INK_WHITE);
   } else if (mode_ == CONNECTING) {
-    c.textCentered(CX, 26.0f, "conectando a", 1, INK_GRAY);
+    c.textCentered(CX, 26.0f, "connecting to", 1, INK_GRAY);
     c.textCentered(CX, 34.0f, ssid, 1, INK_WHITE);
   } else {
-    c.textCentered(CX, 26.0f, ok_ ? "conectado" : "fallo", 1, ok_ ? INK_MINT : INK_ORANGE);
+    c.textCentered(CX, 26.0f, ok_ ? "connected" : "failed", 1, ok_ ? INK_MINT : INK_ORANGE);
     c.textCentered(CX, 34.0f, msg_, 1, INK_WHITE);
-    c.textCentered(CX, 60.0f, ok_ ? "" : "toca para volver", 1, INK_GRAY);
+    c.textCentered(CX, 60.0f, ok_ ? "" : "tap to go back", 1, INK_GRAY);
   }
   if (mode_ != DONE) {
     // a spinner
