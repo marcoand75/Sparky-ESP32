@@ -7,6 +7,7 @@
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <FS.h>
+#include <SD_MMC.h>
 #include <math.h>
 
 #include "../brain/Sensors.h"
@@ -322,6 +323,171 @@ static void handleApiStatsExport() {
   server->send(200, "text/csv", csv);
 }
 
+// ---- SD file manager -----------------------------------------------------------------
+static String gFsDir;
+static String gFsName;
+
+// Translate a browser path ("/", "/music") to an SD path. SD_MMC is mounted
+// with base "/sdcard", so the FS API prepends it automatically.
+static String fsPath(const String &p) {
+  if (p.length() == 0 || p == "/") return "/";
+  if (p.indexOf("..") >= 0) return "";
+  if (p[0] != '/') return "";
+  return p;
+}
+
+static const char *contentTypeFor(const String &name) {
+  String n = name;
+  n.toLowerCase();
+  if (n.endsWith(".mp3")) return "audio/mpeg";
+  if (n.endsWith(".wav")) return "audio/wav";
+  if (n.endsWith(".vok")) return "audio/L16";
+  if (n.endsWith(".txt") || n.endsWith(".csv") || n.endsWith(".log")) return "text/plain";
+  if (n.endsWith(".json")) return "application/json";
+  if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+  if (n.endsWith(".png")) return "image/png";
+  return "application/octet-stream";
+}
+
+static void handleFsList() {
+  String sp = fsPath(server->arg("path"));
+  String out = "[";
+  if (!sp.length()) {
+    sendJson(400, "{\"error\":\"bad path\"}");
+    return;
+  }
+  File dir = SD_MMC.open(sp);
+  if (!dir || !dir.isDirectory()) {
+    dir.close();
+    sendJson(404, "{\"error\":\"not found\"}");
+    return;
+  }
+  bool first = true;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    String name = f.name();
+    int slash = name.lastIndexOf('/');
+    String base = slash >= 0 ? name.substring(slash + 1) : name;
+    if (base == "_upload.tmp") continue;
+    if (!first) out += ",";
+    out += "{\"name\":\"" + base + "\",\"dir\":" + (f.isDirectory() ? "true" : "false") +
+           ",\"size\":" + String((unsigned long)f.size()) + "}";
+    first = false;
+  }
+  dir.close();
+  out += "]";
+  sendJson(200, out);
+}
+
+static void handleFsUploadChunk() {
+  HTTPUpload &up = server->upload();
+  if (up.status == UPLOAD_FILE_START) {
+    gFsDir = server->arg("path");
+    gFsName = up.filename;
+    int slash = gFsName.lastIndexOf('/');
+    if (slash >= 0) gFsName = gFsName.substring(slash + 1);
+    // sanitize
+    String clean;
+    for (size_t i = 0; i < gFsName.length() && clean.length() < 64; i++) {
+      char c = gFsName[i];
+      if (isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.') clean += c;
+    }
+    if (!clean.length()) clean = "upload.bin";
+    gFsName = clean;
+    String dir = fsPath(gFsDir);
+    if (!dir.length() || !SD_MMC.exists(dir)) SD_MMC.mkdir(dir);
+    String tmp = dir + "/_upload.tmp";
+    if (SD_MMC.exists(tmp)) SD_MMC.remove(tmp);
+    File f = SD_MMC.open(tmp, FILE_WRITE);
+    if (f) f.close();
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    String tmp = fsPath(gFsDir) + "/_upload.tmp";
+    File f = SD_MMC.open(tmp, FILE_APPEND);
+    if (f) {
+      f.write(up.buf, up.currentSize);
+      f.close();
+    }
+  }
+}
+
+static void handleFsUploadDone() {
+  String dir = fsPath(gFsDir);
+  String tmp = dir + "/_upload.tmp";
+  String dst = dir + "/" + gFsName;
+  if (!SD_MMC.exists(tmp)) {
+    sendJson(500, "{\"ok\":false,\"error\":\"no data\"}");
+    return;
+  }
+  if (SD_MMC.exists(dst)) SD_MMC.remove(dst);
+  bool ok = SD_MMC.rename(tmp, dst);
+  if (ok) {
+    Serial.printf("fs: stored %s\n", dst.c_str());
+    sendJson(200, "{\"ok\":true,\"path\":\"" + gFsDir + "/" + gFsName + "\"}");
+  } else {
+    sendJson(500, "{\"ok\":false,\"error\":\"rename failed\"}");
+  }
+}
+
+static void handleFsDownload() {
+  String sp = fsPath(server->arg("path"));
+  if (!sp.length()) {
+    sendJson(400, "{\"error\":\"bad path\"}");
+    return;
+  }
+  File f = SD_MMC.open(sp);
+  if (!f || f.isDirectory()) {
+    if (f) f.close();
+    sendJson(404, "{\"error\":\"not found\"}");
+    return;
+  }
+  server->chunkResponseBegin(contentTypeFor(sp));
+  uint8_t buf[512];
+  while (f.available()) {
+    size_t n = f.read(buf, sizeof(buf));
+    if (!n) break;
+    server->chunkWrite((const char *)buf, n);
+  }
+  f.close();
+  server->chunkResponseEnd();
+}
+
+static void handleFsDelete() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["path"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"path required\"}");
+    return;
+  }
+  String sp = fsPath(String(doc["path"].as<const char *>()));
+  if (!sp.length() || sp == "/") {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad path\"}");
+    return;
+  }
+  bool ok;
+  File f = SD_MMC.open(sp);
+  if (f && f.isDirectory()) {
+    f.close();
+    ok = SD_MMC.rmdir(sp);
+  } else {
+    if (f) f.close();
+    ok = SD_MMC.remove(sp);
+  }
+  sendJson(ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
+}
+
+static void handleFsMkdir() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["path"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"path required\"}");
+    return;
+  }
+  String sp = fsPath(String(doc["path"].as<const char *>()));
+  if (!sp.length() || sp == "/") {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad path\"}");
+    return;
+  }
+  bool ok = SD_MMC.mkdir(sp);
+  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"mkdir failed\"}");
+}
+
 static String settingsJson() {
   Settings s = readSettings();
   JsonDocument doc;
@@ -428,6 +594,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply) {
   server->on("/api/info", handleApiInfo);
   server->on("/api/stats", handleApiStats);
   server->on("/api/stats/export", handleApiStatsExport);
+  server->on("/api/fs/list", handleFsList);
+  server->on("/api/fs/upload", HTTP_POST, handleFsUploadDone, handleFsUploadChunk);
+  server->on("/api/fs/download", handleFsDownload);
+  server->on("/api/fs/delete", HTTP_POST, handleFsDelete);
+  server->on("/api/fs/mkdir", HTTP_POST, handleFsMkdir);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
   server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
   server->on("/api/audio/list", handleApiAudioList);
@@ -524,6 +695,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
   <button id="tab-tools" onclick="showTab('tools')">Tools</button>
   <button id="tab-stats" onclick="showTab('stats')">Stats</button>
+  <button id="tab-files" onclick="showTab('files')">Files</button>
 </nav>
 
 <section id="settings">
@@ -583,6 +755,22 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 
 <div id="saved">Saved</div>
 
+<section id="files" hidden>
+  <div class="card">
+    <h2>SD card</h2>
+    <div class="row"><span class="nm" id="fsPathLbl">/</span>
+      <span class="btns"><button onclick="fsUp()">Up</button><button onclick="loadFs('/')">Root</button></span></div>
+    <div id="fsList"></div>
+    <h2>Upload</h2>
+    <form id="fsUpForm" onsubmit="return fsUpload(event)">
+      <input id="fsFile" type="file">
+      <div style="margin-top:10px"><button type="submit">Upload here</button></div>
+    </form>
+    <div style="margin-top:10px"><button onclick="fsMkdir()">New folder</button></div>
+    <p class="muted">Browses the microSD card (mounted at /sdcard). Paths are relative to the card root.</p>
+  </div>
+</section>
+
 <script>
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
@@ -590,12 +778,15 @@ function showTab(t){
   document.getElementById('settings').hidden = t!=='settings';
   document.getElementById('tools').hidden = t!=='tools';
   document.getElementById('stats').hidden = t!=='stats';
+  document.getElementById('files').hidden = t!=='files';
   document.getElementById('tab-settings').classList.toggle('active', t==='settings');
   document.getElementById('tab-tools').classList.toggle('active', t==='tools');
   document.getElementById('tab-stats').classList.toggle('active', t==='stats');
+  document.getElementById('tab-files').classList.toggle('active', t==='files');
   if(t==='tools') loadList();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
+  if(t==='files') loadFs(window._fsPath||'/');
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
 async function load(){
@@ -681,6 +872,30 @@ async function upload(ev){
   }catch(e){alert('Upload error');}
   return false;
 }
+async function loadFs(path){
+  window._fsPath = path || '/';
+  const lbl=document.getElementById('fsPathLbl'); if(lbl) lbl.textContent=window._fsPath;
+  const el=document.getElementById('fsList'); if(!el) return;
+  el.innerHTML='<p class="muted">loading...</p>';
+  try{
+    const d=await (await fetch('/api/fs/list?path='+encodeURIComponent(window._fsPath))).json();
+    if(!Array.isArray(d)){ el.innerHTML='<p class="muted">'+((d&&d.error)||'error')+'</p>'; return; }
+    if(!d.length){ el.innerHTML='<p class="muted">empty</p>'; return; }
+    el.innerHTML='';
+    d.forEach(e=>{
+      const row=document.createElement('div'); row.className='item';
+      const p = window._fsPath + (window._fsPath==='/'?'':'/') + e.name;
+      const left = e.dir ? '<a href="#" onclick="loadFs(\''+p+'\');return false">[dir] '+e.name+'</a>'
+                         : '<a href="/api/fs/download?path='+encodeURIComponent(p)+'">'+e.name+'</a>';
+      row.innerHTML='<span class="nm">'+left+'</span><span class="btns"><span class="muted">'+(e.dir?'':e.size)+'</span><button class="del" onclick="fsDel(\''+p+'\')">Del</button></span>';
+      el.appendChild(row);
+    });
+  }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
+}
+function fsUp(){ const p=window._fsPath||'/'; if(p==='/') return; const parts=p.split('/'); parts.pop(); loadFs(parts.join('/')||'/'); }
+async function fsDel(p){ if(!confirm('Delete '+p+'?')) return; try{ await fetch('/api/fs/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
+async function fsMkdir(){ const n=prompt('Folder name'); if(!n) return; const p=(window._fsPath||'/')+(window._fsPath==='/'?'':'/')+n; try{ await fetch('/api/fs/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
+async function fsUpload(ev){ ev.preventDefault(); const f=document.getElementById('fsFile').files[0]; if(!f){alert('Pick a file');return false;} const fd=new FormData(); fd.append('file',f); try{ const r=await fetch('/api/fs/upload?path='+encodeURIComponent(window._fsPath||'/'),{method:'POST',body:fd}); const d=await r.json(); if(!d.ok){alert('Upload failed');return false;} flash(); loadFs(window._fsPath); }catch(e){alert('Upload error');} return false; }
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
 </script>
