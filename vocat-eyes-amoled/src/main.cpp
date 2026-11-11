@@ -30,6 +30,7 @@
 #include "ui/WifiSetup.h"
 #include "ui/MicIcon.h"
 #include "ui/Settings.h"
+#include "web/WebService.h"
 
 #ifndef EMULATOR
 #include <esp_random.h>
@@ -323,6 +324,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   wifiSetup.begin(&gemini);
+  WebService::begin(&sensors);
   gemini.setVoice(settings.voiceName());
   gemini.setIdleEndMs(settings.talkEndMs());
   talk.setSounds(settings.sounds);
@@ -340,6 +342,7 @@ void loop() {
   // Feed Listener's per-frame level/floor/direction into Sensors state.
   sensors.injectAudioLevel(listener.level(), listener.floor(), listener.direction(), millis());
   readSerial();
+  WebService::poll(sensors, millis());
 
   uint32_t now = millis();
   if ((int32_t)(now - nextFrame) < 0) return;
