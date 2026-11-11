@@ -118,6 +118,9 @@
 #define VOICE_LEVEL_MIN  0.004f
 #define NOISE_LEVEL_MIN  0.12f
 #define WAKE_WORD        1                  // 1 = listens for "Hi ESP" (ESP-SR)
+// The WakeNet9 model must be flashed in the "model" partition (0xC10000, 0x3E0000)
+// before the wake word can be started: set this to 1 when it is there.
+#define WAKE_WORD_MODEL  0
 
 // ---- Talking (Gemini Live) -------------------------------------------------------
 #define ROBOT_NAME       "Voki"

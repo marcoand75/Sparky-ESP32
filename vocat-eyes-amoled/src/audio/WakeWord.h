@@ -21,6 +21,9 @@ class WakeWord {
   // Off: stays stopped (and its RAM free) until switched on again.
   void setEnabled(bool on);
   bool enabled() const { return enabled_; }
+  // True only when the WakeNet9 model is really in the "model" partition: until
+  // then ESP-SR cannot be started and the wake word stays off.
+  static bool available();
 
  private:
   bool launch();

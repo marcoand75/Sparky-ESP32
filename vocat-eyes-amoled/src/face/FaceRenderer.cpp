@@ -286,21 +286,21 @@ namespace FaceRenderer {
 
 void setGlow(float amount) { glowAmount = clampf(amount, 0.0f, 1.5f); }
 
+// The glass is a rectangle now (368x448 px, the 128 unit wide stage), not a
+// disc: it is the same width at every height, and the props are kept inside
+// the face area (the stage plus the room above and below it).
 float glassHalfWidth(float y) {
-  float d = y - DISC_CY;
-  float k = DISC_R * DISC_R - d * d;
-  return k <= 0.0f ? 0.0f : sqrtf(k);
+  (void)y;
+  return STAGE_W * 0.5f;  // 64 units = 184 px
 }
 
 void keepOnGlass(float &x, float &y, float margin) {
-  float r = DISC_R - margin;
-  if (r < 1.0f) r = 1.0f;
-  float dx = x - DISC_CX, dy = y - DISC_CY;
-  float d2 = dx * dx + dy * dy;
-  if (d2 <= r * r) return;
-  float k = r / sqrtf(d2);
-  x = DISC_CX + dx * k;
-  y = DISC_CY + dy * k;
+  float x0 = margin, x1 = STAGE_W - margin;
+  float y0 = (DISC_CY - DISC_R) + margin, y1 = (DISC_CY + DISC_R) - margin;
+  if (x < x0) x = x0;
+  else if (x > x1) x = x1;
+  if (y < y0) y = y0;
+  else if (y > y1) y = y1;
 }
 
 void drawHeart(Canvas &c, float cx, float cy, float rx, float ry, const Paint &p) {

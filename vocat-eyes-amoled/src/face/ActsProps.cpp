@@ -22,7 +22,7 @@ struct OrbitPoint {
   float x, y, z;
 };
 
-OrbitPoint orbitAt(float theta, float rx, float ry, float tilt, float cx = 184.0f, float cy = 120.0f) {
+OrbitPoint orbitAt(float theta, float rx, float ry, float tilt, float cx = 64.0f, float cy = 32.0f) {
   float c, s, ct, st;
   Canvas::unit(theta, c, s);
   Canvas::unit(tilt, ct, st);
@@ -86,7 +86,7 @@ void actNotifyDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
   float s = outBack(seg(t, 0.15f, 0.5f)) * (1.0f - inOut(seg(t, 2.2f, 2.5f)));
   if (s < 0.05f) return;
   float swing = t > 0.5f ? sinf((t - 0.5f) * 24.0f) * 0.38f * (1.0f - seg(t, 0.5f, 1.8f)) : 0.0f;
-  const float ox = 320.0f, oy = 40.0f;  // the bell hangs from here
+  const float ox = 98.0f, oy = -8.0f;  // the bell hangs from here
   c.fillCircle(ox, oy + 12.0f * s, 17.0f * s, INK_BLACK);
   float ca, sa;
   Canvas::unit(swing, ca, sa);
@@ -219,7 +219,7 @@ void actBurstDraw(Canvas &c, const ActFrame &f, const FaceFrame &face, uint8_t l
   // shock wave
   float w = seg(t, 0.35f, 0.6f);
   if (w > 0.0f && w < 1.0f)
-    c.ring(184.0f, 120.0f, 4.0f + 40.0f * easeOut(w), 2.4f * (1.0f - w) + 0.6f, Paint(INK_WHITE, 1.0f - w * 0.7f));
+    c.ring(64.0f, 32.0f, 4.0f + 40.0f * easeOut(w), 2.4f * (1.0f - w) + 0.6f, Paint(INK_WHITE, 1.0f - w * 0.7f));
   // sparks flying out
   for (int i = 0; i < 14; i++) {
     float u = t - (0.35f + hash01(i * 3) * 0.10f);
@@ -228,7 +228,7 @@ void actBurstDraw(Canvas &c, const ActFrame &f, const FaceFrame &face, uint8_t l
     float co, si;
     Canvas::unit(i * (M_TAU / 14.0f) + hash01(i * 5) * 0.5f + u * 1.6f, co, si);
     float d = 60.0f * (1.0f - powf(0.78f, u * 12.0f));
-    c.fillCircle(184.0f + co * d, 120.0f + si * d * 0.8f, 2.8f * (1.0f - u / life) + 0.6f, SPARK[i & 3]);
+    c.fillCircle(64.0f + co * d, 32.0f + si * d * 0.8f, 2.8f * (1.0f - u / life) + 0.6f, SPARK[i & 3]);
   }
   // ... and gathering again where the eyes will be
   float g = seg(t, 0.9f, 1.2f);
@@ -273,7 +273,7 @@ void actHeartbeatDraw(Canvas &c, const ActFrame &f, const FaceFrame &face, uint8
   if (layer != ACT_FRONT) return;
   float r = heartSize(f.t);
   if (r < 0.8f) return;
-  float x = 184.0f + face.gazeX * 4.0f, y = heartY(f.t);
+  float x = 64.0f + face.gazeX * 4.0f, y = heartY(f.t);
   FaceRenderer::drawHeart(c, x, y, r + 1.8f, r + 1.8f, INK_BLACK);
   FaceRenderer::drawHeart(c, x, y, r + 5.0f, r + 5.0f, Paint(0xFF3B6B, 0.16f));
   FaceRenderer::drawHeart(c, x, y, r, r, Paint::gradient(0xFF7A9C, 0xF0204E, y - r, y + r * 0.6f));
@@ -282,15 +282,15 @@ void actHeartbeatDraw(Canvas &c, const ActFrame &f, const FaceFrame &face, uint8
 
 // ---- Rain: a cloud stops over the face ------------------------------------------------
 static float cloudX(float t) {
-  if (t < 1.2f) return lerpf(-34.0f, 184.0f, easeOut(seg(t, 0.0f, 1.2f)));
-  return lerpf(184.0f, 402.0f, easeIn(seg(t, 4.0f, 5.0f)));
+  if (t < 1.2f) return lerpf(-34.0f, 64.0f, easeOut(seg(t, 0.0f, 1.2f)));
+  return lerpf(64.0f, 166.0f, easeIn(seg(t, 4.0f, 5.0f)));
 }
 static const float CLOUD_Y = -4.0f;
 
 void actRainPose(ActFrame &f) {
   float t = f.t;
   float wet = inOut(seg(t, 1.3f, 1.7f)) * (1.0f - inOut(seg(t, 3.9f, 4.3f)));
-  f.gazeX = clampf((cloudX(t) - 184.0f) / 184.0f, -1.0f, 1.0f) * 0.8f;
+  f.gazeX = clampf((cloudX(t) - 64.0f) / 64.0f, -1.0f, 1.0f) * 0.8f;
   f.gazeY = 0.75f * (1.0f - wet) * envelope(f, 0.3f, 0.5f);
   for (int e = 0; e < 2; e++) {
     f.pose.eye[e].lidT += 0.30f * wet;
@@ -323,7 +323,7 @@ void actRainDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
 // ---- ShootingStar ------------------------------------------------------------------
 static float starU(float t) { return seg(t, 0.5f, 1.5f); }
 static void starAt(float u, float &x, float &y) {
-  x = lerpf(310.0f, 58.0f, u);
+  x = lerpf(126.0f, 0.0f, u);
   y = lerpf(-14.0f, 20.0f, u * u);
 }
 
@@ -362,7 +362,7 @@ void actShootingStarDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_
   // the sky keeps twinkling for a moment
   float tw = seg(t, 1.4f, 1.7f) * (1.0f - seg(t, 2.5f, 2.9f));
   if (tw > 0.05f) {
-    static const float SX[6] = {20.0f, 300.0f, 180.0f, 14.0f, 306.0f, 240.0f};
+    static const float SX[6] = {20.0f, 108.0f, 62.0f, 14.0f, 114.0f, 80.0f};
     static const float SY[6] = {8.0f, 6.0f, -14.0f, 60.0f, 62.0f, 92.0f};
     for (int i = 0; i < 6; i++) {
       float s = sinf(t * 7.0f + i * 1.9f);
@@ -372,7 +372,7 @@ void actShootingStarDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_
 }
 
 // ---- Fireworks -----------------------------------------------------------------------
-static const float FW_X[3] = {26.0f, 342.0f, 184.0f};
+static const float FW_X[3] = {26.0f, 102.0f, 64.0f};
 static const float FW_Y[3] = {6.0f, 4.0f, -6.0f};
 static const float FW_T[3] = {0.3f, 1.3f, 2.4f};
 static const Rgb FW_COLOR[3] = {INK_PINK, INK_CYAN, INK_YELLOW};
@@ -382,7 +382,7 @@ void actFireworksPose(ActFrame &f) {
   float t = f.t, gx = 0.0f, gy = 0.0f;
   for (int i = 0; i < 3; i++) {
     float w = bump(t, FW_T[i], FW_T[i] + FW_RISE + FW_LIFE);
-    gx += (FW_X[i] - 184.0f) / 184.0f * w;
+    gx += (FW_X[i] - 64.0f) / 48.0f * w;
     gy += 0.9f * w;
     if (f.crossed(FW_T[i])) f.chirp = CH_WHOOSH;
     if (f.crossed(FW_T[i] + FW_RISE)) f.chirp = CH_POP;
@@ -408,7 +408,7 @@ void actFireworksDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t l
     if (u < 0.0f) continue;
     if (u < FW_RISE) {
       float r = easeOut(u / FW_RISE);
-      float y = lerpf(400.0f, FW_Y[i], r);
+      float y = lerpf(GLASS_BOTTOM, FW_Y[i], r);
       c.thickLine(FW_X[i], y + 2.0f, FW_X[i], y + 2.0f + 12.0f * (1.0f - r), 1.2f, Paint(INK_ORANGE, 0.8f));
       c.fillCircle(FW_X[i], y, 1.8f, INK_WHITE);
       continue;
@@ -453,7 +453,7 @@ void actSnorePose(ActFrame &f) {
 void actSnoreDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) {
   if (layer != ACT_FRONT) return;
   float t = f.t, r = snoreR(t);
-  const float nx = 160.0f, ny = 50.0f;
+  const float nx = 60.0f, ny = 50.0f;
   if (r > 1.0f) drawBubble(c, nx + r * 0.7f, ny + r * 0.7f, r);
   float u = seg(t, 3.4f, 3.75f);
   if (u > 0.0f && u < 1.0f) drawPop(c, nx + 8.4f, ny + 8.4f, u, 10.0f);
@@ -490,7 +490,7 @@ void actLoadingDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t lay
   float k = envelope(f, 0.35f, 0.4f);
   if (k < 0.3f) return;
   float p = loadProgress(f.t);
-  float w = 92.0f * k, x0 = 184.0f - w * 0.5f, y0 = 58.0f;
+  float w = 92.0f * k, x0 = 64.0f - w * 0.5f, y0 = 58.0f;
   bool done = f.t > 2.7f;
   bool flash = done && f.t < 3.1f && fractf(f.t * 8.0f) < 0.5f;
   c.fillRoundRect(x0, y0, w, 9.0f, 4.5f, flash ? INK_WHITE : Rgb(0x2A3444));
@@ -501,7 +501,7 @@ void actLoadingDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t lay
                     Paint::gradient(done ? INK_LIME : INK_SKY, done ? INK_GREEN : INK_BLUE, y0 + 1.0f, y0 + 8.0f));
   char txt[8];
   snprintf(txt, sizeof(txt), "%d%%", (int)(p * 100.0f + 0.5f));
-  c.textCentered(184.0f, y0 + 14.0f, txt, 1, done ? INK_GREEN : INK_ICE);
+  c.textCentered(64.0f, y0 + 14.0f, txt, 1, done ? INK_GREEN : INK_ICE);
 }
 
 // ---- Bubbles -------------------------------------------------------------------------
@@ -520,8 +520,8 @@ void actBubblesPose(ActFrame &f) {
   float t = f.t, k = envelope(f, 0.4f, 0.5f);
   float x, y, r;
   bubbleAt(POPPED, t < POP_T ? t : POP_T, x, y, r);
-  f.gazeX = clampf((x - 184.0f) / 180.0f, -1.0f, 1.0f) * k;
-  f.gazeY = clampf((120.0f - y) / 120.0f, -1.0f, 1.0f) * k;
+  f.gazeX = clampf((x - 64.0f) / 60.0f, -1.0f, 1.0f) * k;
+  f.gazeY = clampf((32.0f - y) / 30.0f, -1.0f, 1.0f) * k;
   f.halo = true;
   blinkBoth(f, bump(t, POP_T, POP_T + 0.3f));
   float jump = bump(t, POP_T, POP_T + 0.4f);
@@ -542,13 +542,14 @@ void actBubblesDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t lay
       continue;
     }
     bubbleAt(i, t, x, y, r);
-    if (y < -10.0f || y > 458.0f) continue;
+    if (y < GLASS_TOP - 10.0f || y > GLASS_BOTTOM + 10.0f) continue;
     drawBubble(c, x, y, r);
   }
 }
 
 // ---- Say: a speech balloon with a short text ------------------------------------------
 namespace {
+// The glass is round, a long text goes in two lines. Returns the line count.
 int splitText(const char *txt, char *a, char *b, size_t size, int &scale) {
   size_t n = strlen(txt);
   scale = n <= 7 ? 2 : 1;
@@ -604,10 +605,10 @@ void actSayDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) 
   float th = Canvas::textHeight(scale), gap = 2.5f;
   float bw = (tw + 12.0f) * clamp01(k), bh = (th * lines + gap * (lines - 1) + 8.0f) * fminf(k, 1.06f);
   if (bw < 8.0f || bh < 6.0f) return;
-  float bottom = 22.0f, y0 = bottom - bh, x0 = 184.0f - bw * 0.5f;
+  float bottom = 22.0f, y0 = bottom - bh, x0 = 64.0f - bw * 0.5f;
   // balloon
   c.pathBegin();
-  float tail[6] = {178.0f, bottom - 1.0f, 189.0f, bottom - 1.0f, 180.0f, bottom + 7.0f};
+  float tail[6] = {58.0f, bottom - 1.0f, 69.0f, bottom - 1.0f, 60.0f, bottom + 7.0f};
   c.pathAdd(tail, 3);
   c.pathFill(INK_WHITE);
   c.fillRoundRect(x0, y0, bw, bh, 5.0f, INK_WHITE);
@@ -619,35 +620,35 @@ void actSayDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) 
   char part[24];
   int na = shown < la ? shown : la;
   snprintf(part, sizeof(part), "%.*s", na, a);
-  c.text(184.0f - Canvas::textWidth(a, scale) * 0.5f, y0 + 4.0f, part, scale, Rgb(0x14202C));
+  c.text(64.0f - Canvas::textWidth(a, scale) * 0.5f, y0 + 4.0f, part, scale, Rgb(0x14202C));
   if (lines > 1 && shown > la) {
     int nb = shown - la < lb ? shown - la : lb;
     snprintf(part, sizeof(part), "%.*s", nb, b);
-    c.text(184.0f - Canvas::textWidth(b, scale) * 0.5f, y0 + 4.0f + th + gap, part, scale, Rgb(0x14202C));
+    c.text(64.0f - Canvas::textWidth(b, scale) * 0.5f, y0 + 4.0f + th + gap, part, scale, Rgb(0x14202C));
   }
 }
 
 // ---- Fly: follows a fly until it lands on its nose -------------------------------------
 static void flyAt(float t, float &x, float &y) {
   const float land = 3.2f, sit = 3.6f, leave = 4.6f;
-  float wx = 184.0f + 48.0f * sinf(2.1f * t + 1.0f) + 6.0f * sinf(9.0f * t);
+  float wx = 64.0f + 48.0f * sinf(2.1f * t + 1.0f) + 6.0f * sinf(9.0f * t);
   float wy = 30.0f + 26.0f * sinf(3.3f * t) + 4.0f * sinf(11.0f * t + 2.0f);
   if (t < 0.4f) {
     // comes in from the top right corner
     float a = easeOut(t / 0.4f);
-    x = lerpf(340.0f, wx, a);
+    x = lerpf(120.0f, wx, a);
     y = lerpf(-20.0f, wy, a);
   } else if (t < land) {
     x = wx, y = wy;
   } else if (t < sit) {
     float a = inOut((t - land) / (sit - land));
-    x = lerpf(wx, 184.0f, a);
+    x = lerpf(wx, 64.0f, a);
     y = lerpf(wy, 33.0f, a);
   } else if (t < leave) {
-    x = 184.0f, y = 33.0f;
+    x = 64.0f, y = 33.0f;
   } else {
     float a = easeIn(seg(t, leave, leave + 0.5f));
-    x = lerpf(184.0f, 344.0f, a);
+    x = lerpf(64.0f, 124.0f, a);
     y = lerpf(33.0f, -24.0f, a);
   }
 }
@@ -657,7 +658,7 @@ void actFlyPose(ActFrame &f) {
   float x, y;
   flyAt(t, x, y);
   float sitting = inOut(seg(t, 3.3f, 3.7f)) * (1.0f - inOut(seg(t, 4.55f, 4.75f)));
-  float gx = clampf((x - 184.0f) / 180.0f, -1.0f, 1.0f), gy = clampf((120.0f - y) / 120.0f, -1.0f, 1.0f);
+  float gx = clampf((x - 64.0f) / 56.0f, -1.0f, 1.0f), gy = clampf((32.0f - y) / 26.0f, -1.0f, 1.0f);
   // the body of the eye follows a little, the pupil does the rest
   f.gazeX = gx * 0.35f * k * (1.0f - sitting);
   f.gazeY = gy * 0.35f * k * (1.0f - sitting);
@@ -698,11 +699,11 @@ void actFlyDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) 
 
 // ---- Ball: watches a ball bounce across ------------------------------------------------
 static const float BALL_T0 = 0.3f, BALL_T1 = 4.0f;
-static const float BALL_FLOOR = 420.0f;
+static const float BALL_FLOOR = 82.0f;
 
 static void ballAt(float t, float &x, float &y, float &squash) {
   float u = seg(t, BALL_T0, BALL_T1);
-  x = lerpf(-8.0f, 376.0f, u);
+  x = lerpf(-8.0f, 136.0f, u);
   float b = u * 4.0f;
   int n = (int)floorf(b);
   if (n > 3) n = 3;
@@ -717,8 +718,8 @@ void actBallPose(ActFrame &f) {
   float k = envelope(f, 0.3f, 0.45f);
   float x, y, sq;
   ballAt(f.t, x, y, sq);
-  f.gazeX = clampf((x - 184.0f) / 180.0f, -1.0f, 1.0f) * k;
-  f.gazeY = clampf((120.0f - y) / 120.0f, -1.0f, 1.0f) * k;
+  f.gazeX = clampf((x - 64.0f) / 60.0f, -1.0f, 1.0f) * k;
+  f.gazeY = clampf((32.0f - y) / 28.0f, -1.0f, 1.0f) * k;
   for (int e = 0; e < 2; e++) f.pose.eye[e].y -= 5.0f * k;
   f.halo = true;
   setEars(f, 95.0f + f.gazeX * 25.0f, 95.0f - f.gazeX * 25.0f);
@@ -760,7 +761,7 @@ void actHulaDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
   float in = outBack(seg(t, 0.1f, 0.6f)), out = easeIn(seg(t, f.duration - 0.6f, f.duration));
   float cy = lerpf(-40.0f, 42.0f, in) - out * 90.0f;
   float ph = t * M_TAU * HULA_HZ;
-  float cx = 184.0f - 5.0f * sinf(ph);
+  float cx = 64.0f - 5.0f * sinf(ph);
   float tilt = 0.10f * cosf(ph);
   const int n = 32;
   for (int i = 0; i < n; i++) {
@@ -808,9 +809,9 @@ void actDanceDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
     // the beat kicks every bar
     float beat = 1.0f - fractf(f.t * BEAT_HZ);
     float h = (3.0f + 13.0f * v + 4.0f * beat * beat) * k;
-    float x = 184.0f + (i - (bars - 1) * 0.5f) * 8.0f;
-    float dx = x - 184.0f;
-    float base = 400.0f - 5.0f;  // bottom of screen
+    float x = 64.0f + (i - (bars - 1) * 0.5f) * 8.0f;
+    float dx = x - DISC_CX;
+    float base = DISC_CY + sqrtf(60.0f * 60.0f - dx * dx);
     for (int s = 0; s * 3.2f < h; s++) {
       int level = s > 4 ? 3 : (s > 2 ? 2 : (s > 0 ? 1 : 0));
       c.fillRoundRect(x - 3.0f, base - 2.4f - s * 3.2f, 6.0f, 2.4f, 0.8f, BAR[level]);
@@ -848,11 +849,11 @@ void actPlantDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
   float t = f.t;
   float rise = plantRise(t, f.duration);
   if (rise < 0.02f) return;
-  float base = 400.0f + 8.0f + 30.0f * (1.0f - rise);  // bottom of the pot
+  float base = GROUND + 8.0f + 30.0f * (1.0f - rise);  // bottom of the pot
   float by = base - 11.0f;
   // pot
-  quad(c, 174.0f, by, 194.0f, by, 190.5f, base, 177.5f, base, Paint::gradient(POT, 0x9A4424, by, base));
-  c.fillRoundRect(172.0f, by - 3.0f, 24.0f, 4.0f, 1.2f, 0xE8835A);
+  quad(c, 54.0f, by, 74.0f, by, 70.5f, base, 57.5f, base, Paint::gradient(POT, 0x9A4424, by, base));
+  c.fillRoundRect(52.0f, by - 3.0f, 24.0f, 4.0f, 1.2f, 0xE8835A);
 
   float grow = inOut(seg(t, 0.9f, 2.4f));
   if (grow <= 0.0f) return;
@@ -862,15 +863,15 @@ void actPlantDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
   float pts[11 * 2];
   for (int i = 0; i <= 10; i++) {
     float u = i / 10.0f;
-    pts[i * 2] = 184.0f + sway * u * u;
+    pts[i * 2] = 64.0f + sway * u * u;
     pts[i * 2 + 1] = by - 3.0f - h * u;
   }
   c.polyline(pts, 11, 2.0f, LEAF);
   float px = pts[20], py = pts[21];
   // leaves
   float l1 = outBack(seg(t, 1.4f, 1.8f)), l2 = outBack(seg(t, 1.8f, 2.2f));
-  if (l1 > 0.05f) c.fillEllipse(184.0f - 6.0f * l1 + sway * 0.1f, by - 3.0f - h * 0.35f, 6.0f * l1, 2.5f * l1, LEAF);
-  if (l2 > 0.05f) c.fillEllipse(184.0f + 6.0f * l2 + sway * 0.3f, by - 3.0f - h * 0.6f, 6.0f * l2, 2.5f * l2, 0x3CB050);
+  if (l1 > 0.05f) c.fillEllipse(64.0f - 6.0f * l1 + sway * 0.1f, by - 3.0f - h * 0.35f, 6.0f * l1, 2.5f * l1, LEAF);
+  if (l2 > 0.05f) c.fillEllipse(64.0f + 6.0f * l2 + sway * 0.3f, by - 3.0f - h * 0.6f, 6.0f * l2, 2.5f * l2, 0x3CB050);
   // flower
   float bloom = outBack(seg(t, 2.5f, 3.1f));
   float bud = seg(t, 2.1f, 2.5f);
@@ -928,9 +929,9 @@ void actDrinkDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
   float rise = outBack(seg(t, 0.2f, 0.7f)) * (1.0f - easeIn(seg(t, f.duration - 1.1f, f.duration - 0.6f)));
   if (rise < 0.02f) return;
   const float H = 30.0f;
-  float bottom = 400.0f + 8.0f + 50.0f * (1.0f - rise);
+  float bottom = GROUND + 8.0f + 50.0f * (1.0f - rise);
   float top = bottom - H;  // rim of the cup
-  const float cx = 184.0f;
+  const float cx = 64.0f;
   auto halfAt = [&](float y) { return lerpf(12.0f, 9.0f, (y - top) / H); };
   // the glass
   quad(c, cx - 13.0f, top, cx + 13.0f, top, cx + 10.0f, bottom + 1.0f, cx - 10.0f, bottom + 1.0f, INK_BLACK);

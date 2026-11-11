@@ -10,6 +10,16 @@ namespace {
 volatile bool detected = false;
 }
 
+// The WakeNet9 model is not flashed in the "model" partition yet. Set
+// WAKE_WORD_MODEL to 1 in Config.h after flashing it (0xC10000, 0x3E0000).
+bool WakeWord::available() {
+#if WAKE_WORD_MODEL
+  return true;
+#else
+  return false;
+#endif
+}
+
 bool WakeWord::takeDetected() {
   if (!detected) return false;
   detected = false;
@@ -72,23 +82,21 @@ bool WakeWord::launch() {
   stopping = false;
   xStreamBufferReset((StreamBufferHandle_t)sb);
   uint32_t t0 = millis();
-  
+
   // ESP-SR requires the model partition to exist and contain the model binary.
   // If the "model" partition is empty (no model flashed), sr_start will crash.
-  // For now, we check if the model partition is mounted/accessible.
-  // The proper fix is to flash the WakeNet9 model to the model partition.
-  // Currently disabled to prevent crash - enable after flashing model data.
-  Serial.println("Wake word: DISABLED (model partition not flashed)");
-  running_ = false;
-  return false;
-  
-  // Original code (enable after flashing model to model partition):
-  // esp_err_t err = sr_start(fill, sb, SR_CHANNELS_MONO, SR_MODE_WAKEWORD, "M", nullptr, 0, onEvent, nullptr);
-  // running_ = err == ESP_OK;
-  // if (!running_) Serial.printf("wake word: sr_start failed (%d)\n", (int)err);
-  // else Serial.printf("wake word: on (%lu ms, %u KB internal free)\n", (unsigned long)(millis() - t0),
-  //                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
-  // return running_;
+  if (!available()) {
+    Serial.println("Wake word: DISABLED (model partition not flashed)");
+    running_ = false;
+    return false;
+  }
+
+  esp_err_t err = sr_start(fill, sb, SR_CHANNELS_MONO, SR_MODE_WAKEWORD, "M", nullptr, 0, onEvent, nullptr);
+  running_ = err == ESP_OK;
+  if (!running_) Serial.printf("wake word: sr_start failed (%d)\n", (int)err);
+  else Serial.printf("wake word: on (%lu ms, %u KB internal free)\n", (unsigned long)(millis() - t0),
+                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+  return running_;
 }
 
 void WakeWord::pause() {
@@ -96,6 +104,17 @@ void WakeWord::pause() {
   paused_ = true;
   stopping = true;
   sr_stop();
+  running_ = false;
+  detected = false;
+  Serial.printf("wake word: off (%u KB internal free)\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+}
+
+void WakeWord::resume() {
+  if (!paused_ || !enabled_) return;
+  paused_ = false;
+  launch();
+}
+#endif sr_stop();
   running_ = false;
   detected = false;
   Serial.printf("wake word: off (%u KB internal free)\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));

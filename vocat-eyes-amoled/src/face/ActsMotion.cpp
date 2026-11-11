@@ -57,7 +57,7 @@ void actEyeRollPose(ActFrame &f) {
 void actEyeRollDraw(Canvas &, const ActFrame &, const FaceFrame &, uint8_t) {}
 
 // ---- Peek: hides under the screen and looks over the edge -----------------------------
-static const float PEEK_HIDDEN = 420.0f, PEEK_EDGE = 360.0f;
+static const float PEEK_HIDDEN = 92.0f, PEEK_EDGE = 66.0f;
 
 void actPeekPose(ActFrame &f) {
   float t = f.t, y;
@@ -90,8 +90,8 @@ void actPeekDraw(Canvas &, const ActFrame &, const FaceFrame &, uint8_t) {}
 static float dashX(float t) {
   if (t < 0.0f) return 0.0f;
   if (t < 0.35f) return -8.0f * inOut(t / 0.35f);
-  if (t < 0.8f) return -8.0f + easeIn((t - 0.35f) / 0.45f) * 540.0f;
-  if (t < 1.5f) return -540.0f * (1.0f - outBack((t - 0.8f) / 0.7f));
+  if (t < 0.8f) return -8.0f + easeIn((t - 0.35f) / 0.45f) * 170.0f;
+  if (t < 1.5f) return -170.0f * (1.0f - outBack((t - 0.8f) / 0.7f));
   return 0.0f;
 }
 
@@ -168,9 +168,9 @@ void actThinkingDraw(Canvas &c, const ActFrame &f, const FaceFrame &face, uint8_
   if (layer != ACT_FRONT) return;
   float k = envelope(f, 0.35f, 0.4f);
   float pulse = thinkPulse(f.t, 1) * k;
-  float r = 5.0f * k * (1.0f + 0.3f * pulse), y = 120.0f - 5.0f * pulse;
-  c.fillCircle(184.0f, y, r + 2.0f, Paint(face.ink, 0.18f));
-  c.fillCircle(184.0f, y, r, Paint::gradient(lighten(face.ink, 0.34f), face.ink, y - r, y + r));
+  float r = 5.0f * k * (1.0f + 0.3f * pulse), y = 32.0f - 5.0f * pulse;
+  c.fillCircle(64.0f, y, r + 2.0f, Paint(face.ink, 0.18f));
+  c.fillCircle(64.0f, y, r, Paint::gradient(lighten(face.ink, 0.34f), face.ink, y - r, y + r));
 }
 
 // ---- Read: follows lines of text that appear as it reads -----------------------------
@@ -196,8 +196,8 @@ void actReadDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
     float u = seg(f.t, READ_T0 + row * READ_LINE, READ_T0 + row * READ_LINE + READ_SWEEP);
     float y = 60.0f + row * 7.0f;
     // the glass is round: lower lines are shorter
-    float half = 160.0f;  // half screen width for rectangular display
-    float left = 184.0f - half, right = 184.0f + half;
+    float half = FaceRenderer::glassHalfWidth(y) - 12.0f;
+    float left = 64.0f - half, right = 64.0f + half;
     float limit = left + (right - left) * u;
     float x = left;
     for (int n = 0; x < right - 2.0f; n++) {
@@ -264,7 +264,7 @@ void actSneezeDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
     float d = speed * u * (1.0f - 0.6f * u / life);
     float co, si;
     Canvas::unit(a, co, si);
-    c.fillCircle(184.0f + co * (10.0f + d), 176.0f + si * d * 0.6f, 1.6f * (1.0f - u / life) + 0.6f,
+    c.fillCircle(64.0f + co * (10.0f + d), 56.0f + si * d * 0.6f, 1.6f * (1.0f - u / life) + 0.6f,
                  Paint(INK_SKY, 1.0f - u / life));
   }
 }
@@ -279,8 +279,8 @@ static void crt(Canvas &c, float phase) {
     c.fillRectPx(0, 0, SCREEN_W, SCREEN_H, INK_BLACK);
     if (phase <= 0.0f) return;
     float w = lerpf(3.0f, 120.0f, easeOut(phase / 0.35f));
-    c.fillRectPx((int)(184.0f - w), mid - 3, (int)(w * 2.0f), 6, INK_CYAN, 0.35f);
-    c.fillRectPx((int)(184.0f - w), mid - 1, (int)(w * 2.0f), 3, INK_WHITE);
+    c.fillRectPx((int)(120.0f - w), mid - 3, (int)(w * 2.0f), 6, INK_CYAN, 0.35f);
+    c.fillRectPx((int)(120.0f - w), mid - 1, (int)(w * 2.0f), 3, INK_WHITE);
     return;
   }
   float s = lerpf(0.04f, 1.0f, outBack((phase - 0.35f) / 0.65f));
@@ -313,15 +313,15 @@ void actGlitchDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
   int fi = (int)(f.t * 20.0f);
   int bands = 2 + (int)(hash01(fi * 7 + 1) * 4.0f * g);
   for (int b = 0; b < bands; b++) {
-    int y0 = 40 + (int)(hash01(fi * 13 + b * 5) * 408.0f);
+    int y0 = 40 + (int)(hash01(fi * 13 + b * 5) * 150.0f);
     int h = 4 + (int)(hash01(fi * 17 + b * 3) * 20.0f);
-    int shift = (int)((hash01(fi * 19 + b * 11) - 0.5f) * 368.0f * g);
+    int shift = (int)((hash01(fi * 19 + b * 11) - 0.5f) * 84.0f * g);
     c.shiftRowsPx(y0, y0 + h - 1, shift);
   }
   static const Rgb LINE[3] = {0x00F0FF, 0xFF30C0, 0xFFFFFF};
   for (int i = 0; i < 3; i++) {
     if (hash01(fi * 29 + i) < 0.5f * g) {
-      int y = 20 + (int)(hash01(fi * 31 + i) * 408.0f);
+      int y = 20 + (int)(hash01(fi * 31 + i) * 200.0f);
       c.tintRowsPx(y, y + 1, LINE[i], 0.8f);
     }
   }
@@ -358,8 +358,8 @@ void actRebootDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
     crt(c, 1.0f - seg(t, 0.0f, 0.7f));
   } else if (t < 1.5f) {
     c.fillRectPx(0, 0, SCREEN_W, SCREEN_H, INK_BLACK);
-    c.text(174.0f, 28.0f, ">", 2, 0x40FF70);
-    if (fractf(t * 2.5f) < 0.5f) c.fillRect(188.0f, 28.0f, 9.0f, 14.0f, 0x40FF70);  // cursor
+    c.text(34.0f, 28.0f, ">", 2, 0x40FF70);
+    if (fractf(t * 2.5f) < 0.5f) c.fillRect(48.0f, 28.0f, 9.0f, 14.0f, 0x40FF70);  // cursor
   } else {
     crt(c, seg(t, 1.5f, 2.3f));
   }
@@ -367,13 +367,13 @@ void actRebootDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
 
 // ---- Scanner ---------------------------------------------------------------------------
 static float scanX(float t) {
-  if (t < 1.2f) return lerpf(-8.0f, 376.0f, inOut(seg(t, 0.2f, 1.2f)));
-  return lerpf(376.0f, -8.0f, inOut(seg(t, 1.2f, 2.2f)));
+  if (t < 1.2f) return lerpf(-8.0f, 136.0f, inOut(seg(t, 0.2f, 1.2f)));
+  return lerpf(136.0f, -8.0f, inOut(seg(t, 1.2f, 2.2f)));
 }
 
 void actScannerPose(ActFrame &f) {
   float k = envelope(f, 0.2f, 0.25f);
-  f.gazeX = clampf((scanX(f.t) - 184.0f) / 184.0f, -1.0f, 1.0f) * k;
+  f.gazeX = clampf((scanX(f.t) - 64.0f) / 64.0f, -1.0f, 1.0f) * k;
   for (int e = 0; e < 2; e++) f.pose.eye[e].lidT += 0.16f * k;
   setEars(f, 120.0f, 120.0f);
   if (f.crossed(0.2f) || f.crossed(1.2f)) f.chirp = CH_BLIP;
@@ -405,7 +405,7 @@ const uint32_t GLYPHS[16] = {
   GLYPH(0b00000, 0b11111, 0b00100, 0b00100, 0b11111),
   GLYPH(0b00010, 0b11111, 0b00110, 0b01010, 0b10010),
   GLYPH(0b01000, 0b11111, 0b01001, 0b01001, 0b10011),
-  GLYPH(0b00100, 0b11111, 0b01001, 0b01001, 0b10011),
+  GLYPH(0b00100, 0b11111, 0b00100, 0b11111, 0b00100),
   GLYPH(0b01111, 0b01001, 0b10001, 0b00010, 0b01100),
   GLYPH(0b11111, 0b00001, 0b00001, 0b00001, 0b11111),
   GLYPH(0b00000, 0b01010, 0b01010, 0b10001, 0b10001),
@@ -457,7 +457,7 @@ void actMatrixDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
     char part[12];
     memcpy(part, WAKE, (size_t)n);
     part[n] = 0;
-    float x0 = 184.0f - Canvas::textWidth(WAKE, 1) * 0.5f, y0 = -8.0f;
+    float x0 = 64.0f - Canvas::textWidth(WAKE, 1) * 0.5f, y0 = -8.0f;
     float x = c.text(x0, y0, part, 1, CODE);
     if (fractf(t * 3.0f) < 0.6f) c.fillRect(x, y0, 5.0f, Canvas::textHeight(1), CODE);  // cursor
     return;

@@ -74,8 +74,8 @@ static void bookLines(Canvas &c, float x0, float x1, float yOuter, float yInner,
     for (int n = 0; x < x1 - 2.0f; n++) {
       float len = 4.0f + hash01(seed + line * 13 + n * 5) * 7.0f;
       float end = fminf(x + len, x1);
-      float ua = left ? (x - (184.0f - BOOK_HALF)) / BOOK_HALF : ((184.0f + BOOK_HALF) - x) / BOOK_HALF;
-      float ub = left ? (end - (184.0f - BOOK_HALF)) / BOOK_HALF : ((184.0f + BOOK_HALF) - end) / BOOK_HALF;
+      float ua = left ? (x - (64.0f - BOOK_HALF)) / BOOK_HALF : ((64.0f + BOOK_HALF) - x) / BOOK_HALF;
+      float ub = left ? (end - (64.0f - BOOK_HALF)) / BOOK_HALF : ((64.0f + BOOK_HALF) - end) / BOOK_HALF;
       float ya = lerpf(yOuter, yInner, ua) + 3.5f + line * 3.4f;
       float yb = lerpf(yOuter, yInner, ub) + 3.5f + line * 3.4f;
       c.thickLine(x, ya, end, yb, 1.0f, PRINT);
@@ -91,28 +91,28 @@ void actBookDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
   float oy = (1.0f - rise) * 50.0f;
   float yo = 56.0f + oy, yi = 60.0f + oy;  // top of the page at the edge and at the spine
   const float H = 21.0f;
-  const float xl = 184.0f - BOOK_HALF, xr = 184.0f + BOOK_HALF;
+  const float xl = 64.0f - BOOK_HALF, xr = 64.0f + BOOK_HALF;
   // cover
-  quad(c, 184.0f, yi + 1.5f, xl - 2.0f, yo + 1.0f, xl - 2.0f, yo + H + 2.5f, 184.0f, yi + H + 3.0f, COVER);
-  quad(c, 184.0f, yi + 1.5f, xr + 2.0f, yo + 1.0f, xr + 2.0f, yo + H + 2.5f, 184.0f, yi + H + 3.0f, COVER);
+  quad(c, 64, yi + 1.5f, xl - 2.0f, yo + 1.0f, xl - 2.0f, yo + H + 2.5f, 64, yi + H + 3.0f, COVER);
+  quad(c, 64, yi + 1.5f, xr + 2.0f, yo + 1.0f, xr + 2.0f, yo + H + 2.5f, 64, yi + H + 3.0f, COVER);
   // pages, darker towards the spine
-  quad(c, 184.0f, yi, xl, yo, xl, yo + H, 184.0f, yi + H, PAGE);
-  quad(c, 184.0f, yi, xr, yo, xr, yo + H, 184.0f, yi + H, PAGE);
-  quad(c, 184.0f, yi, 178, yi - 0.6f, 178, yi + H - 0.6f, 184.0f, yi + H, PAGE_SHADE);
-  quad(c, 184.0f, yi, 190, yi - 0.6f, 190, yi + H - 0.6f, 184.0f, yi + H, PAGE_SHADE);
+  quad(c, 64, yi, xl, yo, xl, yo + H, 64, yi + H, PAGE);
+  quad(c, 64, yi, xr, yo, xr, yo + H, 64, yi + H, PAGE);
+  quad(c, 64, yi, 58, yi - 0.6f, 58, yi + H - 0.6f, 64, yi + H, PAGE_SHADE);
+  quad(c, 64, yi, 70, yi - 0.6f, 70, yi + H - 0.6f, 64, yi + H, PAGE_SHADE);
   int page = f.t < BOOK_TURN + 0.25f ? 0 : 40;
-  bookLines(c, xl + 4.0f, 180.0f, yo, yi, true, 3 + page);
-  bookLines(c, 188.0f, xr - 4.0f, yo, yi, false, 23 + page);
+  bookLines(c, xl + 4.0f, 60.0f, yo, yi, true, 3 + page);
+  bookLines(c, 68.0f, xr - 4.0f, yo, yi, false, 23 + page);
 
   // the page that turns
   float u = seg(f.t, BOOK_TURN, BOOK_TURN + 0.5f);
   if (u > 0.0f && u < 1.0f) {
     float ca, sa;
     Canvas::unit(u * ACT_PI, ca, sa);
-    float x = 184.0f + BOOK_HALF * ca, lift = 12.0f * sa;
+    float x = 64.0f + BOOK_HALF * ca, lift = 12.0f * sa;
     float ye = lerpf(yi, yo, fabsf(ca)) - lift;
-    quad(c, 184.0f, yi, x, ye, x, ye + H, 184.0f, yi + H, INK_WHITE);
-    float rim[8] = {184.0f, yi, x, ye, x, ye + H, 184.0f, yi + H};
+    quad(c, 64, yi, x, ye, x, ye + H, 64, yi + H, INK_WHITE);
+    float rim[8] = {64, yi, x, ye, x, ye + H, 64, yi + H};
     c.polyline(rim, 4, 0.9f, PAGE_SHADE);
   }
 }
@@ -149,7 +149,7 @@ void actHeadphonesDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t 
   float in = outBack(seg(t, 0.1f, 0.6f)), out = easeIn(seg(t, f.duration - 0.6f, f.duration - 0.1f));
   float oy = -80.0f * (1.0f - in) - 100.0f * out - 2.5f * headBob(t) * k;
   float sway = 2.5f * sinf(t * M_TAU * 0.5f) * k;
-  const float cx = 184.0f + sway, cy = 36.0f + oy;
+  const float cx = 64.0f + sway, cy = 36.0f + oy;
   // band, over the top of the round glass
   c.arc(cx, cy, 53.0f, ACT_PI, M_TAU, 3.4f, Paint::gradient(INK_WHITE, METAL, cy - 54.0f, cy - 20.0f));
   // cups
@@ -164,7 +164,7 @@ void actHeadphonesDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t 
   for (int i = 0; i < 4; i++) {
     float ph = fractf(t * 0.55f + i * 0.25f);
     float side = (i & 1) ? 1.0f : -1.0f;
-    float x = 184.0f + side * (36.0f + sinf(ph * 7.0f + i) * 3.0f);
+    float x = 64.0f + side * (36.0f + sinf(ph * 7.0f + i) * 3.0f);
     float y = 84.0f - ph * 34.0f;
     float s = 1.2f * k * inOut(seg(ph, 0.0f, 0.2f)) * (1.0f - seg(ph, 0.75f, 1.0f));
     if (s < 0.4f) continue;
@@ -177,11 +177,11 @@ namespace {
 const float PERCH_Y = 2.0f;  // above the eyes
 
 bool butterflyAt(float t, float &x, float &y) {
-  float wx = 276.0f + 18.0f * sinf(2.3f * t), wy = 10.0f + 14.0f * sinf(3.7f * t + 1.0f);
+  float wx = 92.0f + 18.0f * sinf(2.3f * t), wy = 10.0f + 14.0f * sinf(3.7f * t + 1.0f);
   if (t < 0.3f) return false;
   if (t < 0.9f) {
     float a = easeOut(seg(t, 0.3f, 0.9f));
-    x = lerpf(372.0f, wx, a);
+    x = lerpf(132.0f, wx, a);
     y = lerpf(-10.0f, wy, a);
   } else if (t < 2.2f) {
     x = wx, y = wy;
@@ -192,13 +192,13 @@ bool butterflyAt(float t, float &x, float &y) {
     return false;
   } else if (t < 5.3f) {
     float a = easeOut(seg(t, 4.3f, 5.3f));
-    x = lerpf(386.0f, 184.0f, a);
+    x = lerpf(146.0f, 64.0f, a);
     y = lerpf(22.0f, PERCH_Y, a) + 5.0f * sinf(t * 9.0f) * (1.0f - a);
   } else if (t < 6.4f) {
-    x = 184.0f, y = PERCH_Y;
+    x = 64.0f, y = PERCH_Y;
   } else {
     float a = easeIn(seg(t, 6.4f, 7.0f));
-    x = lerpf(184.0f, 206.0f, a);
+    x = lerpf(64.0f, 86.0f, a);
     y = lerpf(PERCH_Y, -36.0f, a);
   }
   return true;
@@ -222,8 +222,8 @@ void actButterflyPose(ActFrame &f) {
   float pant = bump(t, 5.5f, 6.3f);
   if (butterflyAt(t, x, y)) {
     float k = envelope(f, 0.3f, 0.4f);
-    f.gazeX = clampf((x - (184.0f + dx)) / 180.0f, -1.0f, 1.0f) * k;
-    f.gazeY = clampf((120.0f - y) / 120.0f, -1.0f, 1.0f) * k;
+    f.gazeX = clampf((x - (64.0f + dx)) / 60.0f, -1.0f, 1.0f) * k;
+    f.gazeY = clampf((32.0f - y) / 26.0f, -1.0f, 1.0f) * k;
   }
   for (int e = 0; e < 2; e++) {
     EyeParams &p = f.pose.eye[e];
@@ -304,18 +304,18 @@ void actCoffeeDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
   float rise = outBack(seg(t, 1.0f, 1.5f)) * (1.0f - easeIn(seg(t, f.duration - 1.0f, f.duration - 0.5f)));
   if (rise < 0.02f) return;
   float sip = inOut(seg(t, 2.2f, 2.5f)) * (1.0f - inOut(seg(t, 3.0f, 3.3f)));
-  float top = 400.0f + 4.0f - 22.0f + 50.0f * (1.0f - rise) - 12.0f * sip;
+  float top = GROUND + 4.0f - 22.0f + 50.0f * (1.0f - rise) - 12.0f * sip;
   // handle, mug, coffee
-  c.ring(261.0f, top + 10.0f, 6.4f, 2.6f, INK_WHITE);
-  c.fillRoundRect(235.0f, top - 1.5f, 26.0f, 25.0f, 4.0f, INK_BLACK);
-  c.fillRoundRect(236.5f, top, 23.0f, 22.0f, 3.0f, Paint::gradient(INK_WHITE, METAL, top, top + 22.0f));
-  c.fillEllipse(184.0f, top + 1.6f, 10.0f, 2.2f, COFFEE);
-  FaceRenderer::drawHeart(c, 184.0f, top + 12.0f, 3.6f, 3.4f, INK_RED);
+  c.ring(77.0f, top + 10.0f, 6.4f, 2.6f, INK_WHITE);
+  c.fillRoundRect(51.0f, top - 1.5f, 26.0f, 25.0f, 4.0f, INK_BLACK);
+  c.fillRoundRect(52.5f, top, 23.0f, 22.0f, 3.0f, Paint::gradient(INK_WHITE, METAL, top, top + 22.0f));
+  c.fillEllipse(64.0f, top + 1.6f, 10.0f, 2.2f, COFFEE);
+  FaceRenderer::drawHeart(c, 64.0f, top + 12.0f, 3.6f, 3.4f, INK_RED);
   // steam
   float hot = rise * (1.0f - sip) * (1.0f - seg(t, 3.3f, 3.6f));
   if (hot > 0.5f) {
     for (int s = 0; s < 2; s++) {
-      float bx = 180.0f + s * 8.0f;
+      float bx = 60.0f + s * 8.0f;
       float pts[9 * 2];
       for (int i = 0; i <= 8; i++) {
         float u = i / 8.0f;
@@ -360,14 +360,14 @@ void actSunglassesPose(ActFrame &f) {
 void actSunglassesDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) {
   if (layer != ACT_FRONT) return;
   float t = f.t;
-  float gy = 120.0f + glassesY(t, f.duration) + f.dy[0];
-  if (gy < -20.0f) return;
+  float gy = 32.0f + glassesY(t, f.duration) + f.dy[0];
+  if (gy < GLASS_TOP - 20.0f) return;
   EyeParams lens = {0, 0, 44.0f, 27.0f, 9.0f, 3.2f, 0, 0, 0, 0, 0, 0, 0, 1.0f, 0, 0};
-  const float lx = 160.0f, rx = 208.0f;
+  const float lx = 40.0f, rx = 88.0f;
   // frame, then the dark glass
   c.thickLine(lx + 20.0f, gy - 8.0f, rx - 20.0f, gy - 8.0f, 3.0f, METAL);
   c.thickLine(lx - 21.0f, gy - 9.0f, 2.0f, gy - 13.0f, 2.4f, METAL);
-  c.thickLine(rx + 21.0f, gy - 9.0f, 366.0f, gy - 13.0f, 2.4f, METAL);
+  c.thickLine(rx + 21.0f, gy - 9.0f, 126.0f, gy - 13.0f, 2.4f, METAL);
   for (int e = 0; e < 2; e++) {
     float x = e == 0 ? lx : rx;
     FaceRenderer::drawEye(c, x, gy, lens, EK_SHAPE, e == 0, 0.0f, INK_BLACK, 1.5f, false);
@@ -387,7 +387,7 @@ void actSunglassesDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t 
 
 // ---- Rocket: 3, 2, 1 ------------------------------------------------------------------
 static const float LIFT_OFF = 3.0f;
-static const float PAD = 400.0f + 8.0f;
+static const float PAD = GROUND + 8.0f;
 
 static float rocketBase(float t) {
   float y = PAD + 60.0f * (1.0f - outBack(seg(t, 0.2f, 0.7f)));
@@ -403,7 +403,7 @@ void actRocketPose(ActFrame &f) {
   makeRoom(f, k, 10.0f, 4.0f, 0.12f, 0.10f);
   float tip = rocketBase(t) - 30.0f;
   float counting = seg(t, 1.1f, 1.3f) * (1.0f - seg(t, LIFT_OFF - 0.1f, LIFT_OFF));
-  float gy = clampf((120.0f - tip) / 120.0f, -0.8f, 1.0f);
+  float gy = clampf((32.0f - tip) / 30.0f, -0.8f, 1.0f);
   f.gazeY = lerpf(gy, 0.75f, counting) * k;
   float rumble = seg(t, LIFT_OFF - 0.3f, LIFT_OFF) * (1.0f - seg(t, LIFT_OFF + 0.6f, LIFT_OFF + 1.0f));
   f.dx[0] = f.dx[1] = sinf(t * 57.0f) * 1.7f * rumble;
@@ -425,12 +425,12 @@ void actRocketDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
   if (t >= 1.2f && t < LIFT_OFF) {
     const char *n = t < 1.8f ? "3" : (t < 2.4f ? "2" : "1");
     float beat = fractf((t - 1.2f) / 0.6f);
-    c.textCentered(184.0f, -18.0f, n, 3, Paint(t < 2.4f ? INK_YELLOW : INK_RED, 1.0f - 0.6f * beat));
+    c.textCentered(64.0f, -18.0f, n, 3, Paint(t < 2.4f ? INK_YELLOW : INK_RED, 1.0f - 0.6f * beat));
   }
 
   float b = rocketBase(t);
-  if (b > -6.0f) {
-    const float x = 184.0f;
+  if (b > GLASS_TOP - 6.0f) {
+    const float x = 64.0f;
     // smoke stays on the ground
     for (int i = 0; i < 6; i++) {
       float u = t - (LIFT_OFF - 0.2f + i * 0.12f);
@@ -456,7 +456,7 @@ void actRocketDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
     c.fillCircle(x, b - 19.0f, 2.4f, INK_SKY);
   }
   // it is a star now
-  FaceRenderer::drawStar4(c, 184.0f, -8.0f, 6.5f * bump(t, 4.2f, 5.0f), INK_WHITE);
+  FaceRenderer::drawStar4(c, 64.0f, -8.0f, 6.5f * bump(t, 4.2f, 5.0f), INK_WHITE);
 }
 
 // ---- Snow: a flake lands on its nose -------------------------------------------------------
@@ -478,8 +478,8 @@ void flake(Canvas &c, float x, float y, float r, float alpha) {
 bool heroFlake(float t, float &x, float &y, float &r) {
   if (t < 1.4f || t > 4.5f) return false;
   float fall = seg(t, 1.4f, 3.4f);
-  x = 184.0f + 7.0f * sinf(t * 1.6f) * (1.0f - seg(t, 2.6f, 3.4f));
-  y = lerpf(-30.0f, 155.0f, fall);
+  x = 64.0f + 7.0f * sinf(t * 1.6f) * (1.0f - seg(t, 2.6f, 3.4f));
+  y = lerpf(-30.0f, 35.0f, fall);
   r = 4.2f * (1.0f - seg(t, 3.7f, 4.5f));  // melts
   return r > 0.4f;
 }
@@ -521,8 +521,8 @@ void actSnowDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
   for (int i = 0; i < 24; i++) {
     float speed = 16.0f + hash01(i * 5) * 18.0f;
     float y = t * speed - 30.0f - hash01(i * 11) * 110.0f;
-    if (y < -4.0f || y > 452.0f) continue;
-    float x = hash01(i * 3) * 368.0f + 4.0f * sinf(t * (0.8f + hash01(i)) + i);
+    if (y < GLASS_TOP - 4.0f || y > GLASS_BOTTOM + 4.0f) continue;
+    float x = hash01(i * 3) * 128.0f + 4.0f * sinf(t * (0.8f + hash01(i)) + i);
     bool big = hash01(i * 7) > 0.6f;
     flake(c, x, y, big ? 2.8f : 1.0f, big ? 1.0f : 0.75f);
   }
@@ -532,16 +532,16 @@ void actSnowDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
     const int n = 24;
     float xy[(n + 1) * 2 + 4];
     for (int i = 0; i <= n; i++) {
-      float x = 20.0f + 348.0f * i / n;
-      float edge = 400.0f + 4.0f;  // bottom of screen
+      float x = 20.0f + 88.0f * i / n;
+      float edge = DISC_CY + FaceRenderer::glassHalfWidth(DISC_CY + (x - DISC_CX));  // the circle, turned a quarter
       xy[i * 2] = x;
       xy[i * 2 + 1] = edge - g * (0.7f + 0.3f * sinf(x * 0.15f));
     }
-    xy[(n + 1) * 2] = 368.0f;
-    xy[(n + 1) * 2 + 1] = 404.0f;
+    xy[(n + 1) * 2] = 108.0f;
+    xy[(n + 1) * 2 + 1] = GLASS_BOTTOM + 4.0f;
     xy[(n + 2) * 2] = 20.0f;
-    xy[(n + 2) * 2 + 1] = 404.0f;
-    c.fillPoly(xy, n + 3, Paint::gradient(INK_WHITE, INK_ICE, 386.0f, 404.0f));
+    xy[(n + 2) * 2 + 1] = GLASS_BOTTOM + 4.0f;
+    c.fillPoly(xy, n + 3, Paint::gradient(INK_WHITE, INK_ICE, GLASS_BOTTOM - 14.0f, GLASS_BOTTOM));
   }
 }
 
@@ -553,8 +553,8 @@ void lensAt(float t, float &x, float &y) {
   struct Key {
     float t, x, y;
   };
-  static const Key K[] = {{0.2f, 368, 448}, {1.0f, 272, 152}, {1.9f, 272, 152}, {2.6f, 96, 152},
-                          {3.5f, 96, 152},  {4.0f, 184, 200}, {4.4f, 184, 200}, {5.0f, -10, -34}};
+  static const Key K[] = {{0.2f, 128, 96}, {1.0f, 88, 32}, {1.9f, 88, 32}, {2.6f, 40, 32},
+                          {3.5f, 40, 32},  {4.0f, 64, 50}, {4.4f, 64, 50}, {5.0f, -10, -34}};
   const int n = (int)(sizeof(K) / sizeof(K[0]));
   if (t <= K[0].t) {
     x = K[0].x, y = K[0].y;
@@ -576,11 +576,11 @@ void actSearchPose(ActFrame &f) {
   float t = f.t, k = envelope(f, 0.3f, 0.4f);
   float x, y;
   lensAt(t, x, y);
-  f.gazeX = clampf((x - 184.0f) / 184.0f, -1.0f, 1.0f) * 0.5f * k;
-  f.gazeY = clampf((120.0f - y) / 120.0f, -1.0f, 1.0f) * 0.5f * k;
+  f.gazeX = clampf((x - 64.0f) / 64.0f, -1.0f, 1.0f) * 0.5f * k;
+  f.gazeY = clampf((32.0f - y) / 32.0f, -1.0f, 1.0f) * 0.5f * k;
   for (int e = 0; e < 2; e++) {
     float ex = e == 0 ? EYE_ANCHOR_LX : EYE_ANCHOR_RX;
-    float d = sqrtf((x - ex) * (x - ex) + (y - 120.0f) * (y - 120.0f));
+    float d = sqrtf((x - ex) * (x - ex) + (y - 32.0f) * (y - 32.0f));
     float near = clamp01(1.0f - d / 30.0f);
     f.pose.eye[e].h *= 1.0f + 0.10f * near;
   }
@@ -592,7 +592,7 @@ void actSearchDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
   if (layer != ACT_POST) return;
   float x, y;
   lensAt(f.t, x, y);
-  if (x < -LENS_R - 16.0f || x > 368.0f + LENS_R + 16.0f) return;
+  if (x < -LENS_R - 16.0f || x > STAGE_W + LENS_R + 16.0f) return;
 
   // what is under the glass, bigger
   c.magnifyPx((int)Canvas::toPxX(x), (int)Canvas::toPxY(y), (int)Canvas::px(LENS_R), 1.7f);
@@ -635,18 +635,18 @@ void actPhotoDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
   if (layer == ACT_FRONT) {
     if (t >= FLASH) return;
     float rise = outBack(seg(t, 0.2f, 0.6f));
-    float top = 400.0f + 8.0f - 22.0f + 46.0f * (1.0f - rise);
+    float top = GROUND + 8.0f - 22.0f + 46.0f * (1.0f - rise);
     // camera
-    c.fillRoundRect(167.0f, top - 1.5f, 34.0f, 25.0f, 4.0f, INK_BLACK);
-    c.fillRoundRect(174.0f, top - 4.0f, 10.0f, 5.0f, 1.2f, INK_GRAY);
-    c.fillRoundRect(168.5f, top, 31.0f, 22.0f, 3.0f, Paint::gradient(METAL, INK_GRAY, top, top + 22.0f));
-    c.fillCircle(184.0f, top + 11.5f, 8.0f, INK_DARK);
-    c.ring(184.0f, top + 11.5f, 6.0f, 1.6f, INK_SKY);
-    c.fillCircle(182.0f, top + 9.5f, 1.4f, INK_WHITE);
-    c.fillRoundRect(193.0f, top + 2.5f, 4.0f, 3.0f, 0.8f, INK_YELLOW);
+    c.fillRoundRect(47.0f, top - 1.5f, 34.0f, 25.0f, 4.0f, INK_BLACK);
+    c.fillRoundRect(54.0f, top - 4.0f, 10.0f, 5.0f, 1.2f, INK_GRAY);
+    c.fillRoundRect(48.5f, top, 31.0f, 22.0f, 3.0f, Paint::gradient(METAL, INK_GRAY, top, top + 22.0f));
+    c.fillCircle(64.0f, top + 11.5f, 8.0f, INK_DARK);
+    c.ring(64.0f, top + 11.5f, 6.0f, 1.6f, INK_SKY);
+    c.fillCircle(62.0f, top + 9.5f, 1.4f, INK_WHITE);
+    c.fillRoundRect(73.0f, top + 2.5f, 4.0f, 3.0f, 0.8f, INK_YELLOW);
     // 3, 2, 1
     for (int i = 0; i < 3; i++) {
-      float x = 172.0f + i * 12.0f;
+      float x = 52.0f + i * 12.0f;
       if (t > 0.9f + i * 0.5f) c.fillCircle(x, -12.0f, 3.2f, INK_RED);
       else c.ring(x, -12.0f, 3.0f, 1.0f, INK_GRAY);
     }
@@ -661,7 +661,7 @@ void actPhotoDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
   if (t >= FLASH + 0.20f && t < FLASH + 1.5f) {
     // spots that stay in the eyes
     float u = seg(t, FLASH + 0.2f, FLASH + 1.5f);
-    static const float SX[3] = {150.0f, 258.0f, 280.0f}, SY[3] = {36.0f, 174.0f, 34.0f};
+    static const float SX[3] = {30.0f, 78.0f, 100.0f}, SY[3] = {16.0f, 54.0f, 14.0f};
     static const Rgb SPOT[3] = {0x90FF60, 0xFF70D0, 0x70B0FF};
     for (int i = 0; i < 3; i++) {
       c.fillCircle(SX[i] + 6.0f * u * (i - 1), SY[i] - 5.0f * u, (11.0f - i * 2.0f) * (1.0f - u), Paint(SPOT[i], 0.5f * (1.0f - u)));

@@ -5,15 +5,15 @@
 // ---- Pacman: the eyes turn into pellets... and get eaten -----------------------------
 namespace {
 const float PAC_T0 = 0.7f, PAC_T1 = 3.7f;
-const float PELLET_X[5] = {16.0f, 184.0f - 24.0f, 184.0f, 184.0f + 24.0f, 352.0f};  // 1 and 3 are the eyes
+const float PELLET_X[5] = {16.0f, 40.0f, 64.0f, 88.0f, 112.0f};  // 1 and 3 are the eyes
 const float PAC_R = 12.0f;
 const float GHOST_BEHIND = 34.0f;
 const Rgb PELLET = 0xFFD8B0;
 
-float pacX(float t) { return lerpf(-16.0f, 368.0f + 16.0f + GHOST_BEHIND, seg(t, PAC_T0, PAC_T1)); }
+float pacX(float t) { return lerpf(-16.0f, 144.0f + GHOST_BEHIND, seg(t, PAC_T0, PAC_T1)); }
 // moment when pacman reaches a pellet
 float eatTime(int i) {
-  return PAC_T0 + (PELLET_X[i] - 4.0f + 16.0f) / (368.0f + 16.0f + GHOST_BEHIND) * (PAC_T1 - PAC_T0);
+  return PAC_T0 + (PELLET_X[i] - 4.0f + 16.0f) / (160.0f + GHOST_BEHIND) * (PAC_T1 - PAC_T0);
 }
 
 void drawGhost(Canvas &c, float x, float y, float r, float t) {
@@ -93,9 +93,9 @@ void actPacmanDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t laye
 // ---- Pong: each eye is a paddle --------------------------------------------------------
 namespace {
 const float PONG_T0 = 0.6f;
-const float PADDLE_X = 26.0f;                   // how far from its place each eye goes
-const float WALL_L = 19.0f, WALL_R = 349.0f;    // faces of the paddles
-const float PONG_VX = 112.5f, PONG_VY = 47.0f;  // one crossing every 0.8 s
+const float PADDLE_X = 26.0f;                  // how far from its place each eye goes
+const float WALL_L = 19.0f, WALL_R = 109.0f;   // faces of the paddles
+const float PONG_VX = 112.5f, PONG_VY = 47.0f; // one crossing every 0.8 s
 const float MISS_T = 4.2f;  // third time the ball reaches the right side
 
 void pongBall(float t, float &x, float &y) {
@@ -107,8 +107,8 @@ void pongBall(float t, float &x, float &y) {
   x = WALL_L + (xx < span ? xx : span * 2.0f - xx);
   if (t > MISS_T) x = WALL_R + (t - MISS_T) * PONG_VX;  // nobody was there
   float uy = u * PONG_VY + 26.0f;
-  float yy = fmodf(uy, 228.0f);
-  y = 6.0f + (yy < 114.0f ? yy : 228.0f - yy);
+  float yy = fmodf(uy, 104.0f);
+  y = 6.0f + (yy < 52.0f ? yy : 104.0f - yy);
 }
 }  // namespace
 
@@ -141,7 +141,7 @@ void actPongDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
   float t = f.t;
   float k = inOut(seg(t, 0.0f, 0.5f)) * (1.0f - inOut(seg(t, 4.8f, 5.3f)));
   if (k < 0.5f) return;
-  for (float y = -20.0f; y < 100.0f; y += 7.0f) c.fillRect(183.2f, y, 1.6f, 3.6f, Paint(INK_GRAY, 0.8f));  // net
+  for (float y = -20.0f; y < 100.0f; y += 7.0f) c.fillRect(63.2f, y, 1.6f, 3.6f, Paint(INK_GRAY, 0.8f));  // net
   if (t >= PONG_T0 && t < MISS_T + 0.2f) {
     float x, y;
     for (int i = 3; i >= 1; i--) {
@@ -153,8 +153,8 @@ void actPongDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer)
   }
   // the point blinks on the score
   bool off = t > MISS_T + 0.1f && t < 4.8f && fractf(t * 5.0f) >= 0.6f;
-  c.textCentered(166.0f, -14.0f, t > MISS_T ? "1" : "0", 2, off ? INK_DARK : INK_ICE);
-  c.textCentered(202.0f, -14.0f, "0", 2, INK_ICE);
+  c.textCentered(46.0f, -14.0f, t > MISS_T ? "1" : "0", 2, off ? INK_DARK : INK_ICE);
+  c.textCentered(82.0f, -14.0f, "0", 2, INK_ICE);
 }
 
 // ---- Rainbow ----------------------------------------------------------------------------
@@ -191,12 +191,12 @@ void actRainbowDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t lay
   static const Rgb BAND[6] = {0xFF3B30, 0xFF9500, 0xFFE020, 0x34C759, 0x30A0FF, 0xA05CFF};
   for (int i = 0; i < 6; i++) {
     float r = 60.0f - i * 4.0f;
-    c.fillSector(184.0f, 40.0f, r, r - 4.2f, ACT_PI, ACT_PI + ACT_PI * u, Paint(BAND[i], 0.95f * fade));
+    c.fillSector(64.0f, 40.0f, r, r - 4.2f, ACT_PI, ACT_PI + ACT_PI * u, Paint(BAND[i], 0.95f * fade));
   }
   // clouds at both ends
   for (int s = 0; s < 2; s++) {
     if (s == 1 && u < 0.98f) break;
-    float x = s == 0 ? 15.0f : 353.0f;
+    float x = s == 0 ? 15.0f : 113.0f;
     c.pathBegin();
     c.pathAddEllipse(x - 5.0f, 42.0f, 5.0f, 4.4f);
     c.pathAddEllipse(x + 1.0f, 39.0f, 6.4f, 6.0f);
@@ -237,7 +237,7 @@ void actRadarDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer
   if (layer != ACT_BACK) return;
   float t = f.t, k = envelope(f, 0.4f, 0.5f);
   if (k < 0.05f) return;
-  const float cx = 184.0f, cy = 224.0f;
+  const float cx = DISC_CX, cy = DISC_CY;
   for (int i = 1; i <= 3; i++) c.ring(cx, cy, 20.0f * i, 0.7f, Paint(SCOPE, 0.35f * k));
   c.fillRect(cx - 62.0f, cy - 0.35f, 124.0f, 0.7f, Paint(SCOPE, 0.30f * k));
   c.fillRect(cx - 0.35f, cy - 62.0f, 0.7f, 124.0f, Paint(SCOPE, 0.30f * k));
@@ -268,7 +268,7 @@ const Rgb WATER_TOP = 0x1C6CD0, WATER_DEEP = 0x062A70;
 
 float waterLevel(const ActFrame &f) {
   float in = inOut(seg(f.t, 0.3f, 1.6f)), out = inOut(seg(f.t, f.duration - 1.4f, f.duration - 0.3f));
-  return lerpf(400.0f + 6.0f, 50.0f, in * (1.0f - out));
+  return lerpf(GLASS_BOTTOM + 6.0f, 50.0f, in * (1.0f - out));
 }
 
 void drawFish(Canvas &c, float x, float y, float s, float dir, float t, Rgb body, Rgb fin) {
@@ -284,7 +284,7 @@ void drawFish(Canvas &c, float x, float y, float s, float dir, float t, Rgb body
 void actAquariumPose(ActFrame &f) {
   float t = f.t, k = envelope(f, 0.4f, 0.6f);
   float level = waterLevel(f);
-  float wet = clamp01((400.0f + 8.0f - level) / 50.0f);
+  float wet = clamp01((GLASS_BOTTOM - level) / 50.0f);
   // holds its breath: the eyes go up, away from the water
   for (int e = 0; e < 2; e++) {
     EyeParams &p = f.pose.eye[e];
@@ -293,9 +293,9 @@ void actAquariumPose(ActFrame &f) {
     p.w *= 1.0f - 0.08f * wet;
   }
   f.pose.mouth.w = 0.0f;
-  float fishX = lerpf(380.0f, -14.0f, seg(t, 1.8f, 5.0f));
+  float fishX = lerpf(140.0f, -14.0f, seg(t, 1.8f, 5.0f));
   float watching = seg(t, 1.8f, 2.1f) * (1.0f - seg(t, 4.8f, 5.1f));
-  f.gazeX = clampf((fishX - 184.0f) / 180.0f, -1.0f, 1.0f) * watching;
+  f.gazeX = clampf((fishX - 64.0f) / 60.0f, -1.0f, 1.0f) * watching;
   f.gazeY = -0.85f * k * (0.4f + 0.6f * watching);
   f.dy[0] = f.dy[1] = sinf(t * 2.2f) * 1.5f * wet;  // floats
   f.halo = true;
@@ -309,23 +309,23 @@ void actAquariumDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t la
   if (layer != ACT_BACK) return;
   float t = f.t;
   float level = waterLevel(f);
-  if (level > 400.0f + 10.0f) return;
+  if (level > GLASS_BOTTOM + 2.0f) return;
   // water, with waves on top
   const int n = 20;
   float xy[(n + 3) * 2];
   for (int i = 0; i <= n; i++) {
-    float x = -2.0f + 372.0f * i / n;
+    float x = -2.0f + 132.0f * i / n;
     xy[i * 2] = x;
     xy[i * 2 + 1] = level + sinf(x * 0.11f + t * 3.0f) * 1.8f + sinf(x * 0.23f - t * 2.1f) * 0.9f;
   }
-  xy[(n + 1) * 2] = 370.0f;
-  xy[(n + 1) * 2 + 1] = 400.0f + 4.0f;
+  xy[(n + 1) * 2] = 130.0f;
+  xy[(n + 1) * 2 + 1] = GLASS_BOTTOM + 4.0f;
   xy[(n + 2) * 2] = -2.0f;
-  xy[(n + 2) * 2 + 1] = 400.0f + 4.0f;
-  c.fillPoly(xy, n + 3, Paint::gradient(WATER_TOP, WATER_DEEP, level, 400.0f + 4.0f, 0.92f));
+  xy[(n + 2) * 2 + 1] = GLASS_BOTTOM + 4.0f;
+  c.fillPoly(xy, n + 3, Paint::gradient(WATER_TOP, WATER_DEEP, level, GLASS_BOTTOM, 0.92f));
   c.polyline(xy, n + 1, 1.2f, Paint(INK_SKY, 0.9f));
 
-  if (level > 184.0f) return;
+  if (level > 64.0f) return;
   // sea weed
   for (int s = 0; s < 3; s++) {
     float bx = 40.0f + s * 22.0f;
@@ -333,7 +333,7 @@ void actAquariumDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t la
     for (int i = 0; i <= 6; i++) {
       float u = i / 6.0f;
       pts[i * 2] = bx + sinf(u * 4.0f + t * 1.6f + s) * 3.0f * u;
-      pts[i * 2 + 1] = 400.0f + 4.0f - 2.0f - u * (14.0f + s * 3.0f);
+      pts[i * 2 + 1] = GLASS_BOTTOM - 2.0f - u * (14.0f + s * 3.0f);
     }
     c.polyline(pts, 7, 2.0f, s == 1 ? Rgb(0x30C070) : Rgb(0x209A58));
   }
@@ -341,14 +341,14 @@ void actAquariumDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t la
   for (int i = 0; i < 5; i++) {
     float ph = fractf(t * 0.35f + i * 0.2f);
     float x = 30.0f + i * 17.0f + sinf(t * 2.0f + i * 1.7f) * 2.0f;
-    float y = 400.0f + 4.0f - ph * (400.0f + 4.0f - level);
+    float y = GLASS_BOTTOM - ph * (GLASS_BOTTOM - level);
     c.ring(x, y, 1.4f + hash01(i * 3) * 1.6f, 0.7f, Paint(INK_ICE, 0.9f));
   }
   // the fish that goes by, and a small one the other way
-  float fx = lerpf(380.0f, -14.0f, seg(t, 1.8f, 5.0f));
-  drawFish(c, fx, 218.0f + sinf(t * 1.8f) * 3.0f, 1.25f, -1.0f, t, INK_ORANGE, INK_AMBER);
-  float gx = lerpf(-14.0f, 380.0f, seg(t, 2.6f, 6.2f));
-  drawFish(c, gx, 232.0f + sinf(t * 2.3f + 1.0f) * 2.0f, 0.8f, 1.0f, t + 0.3f, INK_PINK, INK_ROSE);
+  float fx = lerpf(140.0f, -14.0f, seg(t, 1.8f, 5.0f));
+  drawFish(c, fx, 78.0f + sinf(t * 1.8f) * 3.0f, 1.25f, -1.0f, t, INK_ORANGE, INK_AMBER);
+  float gx = lerpf(-14.0f, 140.0f, seg(t, 2.6f, 6.2f));
+  drawFish(c, gx, 92.0f + sinf(t * 2.3f + 1.0f) * 2.0f, 0.8f, 1.0f, t + 0.3f, INK_PINK, INK_ROSE);
 }
 
 // ---- Spin: a ride around the edge of the round glass ---------------------------------------
@@ -366,7 +366,7 @@ void actSpinPose(ActFrame &f) {
     float side = e == 0 ? ACT_PI : 0.0f;
     float co, si;
     Canvas::unit(a + side, co, si);
-    float tx = 184.0f + co * 40.0f, ty = 224.0f + si * 40.0f;
+    float tx = DISC_CX + co * 40.0f, ty = DISC_CY + si * 40.0f;
     float ax = e == 0 ? EYE_ANCHOR_LX : EYE_ANCHOR_RX;
     f.dx[e] = (tx - ax) * out;
     f.dy[e] = (ty - EYE_ANCHOR_Y) * out;
@@ -403,7 +403,7 @@ void actSpinDraw(Canvas &c, const ActFrame &f, const FaceFrame &face, uint8_t la
     for (int i = 1; i <= 7; i++) {
       float co, si;
       Canvas::unit(a + (e == 0 ? ACT_PI : 0.0f) - i * 0.11f * speed, co, si);
-      c.fillCircle(184.0f + co * 40.0f, 224.0f + si * 40.0f, 10.0f - i * 1.1f, Paint(face.ink, 0.30f * speed * (1.0f - i / 8.0f)));
+      c.fillCircle(DISC_CX + co * 40.0f, DISC_CY + si * 40.0f, 10.0f - i * 1.1f, Paint(face.ink, 0.30f * speed * (1.0f - i / 8.0f)));
     }
   }
 }
