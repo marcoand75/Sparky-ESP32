@@ -124,6 +124,9 @@ void Sensors::update(uint32_t nowMs) {
       state_.gestureX = touchStartX_;
       state_.gestureY = touchStartY_;
     }
+  } else {
+    // Finger up — clear the gesture so it is not seen again by the Brain.
+    state_.gesture = G_NONE;
   }
 }
 

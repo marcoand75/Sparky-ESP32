@@ -114,15 +114,4 @@ void WakeWord::resume() {
   paused_ = false;
   launch();
 }
-#endif sr_stop();
-  running_ = false;
-  detected = false;
-  Serial.printf("wake word: off (%u KB internal free)\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
-}
-
-void WakeWord::resume() {
-  if (!paused_ || !enabled_) return;
-  paused_ = false;
-  launch();
-}
 #endif
