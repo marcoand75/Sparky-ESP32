@@ -1,0 +1,147 @@
+#include "UiKit.h"
+
+#include <math.h>
+
+namespace UiKit {
+
+void beginPage(Canvas &c) {
+  c.clear();
+  c.fillRect(0.0f, UiTheme::TOP, UiTheme::W, UiTheme::BOTTOM - UiTheme::TOP, Paint(UiTheme::BG));
+}
+
+void header(Canvas &c, const char *title, const char *right) {
+  const float y = UiTheme::TOP;
+  c.fillRect(0.0f, y, UiTheme::W, UiTheme::HEADER_H, Paint(UiTheme::SURFACE));
+  c.fillRect(0.0f, y + UiTheme::HEADER_H - 0.7f, UiTheme::W, 0.7f, Paint(UiTheme::ACCENT, 0.85f));
+  // Accent tab on the left: the visual "you are here" mark of every page.
+  c.fillRoundRect(UiTheme::MARGIN, y + 4.0f, 2.0f, UiTheme::HEADER_H - 8.0f, 1.0f, Paint(UiTheme::ACCENT));
+
+  const float th = Canvas::textHeight(UiTheme::TEXT_MD);
+  const float ty = y + (UiTheme::HEADER_H - th) * 0.5f;
+  c.text(UiTheme::MARGIN + 4.5f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  if (right && right[0]) {
+    float w = Canvas::textWidth(right, UiTheme::TEXT_MD);
+    c.text(UiTheme::W - UiTheme::MARGIN - w, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  }
+}
+
+void footer(Canvas &c, const char *text) {
+  if (!text || !text[0]) return;
+  const float y = UiTheme::FOOTER_Y;
+  c.fillRect(UiTheme::MARGIN, y - 3.0f, UiTheme::W - 2.0f * UiTheme::MARGIN, 0.4f, Paint(UiTheme::LINE));
+  c.textCentered(UiTheme::W * 0.5f, y, text, UiTheme::TEXT_MD, Paint(UiTheme::MUTED, 0.9f));
+}
+
+// ---------------------------------------------------------------------------------
+void statusDot(Canvas &c, float cx, float cy, float r, Rgb color, float alpha) {
+  c.fillCircle(cx, cy, r, Paint(UiTheme::BG, alpha));
+  c.fillCircle(cx, cy, r * 0.72f, Paint(color, alpha));
+}
+
+void bar(Canvas &c, float x, float y, float w, float h, float fill, Rgb color, float alpha) {
+  c.fillRoundRect(x, y, w, h, h * 0.5f, Paint(UiTheme::LINE, alpha));
+  float f = UiTheme::clamp01(fill);
+  if (f > 0.01f) c.fillRoundRect(x, y, w * f, h, h * 0.5f, Paint(color, alpha));
+}
+
+void backHint(Canvas &c, float x, float cy, float size, Rgb color, float alpha) {
+  // Two strokes forming a "<".
+  c.thickLine(x + size * 0.35f, cy - size * 0.55f, x - size * 0.35f, cy, size * 0.28f, Paint(color, alpha));
+  c.thickLine(x - size * 0.35f, cy, x + size * 0.35f, cy + size * 0.55f, size * 0.28f, Paint(color, alpha));
+}
+
+// ---------------------------------------------------------------------------------
+// Icons: a few primitives each, readable at 9-11 FU across.
+void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alpha) {
+  const Paint p(color, alpha);
+  switch (icon) {
+    case ICON_INFO: {
+      c.fillCircle(cx, cy, r, Paint(color, alpha * 0.18f));
+      c.ring(cx, cy, r, r * 0.22f, p);
+      c.fillCircle(cx, cy - r * 0.42f, r * 0.14f, p);
+      c.fillRoundRect(cx - r * 0.13f, cy - r * 0.12f, r * 0.26f, r * 0.58f, r * 0.12f, p);
+      break;
+    }
+    case ICON_SETTINGS: {
+      c.ring(cx, cy, r * 0.62f, r * 0.22f, p);
+      for (int i = 0; i < 4; i++) {
+        float a = i * 1.5707963f;  // 0, 90, 180, 270 degrees
+        float co = cosf(a), si = sinf(a);
+        c.fillRoundRect(cx + co * r * 0.78f - r * 0.16f, cy + si * r * 0.78f - r * 0.16f, r * 0.32f,
+                        r * 0.32f, r * 0.08f, p);
+      }
+      break;
+    }
+    case ICON_ASSISTANT: {
+      // A small face: the robot itself, reduced to a glyph.
+      c.fillRoundRect(cx - r * 0.85f, cy - r * 0.7f, r * 1.7f, r * 1.4f, r * 0.45f, Paint(color, alpha * 0.20f));
+      c.ring(cx, cy, r * 0.92f, r * 0.16f, p);
+      c.fillCircle(cx - r * 0.34f, cy - r * 0.10f, r * 0.15f, p);
+      c.fillCircle(cx + r * 0.34f, cy - r * 0.10f, r * 0.15f, p);
+      c.thickLine(cx - r * 0.30f, cy + r * 0.38f, cx + r * 0.30f, cy + r * 0.38f, r * 0.16f, p);
+      break;
+    }
+    case ICON_CHECK: {
+      c.fillCircle(cx, cy, r, Paint(color, alpha * 0.18f));
+      c.ring(cx, cy, r, r * 0.18f, p);
+      c.thickLine(cx - r * 0.42f, cy + r * 0.02f, cx - r * 0.10f, cy + r * 0.36f, r * 0.26f, p);
+      c.thickLine(cx - r * 0.10f, cy + r * 0.36f, cx + r * 0.46f, cy - r * 0.34f, r * 0.26f, p);
+      break;
+    }
+    case ICON_ANDROID: {
+      c.fillRoundRect(cx - r * 0.7f, cy - r * 0.35f, r * 1.4f, r * 1.05f, r * 0.3f, p);
+      c.fillCircle(cx - r * 0.28f, cy - r * 0.05f, r * 0.09f, Paint(UiTheme::BG, alpha));
+      c.fillCircle(cx + r * 0.28f, cy - r * 0.05f, r * 0.09f, Paint(UiTheme::BG, alpha));
+      c.thickLine(cx - r * 0.5f, cy - r * 0.5f, cx - r * 0.75f, cy - r * 0.95f, r * 0.14f, p);
+      c.thickLine(cx + r * 0.5f, cy - r * 0.5f, cx + r * 0.75f, cy - r * 0.95f, r * 0.14f, p);
+      break;
+    }
+    default:
+      c.fillCircle(cx, cy, r * 0.7f, p);
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------------
+static void rowBase(Canvas &c, float x, float y, float w, float h, bool selected, float alpha) {
+  c.fillRoundRect(x, y, w, h, UiTheme::ROW_R, Paint(selected ? UiTheme::ROW_SEL : UiTheme::ROW, alpha));
+  if (selected) {
+    c.fillRoundRect(x + 0.6f, y + 2.0f, 1.5f, h - 4.0f, 0.75f, Paint(UiTheme::ACCENT, alpha));
+  }
+}
+
+void listRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value, bool selected,
+             int iconId, Rgb valueColor, float alpha) {
+  rowBase(c, x, y, w, h, selected, alpha);
+  const float cy = y + h * 0.5f;
+  const float r = h * 0.26f;
+  const float iconCx = x + 5.5f + r;
+  icon(c, iconId, iconCx, cy, r, selected ? UiTheme::ACCENT : UiTheme::MUTED, alpha);
+
+  const float th = Canvas::textHeight(UiTheme::TEXT_MD);
+  const float ty = cy - th * 0.5f;
+  const float tx = iconCx + r + 3.5f;
+  c.text(tx, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT, alpha));
+
+  if (value && value[0]) {
+    float vw = Canvas::textWidth(value, UiTheme::TEXT_MD);
+    c.text(x + w - 4.0f - vw, ty, value, UiTheme::TEXT_MD, Paint(valueColor, alpha));
+  }
+}
+
+void statusRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value, Rgb dotColor,
+               bool selected, float alpha) {
+  rowBase(c, x, y, w, h, selected, alpha);
+  const float cy = y + h * 0.5f;
+  statusDot(c, x + 6.5f, cy, h * 0.16f, dotColor, alpha);
+
+  const float th = Canvas::textHeight(UiTheme::TEXT_MD);
+  const float ty = cy - th * 0.5f;
+  c.text(x + 11.0f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT, alpha));
+  if (value && value[0]) {
+    float vw = Canvas::textWidth(value, UiTheme::TEXT_MD);
+    c.text(x + w - 4.0f - vw, ty, value, UiTheme::TEXT_MD, Paint(dotColor, alpha));
+  }
+}
+
+}  // namespace UiKit

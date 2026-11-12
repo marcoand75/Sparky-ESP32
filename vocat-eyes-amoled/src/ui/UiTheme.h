@@ -1,0 +1,62 @@
+// Shared design tokens for every on-glass screen: launcher, information, settings,
+// assistant and diagnostics.
+//
+// Having one place for colours, type sizes, spacing, minimum touch targets and
+// animation times is what makes the screens read as one product instead of five
+// different sketches. Add a screen -> use these tokens, do not invent new ones.
+//
+// Coordinates are FACE UNITS (128 across, 2.875 px each). The panel shows
+// y = -44.9 (top) .. +111.0 (bottom), so a page is 128 x 155.8 FU.
+#ifndef UI_UITHEME_H
+#define UI_UITHEME_H
+
+#include "../core/Canvas.h"
+
+namespace UiTheme {
+
+// ---- colour ------------------------------------------------------------------------
+constexpr Rgb BG = 0x0B0F18;       // page background
+constexpr Rgb SURFACE = 0x141B2B;  // header band
+constexpr Rgb ROW = 0x1B2334;      // list row at rest
+constexpr Rgb ROW_SEL = 0x24506B;  // list row under the cursor / the finger
+constexpr Rgb LINE = 0x27324A;     // separators
+constexpr Rgb TEXT = 0xFFFFFF;
+constexpr Rgb MUTED = 0x8A93A6;
+constexpr Rgb ACCENT = 0x35E0FF;
+constexpr Rgb OK = 0x50FFBE;
+constexpr Rgb WARN = 0xFFB020;
+constexpr Rgb ERR = 0xFF4030;
+
+// ---- page geometry (face units) -----------------------------------------------------
+constexpr float W = 128.0f;
+constexpr float TOP = -42.0f;    // first usable row of pixels
+constexpr float BOTTOM = 108.0f;  // last usable row of pixels
+constexpr float MARGIN = 6.0f;
+constexpr float HEADER_H = 16.0f;
+constexpr float FOOTER_Y = 101.0f;
+
+// ---- list rows ----------------------------------------------------------------------
+// ROW_H is the smallest comfortable target: 15.5 FU = 44.6 px. ROW_H_LG is used by
+// the launcher, where there are few entries and the finger needs room.
+constexpr float ROW_H = 15.5f;
+constexpr float ROW_H_LG = 19.0f;
+constexpr float ROW_GAP = 1.5f;
+constexpr float ROW_R = 3.0f;
+
+// ---- type scale ---------------------------------------------------------------------
+constexpr int TEXT_XL = 3;  // clock, big numbers
+constexpr int TEXT_LG = 2;  // page titles, a few characters only
+constexpr int TEXT_MD = 1;  // every label and value
+
+// ---- motion -------------------------------------------------------------------------
+constexpr uint32_t ANIM_MS = 160;      // selection fade
+constexpr uint32_t SWIPE_COOLDOWN_MS = 250;  // one step per swipe, not per frame
+
+// ---- small helpers -------------------------------------------------------------------
+inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+inline float easeOut(float t) { t = clamp01(t); return 1.0f - (1.0f - t) * (1.0f - t); }
+inline float lerpf(float a, float b, float t) { return a + (b - a) * clamp01(t); }
+
+}  // namespace UiTheme
+
+#endif

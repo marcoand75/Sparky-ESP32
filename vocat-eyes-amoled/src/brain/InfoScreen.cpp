@@ -3,98 +3,113 @@
 #include <stdio.h>
 
 #include "../core/MathUtil.h"
+#include "../ui/UiKit.h"
+#include "../ui/UiTheme.h"
 
 namespace {
 
 const float CX = DISC_CX;
 
-// Color of the charge: green when full, orange, red when almost empty.
+// Colour of the charge: green when full, orange, red when almost empty.
 Rgb chargeColor(float pct) {
   if (pct < 20.0f) return mixRgb(0xFF4030, 0xFFB020, clamp01(pct / 20.0f));
   if (pct < 50.0f) return mixRgb(0xFFB020, 0x5BE36A, clamp01((pct - 20.0f) / 30.0f));
   return 0x5BE36A;
 }
 
-// ---- rectangular info layout ------------------------------------------------------
-// The stage is 128 FU wide × 128 FU tall (y from −24 to 104).
-// We stack: clock at top, battery bar in the middle, stats at bottom.
-
-void drawClockDigital(Canvas &c, const SensorState &s, float appear) {
-  // Large time display centred on the upper half.
-  if (s.rtcValid) {
-    char txt[8];
-    snprintf(txt, sizeof(txt), "%02d:%02d", s.clock.hour, s.clock.minute);
-    c.textCentered(CX, 8.0f, txt, 3, Paint(INK_WHITE, appear));
-    char sec[4];
-    snprintf(sec, sizeof(sec), "%02d", s.clock.second);
-    c.textCentered(CX + 32.0f, 10.0f, sec, 1, Paint(INK_GRAY, appear));
-  } else {
-    c.textCentered(CX, 8.0f, "--:--", 3, Paint(INK_GRAY, appear));
-  }
-}
-
-void drawBatteryBar(Canvas &c, const SensorState &s, float appear) {
-  // Horizontal bar below the clock.
-  const float y = 32.0f;
-  const float w = 70.0f, h = 7.0f;
-  const float x0 = CX - w * 0.5f;
-  c.fillRoundRect(x0, y, w, h, 2.0f, Paint(INK_DARK, appear));
-  if (s.battery.valid) {
-    Rgb bc = chargeColor((float)s.battery.percent);
-    float fill = clamp01(s.battery.percent / 100.0f);
-    if (fill > 0.01f) {
-      c.fillRoundRect(x0, y, w * fill, h, 2.0f, Paint(bc, appear));
-    }
-    if (s.battery.charging) {
-      // Small bolt icon on the right end.
-      const float bx = x0 + w - 5.0f;
-      const float by = y + 1.0f;
-      c.fillTriangle(bx + 2.0f, by - 2.0f, bx - 2.0f, by + 3.0f,
-                     bx + 3.0f, by + 3.0f, Paint(INK_SKY, appear));
-      c.fillTriangle(bx - 1.0f, by + 1.0f, bx - 4.0f, by + 6.0f,
-                     bx + 2.0f, by + 6.0f, Paint(INK_SKY, appear));
-    }
-    char txt[8];
-    snprintf(txt, sizeof(txt), "%d%%", (int)s.battery.percent);
-    c.textCentered(CX, y + h + 4.0f, txt, 1, Paint(bc, appear));
-  } else {
-    c.textCentered(CX, y + h + 4.0f, "USB power", 1, Paint(INK_GRAY, appear));
-  }
-}
-
-void drawStats(Canvas &c, const SensorState &s, const char *net, bool netOk, bool sdOk, float appear, const char *ip) {
-  const float yBase = 52.0f;
-  const float lineH = 8.0f;
-  // Row 1: IP address when connected, otherwise the Wi-Fi status/error.
-  char line[26];
-  if (netOk && ip && ip[0])
-    snprintf(line, sizeof(line), "IP %.18s", ip);
-  else if (net)
-    snprintf(line, sizeof(line), "%.20s", net);
-  else
-    snprintf(line, sizeof(line), "no wifi");
-  c.textCentered(CX, yBase, line, 1, Paint(netOk ? INK_MINT : INK_AMBER, appear));
-  // Row 2: SD card status
-  c.textCentered(CX, yBase + lineH, sdOk ? "SD card" : "SD none", 1, Paint(sdOk ? INK_MINT : INK_GRAY, appear));
-  // Row 3: mode
-  const char *mode = s.touching ? "awake" : "auto";
-  c.textCentered(CX, yBase + lineH * 2.0f, mode, 1, Paint(INK_GRAY, appear));
-  // Row 4: hint
-  c.textCentered(CX, yBase + lineH * 3.0f, "tap: settings", 1, Paint(INK_GRAY, 0.6f));
+// One line "label ......... value" with the same look as the launcher rows.
+void line(Canvas &c, float y, const char *label, const char *value, Rgb color) {
+  c.text(UiTheme::MARGIN, y, label, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  float vw = Canvas::textWidth(value, UiTheme::TEXT_MD);
+  c.text(UiTheme::W - UiTheme::MARGIN - vw, y, value, UiTheme::TEXT_MD, Paint(color));
 }
 
 }  // namespace
 
 namespace InfoScreen {
 
-void draw(Canvas &c, const SensorState &s, float time, const char *net, bool netOk, bool sdMounted,
-          const char *ip) {
-  c.clear();
+void draw(Canvas &c, const SensorState &s, float time, const InfoData &d) {
   float appear = clamp01(time * 3.0f);
+  UiKit::beginPage(c);
+  UiKit::header(c, "INFORMAZIONI");
 
-  drawClockDigital(c, s, appear);
-  drawBatteryBar(c, s, appear);
-  drawStats(c, s, net, netOk, sdMounted, appear, ip);
+  const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
+
+  // ---- the clock: the biggest thing on the page ------------------------------------
+  char txt[8];
+  if (s.rtcValid) {
+    snprintf(txt, sizeof(txt), "%02d:%02d", s.clock.hour, s.clock.minute);
+    c.textCentered(CX, headerEnd + 1.0f, txt, UiTheme::TEXT_LG, Paint(UiTheme::TEXT, appear));
+    char sec[4];
+    snprintf(sec, sizeof(sec), "%02d", s.clock.second);
+    c.text(CX + 31.0f, headerEnd + 5.0f, sec, UiTheme::TEXT_MD, Paint(UiTheme::MUTED, appear));
+    char date[20];
+    snprintf(date, sizeof(date), "%02d/%02d/%04d", s.clock.day, s.clock.month, s.clock.year);
+    c.textCentered(CX, headerEnd + 16.0f, date, UiTheme::TEXT_MD, Paint(UiTheme::MUTED, appear));
+  } else {
+    c.textCentered(CX, headerEnd + 2.0f, "--:--", UiTheme::TEXT_LG, Paint(UiTheme::MUTED, appear));
+    c.textCentered(CX, headerEnd + 16.0f, "no clock", UiTheme::TEXT_MD, Paint(UiTheme::MUTED, appear));
+  }
+
+  // ---- battery ---------------------------------------------------------------------
+  const float by = headerEnd + 26.0f;
+  const float bw = 88.0f, bh = 5.0f;
+  const float bx = CX - bw * 0.5f;
+  if (s.battery.valid) {
+    Rgb bc = chargeColor((float)s.battery.percent);
+    UiKit::bar(c, bx, by, bw, bh, s.battery.percent / 100.0f, bc, appear);
+    char v[24];
+    snprintf(v, sizeof(v), "%u%%  %umV", (unsigned)s.battery.percent, (unsigned)s.battery.millivolts);
+    line(c, by + bh + 1.5f, s.battery.charging ? "in carica" : "batteria", v, bc);
+  } else {
+    UiKit::bar(c, bx, by, bw, bh, 0.0f, UiTheme::MUTED, appear);
+    line(c, by + bh + 1.5f, "batteria", s.battery.usbPresent ? "usb" : "no", UiTheme::MUTED);
+  }
+
+  // ---- state -----------------------------------------------------------------------
+  const float y0 = headerEnd + 41.0f;  // -26 + 41 = 15
+  const float pitch = 8.6f;
+  char v[24];
+
+  if (d.netOk) {
+    line(c, y0, "Wi-Fi", d.net && d.net[0] ? d.net : "ok", UiTheme::OK);
+    line(c, y0 + pitch, "IP", d.ip && d.ip[0] ? d.ip : "-", UiTheme::OK);
+  } else {
+    line(c, y0, "Wi-Fi", d.net && d.net[0] ? d.net : "no", UiTheme::WARN);
+    line(c, y0 + pitch, "IP", "-", UiTheme::MUTED);
+  }
+
+  if (d.sdMounted) {
+    snprintf(v, sizeof(v), "%u MB", (unsigned)d.sdMb);
+    line(c, y0 + pitch * 2, "SD card", v, UiTheme::OK);
+  } else {
+    line(c, y0 + pitch * 2, "SD card", "assente", UiTheme::WARN);
+  }
+
+  if (d.fsMounted) {
+    snprintf(v, sizeof(v), "%u KB lib", (unsigned)d.fsFreeKb);
+    line(c, y0 + pitch * 3, "Flash", v, UiTheme::OK);
+  } else {
+    line(c, y0 + pitch * 3, "Flash", "no", UiTheme::WARN);
+  }
+
+  snprintf(v, sizeof(v), "%u KB", (unsigned)d.freeKb);
+  line(c, y0 + pitch * 4, "RAM libera", v, UiTheme::OK);
+
+  if (s.climateValid) {
+    snprintf(v, sizeof(v), "%.1f C", s.tempC);
+    line(c, y0 + pitch * 5, "Temp", v, UiTheme::OK);
+  } else {
+    line(c, y0 + pitch * 5, "Temp", "n/d", UiTheme::MUTED);
+  }
+
+  snprintf(v, sizeof(v), "%um %02us", (unsigned)(d.uptimeS / 60), (unsigned)(d.uptimeS % 60));
+  line(c, y0 + pitch * 6, "Acceso da", v, UiTheme::MUTED);
+
+  line(c, y0 + pitch * 7, "Assistente", d.assistant ? "live" : "idle", d.assistant ? UiTheme::OK : UiTheme::MUTED);
+  line(c, y0 + pitch * 8, "Firmware", d.build && d.build[0] ? d.build : "-", UiTheme::MUTED);
+
+  UiKit::footer(c, "hold: home");
 }
 
 }  // namespace InfoScreen

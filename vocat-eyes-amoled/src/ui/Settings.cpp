@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "../../Config.h"
+#include "UiKit.h"
+#include "UiTheme.h"
 
 // ---- the values ---------------------------------------------------------------------------
 const char *const Settings::VOICES[] = {"Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"};
@@ -61,31 +63,49 @@ void Settings::save() const {
 #endif
 
 // ---- the screen ---------------------------------------------------------------------------
+// The page is one cursor-driven list, exactly like the launcher: the entries are
+// grouped under category titles, the cursor moves over the entries only, and the
+// view scrolls to keep it visible. No page flipping, no hidden taps.
 namespace {
-// FACE UNITS, like the original: the 128 unit wide stage is centred on (64, 40).
-// The drawing API takes face units, so pixel values here would put the whole
-// menu off the right edge of the glass.
-const float CX = DISC_CX, CY = DISC_CY;
-const Rgb ROW_BG = 0x1E2534, ROW_HOT = 0x2F6F8A;
-const float ROW0_Y = 15.0f, ROW_PITCH = 10.0f, ROW_H = 9.0f;
-const char *const LABELS[] = {"Volume", "Bright", "Voice", "Wi-Fi", "Hi ESP", "Sounds", "Auto", "IMU", "Audio", "Talk end"};
-const int PAGES = (SettingsScreen::ITEM_COUNT + 4) / 5;
 
-float rowHalf(float y) {
-  float d = y + ROW_H * 0.5f - CY;
-  float r = DISC_R;
-  if (d * d > r * r) return 0;
-  return sqrtf(r * r - d * d) - 5.0f;
-}
+struct RowDef {
+  int8_t item;           // SettingsScreen::Item, or -1 for a category title
+  const char *label;
+};
+
+const RowDef kRows[] = {
+    {-1, "Audio"},
+    {SettingsScreen::VOLUME, "Volume"},
+    {SettingsScreen::BRIGHTNESS, "Bright"},
+    {SettingsScreen::SOUNDS, "Sounds"},
+    {SettingsScreen::TALK_END, "Talk end"},
+    {-1, "Assistente"},
+    {SettingsScreen::VOICE, "Voice"},
+    {SettingsScreen::WAKE, "Hi ESP"},
+    {SettingsScreen::AUTONOMOUS, "Auto"},
+    {SettingsScreen::AUDIO, "Audio reactions"},
+    {SettingsScreen::IMU, "IMU"},
+    {-1, "Rete"},
+    {SettingsScreen::WIFI, "Wi-Fi"},
+};
+const int kRowCount = (int)(sizeof(kRows) / sizeof(kRows[0]));
+
+const float kTop = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
+const float kPitch = UiTheme::ROW_H + 1.0f;
+const float kHeaderH = 9.0f;
+
+int rowY(int row) { return (int)(kTop + row * kPitch); }
+
 }  // namespace
 
 void SettingsScreen::open() {
   open_ = true;
-  page_ = 0;
   hot_ = -1;
-  cursor_ = 0;
   flashItem_ = -1;
   lastTouchMs_ = millis();
+  cursor_ = 0;
+  while (cursor_ < kRowCount && kRows[cursor_].item < 0) cursor_++;  // first real entry
+  page_ = 0;
 }
 
 void SettingsScreen::close() {
@@ -96,33 +116,34 @@ void SettingsScreen::close() {
 
 void SettingsScreen::moveCursor(int d) {
   if (!open_) return;
-  int next = cursor_ + d;
-  if (next < 0) next = 0;
-  if (next >= ITEM_COUNT) next = ITEM_COUNT - 1;
-  if (next == cursor_) return;
-  cursor_ = next;
-  page_ = cursor_ / PER_PAGE;
+  int i = cursor_;
+  for (int guard = 0; guard < kRowCount; guard++) {
+    i += d;
+    if (i < 0) i = kRowCount - 1;
+    if (i >= kRowCount) i = 0;
+    if (kRows[i].item >= 0) break;  // skip category titles
+  }
+  if (i == cursor_) return;
+  cursor_ = i;
   hot_ = cursor_;
   flashItem_ = -1;
   lastTouchMs_ = millis();
+  page_ = cursor_;
 }
 
 void SettingsScreen::activateCursor(int dir) {
   if (!open_ || !cfg_) return;
+  if (cursor_ < 0 || cursor_ >= kRowCount) return;
   // WIFI row opens the network setup through the change callback. change() also
   // persists every modification to NVS in real time.
-  change(cursor_, dir);
+  change(kRows[cursor_].item, dir);
 }
 
 int SettingsScreen::rowAt(float x, float y) const {
   (void)x;
-  if (y >= 65.0f && y < 76.0f) return -2;
-  for (int i = 0; i < PER_PAGE; i++) {
-    float y0 = ROW0_Y + i * ROW_PITCH;
-    if (y >= y0 - 0.5f && y < y0 + ROW_H + 0.5f) {
-      int item = page_ * PER_PAGE + i;
-      return item < ITEM_COUNT ? item : -1;
-    }
+  for (int i = 0; i < kRowCount; i++) {
+    float y0 = kTop + i * kPitch;
+    if (y >= y0 && y < y0 + UiTheme::ROW_H) return i;
   }
   return -1;
 }
@@ -143,9 +164,7 @@ void SettingsScreen::change(int item, int dir) {
   }
   flashItem_ = item;
   flashUntil_ = millis() + 400;
-  cursor_ = item;
-  hot_ = item;
-  page_ = item / PER_PAGE;
+  hot_ = cursor_;
   if (onChange_) onChange_((Item)item);
   // Real-time persistence: every change is written to NVS immediately.
   if (cfg_) cfg_->save();
@@ -153,47 +172,34 @@ void SettingsScreen::change(int item, int dir) {
 
 void SettingsScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_ || !cfg_) return;
-  // Hold or 30 s of inactivity → close + save.
-  if (s.gesture == G_HOLD || nowMs - lastTouchMs_ > 30000) {
+  // Hold anywhere on the glass = home (the same meaning as a long press on a side
+  // button). No inactivity timeout: a page the user opened stays until he closes it.
+  if (s.gesture == G_HOLD) {
     close();
     return;
   }
-  // Reset the activity timer whenever the user interacts (touch or new gesture).
   if (s.touching || s.gesture != G_NONE) lastTouchMs_ = nowMs;
-  hot_ = s.touching ? rowAt(s.touchX, s.touchY) : -1;
-  // Swipe navigation: vertical swipe scrolls between pages; ignore repeats
-  // within SWIPE_COOLDOWN_MS so the user can't accidentally page-flip dozens
-  // of times while dragging their finger around the glass.
-  if (s.gesture == G_SWIPE_DOWN) {
-    if ((int32_t)(nowMs - lastSwipeMs_) >= 0) {
-      flashItem_ = -1;
-      page_ = (page_ + 1) % PAGES;
-      cursor_ = page_ * PER_PAGE;
-      lastSwipeMs_ = nowMs + SWIPE_COOLDOWN_MS;
-      Serial.println("settings: swipe down");
+
+  if (s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN) {
+    if ((uint32_t)(nowMs - lastSwipeMs_) >= UiTheme::SWIPE_COOLDOWN_MS) {
+      lastSwipeMs_ = nowMs;
+      moveCursor(s.gesture == G_SWIPE_UP ? 1 : -1);
     }
     return;
   }
-  if (s.gesture == G_SWIPE_UP) {
-    if ((int32_t)(nowMs - lastSwipeMs_) >= 0) {
-      flashItem_ = -1;
-      page_ = (page_ + PAGES - 1) % PAGES;
-      cursor_ = page_ * PER_PAGE;
-      lastSwipeMs_ = nowMs + SWIPE_COOLDOWN_MS;
-      Serial.println("settings: swipe up");
-    }
-    return;
-  }
+
   if (s.gesture != G_TAP) return;
-  int item = rowAt(s.gestureX, s.gestureY);
-  if (item == -2) {
-    page_ = (page_ + 1) % PAGES;
-  } else if (item == WIFI) {
+  int row = rowAt(s.gestureX, s.gestureY);
+  if (row < 0) return;
+  if (kRows[row].item < 0) return;  // a category title does nothing
+  cursor_ = row;
+  page_ = cursor_;
+  if (kRows[row].item == WIFI) {
     if (onChange_) onChange_(WIFI);  // the caller closes this screen and opens the Wi-Fi setup
-  } else if (item >= 0) {
-    // left half: less / previous, right half: more / next
-    change(item, s.gestureX < CX ? -1 : 1);
+    return;
   }
+  // left half: less / previous, right half: more / next
+  change(kRows[row].item, s.gestureX < UiTheme::W * 0.5f ? -1 : 1);
 }
 
 void SettingsScreen::valueText(int item, char *out, int n) const {
@@ -216,29 +222,48 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
 void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
   c.clear();
   if (!cfg_) return;
-  c.textCentered(CX, 3.5f, "SETTINGS", 1, INK_GRAY);
-  for (int i = 0; i < PER_PAGE; i++) {
-    int item = page_ * PER_PAGE + i;
-    if (item >= ITEM_COUNT) break;
-    float y = ROW0_Y + i * ROW_PITCH;
-    float half = rowHalf(y);
-    int selected = (hot_ >= 0 ? hot_ : cursor_);
-    c.fillRoundRect(CX - half, y, half * 2.0f, ROW_H, 2.5f, Paint(selected == item ? ROW_HOT : ROW_BG));
-    c.text(CX - half + 3.5f, y + 0.8f, LABELS[item], 1, INK_WHITE);
+  UiKit::beginPage(c);
+  UiKit::header(c, "IMPOSTAZIONI");
+
+  // Keep the cursor on screen: the list scrolls by whole rows.
+  int first = 0;
+  while (first < cursor_ && (kTop + (cursor_ - first) * kPitch + UiTheme::ROW_H) > UiTheme::FOOTER_Y - 6.0f) first++;
+  scroll_ = first;
+
+  const float x = UiTheme::MARGIN;
+  const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
+
+  for (int i = scroll_; i < kRowCount; i++) {
+    float y = kTop + (i - scroll_) * kPitch;
+    if (y > UiTheme::FOOTER_Y - 4.0f) break;
+    if (kRows[i].item < 0) {
+      // Category title: no card, small caps, an accent tick on the left.
+      c.fillRoundRect(x + 1.0f, y + 2.0f, 1.4f, UiTheme::ROW_H - 4.0f, 0.7f, Paint(UiTheme::ACCENT, 0.7f));
+      c.text(x + 5.0f, y + (UiTheme::ROW_H - Canvas::textHeight(UiTheme::TEXT_MD)) * 0.5f, kRows[i].label,
+             UiTheme::TEXT_MD, Paint(UiTheme::ACCENT, 0.9f));
+      continue;
+    }
+
+    int item = kRows[i].item;
     char v[16];
     valueText(item, v, sizeof(v));
-    bool flash = item == flashItem_ && (int32_t)(flashUntil_ - nowMs) > 0;
-    bool toggle = item == WAKE || item == SOUNDS || item == AUTONOMOUS;
-    Rgb color = flash ? INK_CYAN : (toggle ? (strcmp(v, "yes") ? INK_ORANGE : INK_MINT) : INK_SKY);
-    if (item == WIFI) color = wifiOk_ ? INK_MINT : INK_ORANGE;
-    float vw = Canvas::textWidth(v, 1);
-    c.text(CX + half - 3.5f - vw, y + 0.8f, v, 1, color);
+    bool selected = (i == cursor_);
+    UiKit::listRow(c, x, y, w, UiTheme::ROW_H, kRows[i].label, v, selected, UiKit::ICON_NONE,
+                   valueColor(item, v), 1.0f);
+
+    if (item == flashItem_ && (int32_t)(flashUntil_ - nowMs) > 0) {
+      c.fillRoundRect(x, y, w, UiTheme::ROW_H, UiTheme::ROW_R, Paint(UiTheme::ACCENT, 0.12f));
+    }
   }
-  // page button and hints
-  c.fillRoundRect(CX - 20.0f, 66.0f, 40.0f, 9.0f, 3.0f, Paint(ROW_BG));
-  char t[16];
-  snprintf(t, sizeof(t), "%d/%d >", page_ + 1, PAGES);
-  c.textCentered(CX, 66.8f, t, 1, INK_SKY);
-  c.textCentered(CX, 77.0f, "left - / right +", 1, INK_GRAY);
-  c.textCentered(CX, 84.5f, "hold: close", 1, INK_GRAY);
+
+  UiKit::footer(c, "tap: cambia  -  swipe: scorri");
+}
+
+// Colour of a value: cyan when it flashes, green/orange for yes/no, sky otherwise.
+Rgb SettingsScreen::valueColor(int item, const char *v) const {
+  if (item == flashItem_ && (int32_t)(flashUntil_ - millis()) > 0) return UiTheme::ACCENT;
+  if (item == WAKE || item == SOUNDS || item == AUTONOMOUS || item == IMU || item == AUDIO)
+    return strcmp(v, "yes") ? UiTheme::MUTED : UiTheme::OK;
+  if (item == WIFI) return wifiOk_ ? UiTheme::OK : UiTheme::WARN;
+  return UiTheme::TEXT;
 }

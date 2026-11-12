@@ -1,17 +1,33 @@
-// Watch face shown instead of the eyes: clock hands, time, temperature and
-// humidity on arcs around the round glass.
+// System information page: the clock, the battery, and the state of everything the
+// robot can actually measure. Opened by the launcher, never on its own.
 #ifndef BRAIN_INFOSCREEN_H
 #define BRAIN_INFOSCREEN_H
+
+#include <stdint.h>
 
 #include "../core/Canvas.h"
 #include "Sensors.h"
 
 namespace InfoScreen {
-// `net`: the Wi-Fi line (SSID or status) when not connected; `netOk` paints it green.
-// `ip`: the device IP to show when connected (may be null).
-// `sdMounted`: true when the SD card is present and accessible.
-void draw(Canvas &c, const SensorState &s, float time, const char *net = nullptr, bool netOk = false, bool sdMounted = false,
-          const char *ip = nullptr);
-}
+
+// Everything the page shows, filled by the caller from the live objects.
+struct InfoData {
+  const char *net = "";        // SSID (or the Wi-Fi status when not connected)
+  bool netOk = false;          // the link is up
+  const char *ip = "";         // device IP, "" when unknown
+  bool sdMounted = false;
+  uint32_t sdMb = 0;           // card size
+  bool fsMounted = false;
+  uint32_t fsFreeKb = 0;       // free space on the internal flash
+  uint32_t freeKb = 0;         // free internal RAM
+  uint32_t uptimeS = 0;
+  bool assistant = false;      // a conversation is open
+  const char *build = "";
+};
+
+// `time` is seconds since the page opened (for the fade-in).
+void draw(Canvas &c, const SensorState &s, float time, const InfoData &d);
+
+}  // namespace InfoScreen
 
 #endif

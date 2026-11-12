@@ -15,6 +15,7 @@
 #include <time.h>
 
 #include "../Config.h"
+#include "BuildVersion.h"
 #include "core/Canvas.h"
 #include "face/FaceEngine.h"
 #include "hw/AmoledLcd.h"
@@ -34,6 +35,11 @@
 #include "ui/WifiSetup.h"
 #include "ui/MicIcon.h"
 #include "ui/Settings.h"
+#include "ui/UiTheme.h"
+#include "ui/UiKit.h"
+#include "ui/Launcher.h"
+#include "ui/AssistantScreen.h"
+#include "ui/Diagnostics.h"
 #include "web/WebService.h"
 
 #ifndef EMULATOR
@@ -55,7 +61,17 @@ Talk talk;
 WifiSetup wifiSetup;
 Settings settings;
 SettingsScreen settingsScreen;
+Launcher launcher;
+AssistantScreen assistantScreen;
+DiagnosticsScreen diagScreen;
 
+static uint32_t gBootMs = 0;       // for the uptime line of the diagnostics screen
+static bool gLcdOk = false;        // the display answered at start
+static bool gFsOk = false;         // LittleFS mounted
+
+// Defined below, used by the serial console.
+static void closeAllApps();
+static void openApp(Launcher::AppId id);
 static uint32_t nextFrame = 0;
 static uint32_t infoSince = 0;
 static bool wasInfo = false;
@@ -144,6 +160,18 @@ static void runCommand(char *line) {
     gemini.probe();
   } else if (!strcmp(line, "settings")) {
     settingsScreen.open();
+  } else if (!strcmp(line, "launcher")) {
+    launcher.open();  // same as a long press on a side button
+  } else if (!strcmp(line, "home")) {
+    closeAllApps();  // back to the face (same as a long press on a side button)
+  } else if (!strcmp(line, "apps")) {
+    int n = 0;
+    const Launcher::Entry *e = Launcher::entries(n);
+    for (int i = 0; i < n; i++) Serial.printf("app %d: %s (icon %u, visible %d)\n", i, e[i].title, e[i].icon, (int)e[i].visible);
+  } else if (!strcmp(line, "diag")) {
+    diagScreen.open();  // the "Verifica globale" page
+  } else if (!strcmp(line, "assistant")) {
+    assistantScreen.open();
   } else if (!strcmp(line, "scan")) {
     gemini.requestScan();  // the list goes to the console
   } else if (!strcmp(line, "wifi setup")) {
@@ -319,6 +347,34 @@ static void applyWebSettings(const Settings &s) {
   Serial.println("web: settings applied");
 }
 
+// The launcher only knows ids: this is where an id becomes a screen. Adding a menu
+// entry that reuses one of these screens needs no change here, only in the registry.
+// Only one app at a time: everything else goes back to the face.
+static void closeAllApps() {
+  launcher.close();
+  settingsScreen.close();
+  assistantScreen.close();
+  diagScreen.close();
+  wifiSetup.cancel();
+  brain.dismissInfo();
+}
+
+static void openApp(Launcher::AppId id) {
+  closeAllApps();
+  switch (id) {
+    case Launcher::APP_INFO:
+      // Asleep the face would refuse the page: wake it first, then show it.
+      if (brain.activity() == Brain::SLEEPING) brain.force(EX_NORMAL, 1500);
+      // No timeout: the information page stays until the user goes back.
+      brain.requestInfo("launcher", 0);
+      break;
+    case Launcher::APP_SETTINGS: settingsScreen.open(); break;
+    case Launcher::APP_ASSISTANT: assistantScreen.open(); break;
+    case Launcher::APP_DIAGNOSTICS: diagScreen.open(); break;
+    default: break;
+  }
+}
+
 // The two touch buttons at the bottom of the glass. They have to be drawn,
 // otherwise there is nothing on the screen the user can aim at.
 static void drawTouchButtons(Canvas &c, TouchButton hot) {
@@ -368,6 +424,33 @@ static void drawPlaybackScreen(Canvas &c, const char *title, uint32_t nowMs) {
   }
 }
 
+// Free internal RAM in KB (0 on the emulator, which has no such heap).
+static uint32_t freeInternalKb() {
+#ifdef EMULATOR
+  return 0;
+#else
+  return (uint32_t)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+#endif
+}
+
+// Everything the information page shows, read once per frame from the live objects.
+// The page never invents a value: what is missing is shown as missing.
+static InfoScreen::InfoData infoData(uint32_t now) {
+  InfoScreen::InfoData d;
+  d.net = gemini.wifiInfo();
+  d.netOk = gemini.wifiConnected();
+  d.ip = gIpStr.c_str();
+  d.sdMounted = SD_MMC.cardSize() > 0;
+  d.sdMb = (uint32_t)(SD_MMC.cardSize() / (1024ULL * 1024ULL));
+  d.fsMounted = gFsOk;
+  d.fsFreeKb = gFsOk ? (uint32_t)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024) : 0;
+  d.freeKb = freeInternalKb();
+  d.uptimeS = (now - gBootMs) / 1000;
+  d.assistant = talk.active();
+  d.build = BUILD_VERSION;
+  return d;
+}
+
 void setup() {
   Serial.begin(SERIAL_BAUD);
   
@@ -377,8 +460,10 @@ void setup() {
   pinMode(PIN_BUTTON_BOOT, INPUT_PULLUP);  // BOOT side button, active LOW
   
   if (!canvas.begin()) Serial.println("no memory for the frame buffer");
-  if (!lcd.begin()) Serial.println("the display did not answer");
+  gLcdOk = lcd.begin();
+  if (!gLcdOk) Serial.println("the display did not answer");
   lcd.setBacklight(0);
+  gBootMs = millis();
 
 // Initialize SD card (SDMMC 1-bit mode: CLK=2, CMD=1, D0=3)
 // Note: SD_CS is controlled by TCA9554 expander (pin 7), set HIGH in hwBoardInit
@@ -391,7 +476,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   }
 
   // Internal flash filesystem for uploaded audio clips (Tools page).
-  if (!LittleFS.begin(true)) {
+  gFsOk = LittleFS.begin(true);
+  if (!gFsOk) {
     Serial.println("LittleFS mount failed");
   } else {
     Serial.printf("LittleFS ready: %u bytes free\n", (unsigned)LittleFS.totalBytes());
@@ -429,6 +515,22 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   brain.setImuEnabled(settings.imuEnabled);
   brain.setAudioEnabled(settings.audioEnabled);
   settingsScreen.begin(&settings, applySetting);
+
+  // ---- the on-glass applications -------------------------------------------------
+  launcher.begin(&openApp);
+  assistantScreen.begin(&gemini, &settings);
+  DiagnosticsScreen::Sources dsrc;
+  dsrc.sensors = &sensors.state();
+  dsrc.codec = &codec;
+  dsrc.audio = &audio;
+  dsrc.gemini = &gemini;
+  dsrc.displayOk = gLcdOk;
+  dsrc.sdMounted = SD_MMC.cardSize() > 0;
+  dsrc.sdMb = (uint32_t)(SD_MMC.cardSize() / (1024ULL * 1024ULL));
+  dsrc.fsMounted = gFsOk;
+  dsrc.fsKb = gFsOk ? (uint32_t)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024) : 0;
+  dsrc.bootMs = gBootMs;
+  diagScreen.begin(dsrc);
 
   nextFrame = millis();
   Serial.println("robot ready (type 'list')");
@@ -529,45 +631,82 @@ void loop() {
   }
 
   // Which screen is active?
-  enum Ctx { FACE, SETTINGS, WIFI, INFO };
+  enum Ctx { FACE, LAUNCHER, SETTINGS, WIFI, INFO, ASSISTANT, DIAG };
   Ctx ctx = FACE;
   if (wifiSetup.active())
     ctx = WIFI;
   else if (settingsScreen.active())
     ctx = SETTINGS;
+  else if (assistantScreen.active())
+    ctx = ASSISTANT;
+  else if (diagScreen.active())
+    ctx = DIAG;
+  else if (launcher.active())
+    ctx = LAUNCHER;
   else if (brain.showInfo())
     ctx = INFO;
 
-  if (ctx == FACE) {
-    // BOOT short: screen on/off. PWR long: info page. Everything else is
-    // intentionally inert (settings are opened from the on-screen touch buttons).
-    if (bootShort) {
-      gScreenOff = true;
-      gScreenOffAt = now;
-      Metrics::log("button", "boot short: screen off");
-      Serial.println("screen: off");
-    } else if (pwrLong) {
-      brain.requestInfo("PWR long press");
-      Metrics::log("button", "pwr long: info");
-    }
-  } else if (ctx == SETTINGS) {
-    // Navigation and closing are touch-driven (on-screen buttons + 30 s idle).
-    // PWR long still closes, as a convenience.
-    if (pwrLong) {
-      settingsScreen.close();
-      Metrics::log("button", "pwr long: close settings");
-    }
-  } else if (ctx == INFO) {
-    // PWR long closes the info page (it also opened it).
-    if (pwrLong) {
-      brain.dismissInfo();
-      Metrics::log("button", "pwr long: close info");
-    }
-  } else {  // WIFI: touch-driven; PWR long aborts back to the face
-    if (pwrLong) {
-      wifiSetup.cancel();
-      Metrics::log("button", "pwr long: cancel wifi");
-    }
+  // One model for every screen: a long press (either button) is "home": it opens the
+  // launcher from the face and closes whatever is open. A short press moves the cursor.
+  bool backHome = (bootLong || pwrLong);
+  switch (ctx) {
+    case FACE:
+      // BOOT short: screen on/off. Long press on either button: the launcher.
+      // Nothing else is inert-by-accident: the face is the resting state.
+      if (bootShort) {
+        gScreenOff = true;
+        gScreenOffAt = now;
+        Metrics::log("button", "boot short: screen off");
+        Serial.println("screen: off");
+      } else if (backHome) {
+        launcher.open();
+        Metrics::log("button", "long press: launcher");
+      }
+      break;
+    case LAUNCHER:
+      if (bootShort) launcher.move(-1);
+      else if (pwrShort) launcher.move(1);
+      else if (backHome) {
+        launcher.close();
+        Metrics::log("button", "long press: close launcher");
+      }
+      break;
+    case SETTINGS:
+      if (bootShort) settingsScreen.moveCursor(-1);
+      else if (pwrShort) settingsScreen.moveCursor(1);
+      else if (backHome) {
+        settingsScreen.close();
+        Metrics::log("button", "long press: close settings");
+      }
+      break;
+    case ASSISTANT:
+      if (bootShort) assistantScreen.move(-1);
+      else if (pwrShort) assistantScreen.move(1);
+      else if (backHome) {
+        assistantScreen.close();
+        Metrics::log("button", "long press: close assistant");
+      }
+      break;
+    case DIAG:
+      if (bootShort) diagScreen.move(-1);
+      else if (pwrShort) diagScreen.move(1);
+      else if (backHome) {
+        diagScreen.close();
+        Metrics::log("button", "long press: close diagnostics");
+      }
+      break;
+    case INFO:
+      if (backHome) {
+        brain.dismissInfo();
+        Metrics::log("button", "long press: close info");
+      }
+      break;
+    default:  // WIFI: touch-driven; a long press aborts back to the face
+      if (pwrLong) {
+        wifiSetup.cancel();
+        Metrics::log("button", "long press: cancel wifi");
+      }
+      break;
   }
 
   // PWR held >= 1.5 s = software power off (display off), on any screen.
@@ -610,27 +749,24 @@ void loop() {
   }
   if (pressed) {
     if (btn == BTN_LEFT) {
-      // Left button: back/menu
-      if (wifiSetup.active()) {
-        wifiSetup.cancel();
-      } else if (settingsScreen.active()) {
-        settingsScreen.close();
-      } else if (talk.active()) {
-        talk.stop();
-      } else {
-        // Nothing else is open: the left button opens the settings directly,
-        // so the menu is reachable without knowing the hidden tap gesture.
-        settingsScreen.open();
-      }
+      // Left button: back. On the face it is inert: the launcher opens only with a
+      // long press, and a short one must not open anything by surprise.
+      if (ctx == WIFI) wifiSetup.cancel();
+      else if (ctx == SETTINGS) settingsScreen.close();
+      else if (ctx == ASSISTANT) assistantScreen.close();
+      else if (ctx == DIAG) diagScreen.close();
+      else if (ctx == LAUNCHER) launcher.close();
+      else if (ctx == INFO) brain.dismissInfo();
+      else if (talk.active()) talk.stop();
     } else if (btn == BTN_RIGHT) {
-      // Right button: action/select
-      if (!brain.autonomous()) {
-        brain.setAutonomous(true);
-      } else if (talk.active()) {
-        talk.stop();
-      } else {
-        talk.start("right button");
-      }
+      // Right button: select / act on the cursor.
+      if (ctx == LAUNCHER) launcher.activate();
+      else if (ctx == ASSISTANT) assistantScreen.activate();
+      else if (ctx == DIAG) diagScreen.activate();
+      else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
+      else if (talk.active()) talk.stop();
+      else if (!brain.autonomous()) brain.setAutonomous(true);
+      else talk.start("right button");
     }
   }
 
@@ -641,6 +777,33 @@ void loop() {
   if (settingsScreen.active()) {
     face.update(now);
     settingsScreen.draw(canvas, now);
+    drawTouchButtons(canvas, btn);
+    lcd.push(canvas);
+    updateBacklight(s);
+    talk.update(now);
+    return;
+  }
+  if (launcher.active()) {
+    launcher.update(s, now);
+    launcher.draw(canvas, now);
+    drawTouchButtons(canvas, btn);
+    lcd.push(canvas);
+    updateBacklight(s);
+    talk.update(now);
+    return;
+  }
+  if (assistantScreen.active()) {
+    assistantScreen.update(s, now);
+    assistantScreen.draw(canvas, now);
+    drawTouchButtons(canvas, btn);
+    lcd.push(canvas);
+    updateBacklight(s);
+    talk.update(now);
+    return;
+  }
+  if (diagScreen.active()) {
+    diagScreen.update(s, now);
+    diagScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn);
     lcd.push(canvas);
     updateBacklight(s);
@@ -683,10 +846,10 @@ void loop() {
     Metrics::log("info", "shown");
   }
   wasInfo = info;
-  if (info)
-    InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, gemini.wifiInfo(), gemini.wifiConnected(),
-                     SD_MMC.cardSize() > 0, gIpStr.c_str());
-  else {
+  if (info) {
+    InfoScreen::InfoData d = infoData(now);
+    InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, d);
+  } else {
     face.render(canvas);
     MicIcon::draw(canvas, talk.state(), now);
   }

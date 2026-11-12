@@ -5,10 +5,8 @@
 
 #include <string.h>
 
-// While nobody is around, the clock screen is shown this often (0 = never).
-#ifndef INFO_EVERY_MS
-#define INFO_EVERY_MS (2UL * 60 * 1000)
-#endif
+// The clock screen is never shown on its own: the face is the resting state and
+// only the user can leave it (long press -> launcher -> Informazioni).
 
 static inline bool due(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
 static inline uint32_t left(uint32_t now, uint32_t t) { return due(now, t) ? 0 : t - now; }
@@ -48,7 +46,6 @@ Brain::Timers Brain::timers() const {
   t.stateTotal = timed ? hold_ : 0;
   t.idleIn = left(now_, idleNext_);
   t.climateIn = left(now_, climateNext_);
-  t.infoIn = left(now_, infoNext_);
   t.snoreIn = left(now_, snoreNext_);
   uint32_t quiet = now_ - darkSince_;
   if (alone_ < quiet) quiet = alone_;
@@ -181,7 +178,6 @@ void Brain::release() {
 void Brain::dismissInfo() {
   if (act_ != INFO) return;
   face_->setCurtain(false);
-  infoNext_ = now_ + INFO_EVERY_MS;
   goRest("info dismissed");
 }
 
@@ -214,20 +210,17 @@ void Brain::say(const char *text) {
   forceAct(Acts::find("Say"));
 }
 
-void Brain::requestInfo(const char *why) {
+void Brain::requestInfo(const char *why, uint32_t holdMs) {
   if (act_ == SLEEPING || act_ == INFO) return;
   face_->stopShow();
   face_->setCurtain(true);
   enter(INFO, why);
-  holdFor(INFO_SCREEN_MS);
+  // holdMs == 0 -> no timeout: the page waits for the user.
+  holdFor(holdMs);
 }
 
 // ---- the touch screen, while awake --------------------------------------------------
 void Brain::onTouch(const SensorState &s) {
-  if (s.gesture == G_HOLD) {
-    requestInfo("long press on the screen");
-    return;
-  }
   if (s.gesture == G_TAP) {
     // a tap plays the animations, one after the other
     social_ = fminf(1.0f, social_ + 0.1f);
@@ -268,7 +261,6 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     lastSeen_ = nowMs;
     since_ = nowMs;
     climateNext_ = nowMs + 20000;
-    infoNext_ = nowMs + INFO_EVERY_MS;
     snoreNext_ = nowMs + 20000;
     // Boot: the screen lights up like an old TV.
     face_->snapTo(EX_NORMAL);
@@ -316,9 +308,9 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
   }
 
   if (!autonomous_) {
-    if (act_ == INFO && due(nowMs, until_)) {
+    if (act_ == INFO && hold_ != 0 && due(nowMs, until_)) {
       face_->setCurtain(false);
-      enter(MANUAL, "7 s are over");
+      enter(MANUAL, "info timeout");
     }
     return;
   }
@@ -376,10 +368,12 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     }
 
     case INFO: {
-      if (due(nowMs, until_) || s.sound || s.gesture == G_TAP || s.gesture == G_STROKE) {
+      // A page with no timeout (hold_ == 0) stays until the user closes it;
+      // otherwise it ends after its hold, on a sound or on a touch.
+      bool expired = (hold_ != 0) && due(nowMs, until_);
+      if (expired || s.sound || s.gesture == G_TAP || s.gesture == G_STROKE) {
         face_->setCurtain(false);
-        infoNext_ = nowMs + INFO_EVERY_MS;
-        goRest(s.sound ? "a noise" : (s.gesture != G_NONE ? "a touch" : "7 s are over"));
+        goRest(s.sound ? "a noise" : (s.gesture != G_NONE ? "a touch" : "info timeout"));
       }
       return;
     }
@@ -467,7 +461,6 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
 
   if (s.gesture != G_NONE && act_ != SHOW) {
     if (aloneBefore > T_LONELY_MS && s.gesture != G_HOLD) {
-      // Somebody came back after a long time alone.
       social_ = 1.0f;
       updateMood();
       const char *why = "touched after 10 min alone";
@@ -478,11 +471,6 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     onTouch(s);
     return;
   }
-  if (s.gesture == G_HOLD && act_ == SHOW) {
-    requestInfo("long press on the screen");
-    return;
-  }
-
   // ---- going to sleep
   // (counted from the last sign of life: in a dark room with people it stays awake)
   uint32_t quiet = nowMs - darkSince_;
@@ -526,12 +514,8 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     }
   }
 
-  // Alone: be a small clock and weather station from time to time.
-  if (INFO_EVERY_MS > 0 && (s.climateValid || s.clock.valid) && alone_ > T_BORED_MS && due(nowMs, infoNext_) &&
-      !face_->busy()) {
-    requestInfo("alone for more than 2 min");
-    return;
-  }
+  // The face is the resting state: the clock page is opened by the user (launcher)
+  // and never appears on its own.
 
   if (due(nowMs, idleNext_) && !face_->busy()) {
     if (rng_.unit() < ACT_CHANCE) {

@@ -1,6 +1,6 @@
 #ifndef BUILD_VERSION_H
 #define BUILD_VERSION_H
 
-#define BUILD_VERSION "2046816"
+#define BUILD_VERSION "8f722cc"
 
 #endif

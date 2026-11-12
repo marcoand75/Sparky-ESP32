@@ -1,0 +1,55 @@
+// Reusable pieces of the on-glass UI: page background, header, footer, list rows,
+// icons, status dots and bars. The launcher, the information page, the settings and
+// the two new screens are all built from these, so a change here moves everything.
+#ifndef UI_UIKIT_H
+#define UI_UIKIT_H
+
+#include <stdint.h>
+
+#include "../core/Canvas.h"
+#include "UiTheme.h"
+
+namespace UiKit {
+
+// Icons are drawn with the primitives of Canvas: no font, no asset, no memory.
+enum Icon : uint8_t {
+  ICON_NONE = 0,
+  ICON_INFO,
+  ICON_SETTINGS,
+  ICON_ASSISTANT,
+  ICON_CHECK,
+  ICON_ANDROID,
+};
+
+// Black page + a card-coloured surface from the top of the screen to the bottom.
+void beginPage(Canvas &c);
+
+// Title bar with a small accent tab; `right` is an optional counter on the right.
+void header(Canvas &c, const char *title, const char *right = nullptr);
+
+// Centred hint at the bottom of the page (what the gestures do here).
+void footer(Canvas &c, const char *text);
+
+// Icon centred on (cx, cy) with radius r, in face units.
+void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alpha = 1.0f);
+
+// One row of a list. `selected` paints the cursor; `value` is right-aligned.
+void listRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value,
+             bool selected, int icon, Rgb valueColor = UiTheme::ACCENT, float alpha = 1.0f);
+
+// Row with a status dot instead of an icon (diagnostics, statuses).
+void statusRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value,
+               Rgb dotColor, bool selected, float alpha = 1.0f);
+
+// Filled/unfilled dot.
+void statusDot(Canvas &c, float cx, float cy, float r, Rgb color, float alpha = 1.0f);
+
+// Horizontal bar, fill 0..1 (battery, volume).
+void bar(Canvas &c, float x, float y, float w, float h, float fill, Rgb color, float alpha = 1.0f);
+
+// A "back" chevron, used in headers of the sub-screens.
+void backHint(Canvas &c, float x, float cy, float size, Rgb color, float alpha = 1.0f);
+
+}  // namespace UiKit
+
+#endif

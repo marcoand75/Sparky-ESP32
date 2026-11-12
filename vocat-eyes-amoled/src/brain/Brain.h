@@ -23,7 +23,6 @@ class Brain {
     uint32_t stateLeft, stateTotal;  // timed states: what is left and how long it was (0 = not timed)
     uint32_t idleIn;                 // until it does something on its own
     uint32_t climateIn;              // until the next hot / cold check
-    uint32_t infoIn;                 // until the next clock screen (only counts when alone)
     uint32_t snoreIn;                // until the next snore (only counts asleep)
     uint32_t darkFor;                // dark and still for this long, 0 = there is light
   };
@@ -38,7 +37,7 @@ class Brain {
   void release();
   // Speech balloon with a short text.
   void say(const char *text);
-   void requestInfo(const char *why = "asked for it");
+   void requestInfo(const char *why = "asked for it", uint32_t holdMs = INFO_SCREEN_MS);
    // Close the info screen immediately (physical button).
    void dismissInfo();
    // Hold a "playing audio" act (headphones) until playback ends.
@@ -108,7 +107,7 @@ class Brain {
   uint8_t dozeStep_ = 0;
   uint32_t darkSince_ = 0;
   bool wasDark_ = false;
-  uint32_t climateNext_ = 0, infoNext_ = 0;
+  uint32_t climateNext_ = 0;
   uint32_t snoreNext_ = 0;
   bool greeted_ = false;
   // touch

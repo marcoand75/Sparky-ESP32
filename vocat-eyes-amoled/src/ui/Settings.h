@@ -64,11 +64,12 @@ class SettingsScreen {
   int rowAt(float x, float y) const;  // item index, -2 page button, -1 nothing
   void change(int item, int dir);
   void valueText(int item, char *out, int n) const;
+  Rgb valueColor(int item, const char *v) const;
 
   Settings *cfg_ = nullptr;
   ChangeFn onChange_ = nullptr;
   bool open_ = false, wifiOk_ = false;
-  int page_ = 0, hot_ = -1;
+  int page_ = 0, hot_ = -1, scroll_ = 0;
   int cursor_ = 0;  // selected row (physical-button navigation)
   uint32_t lastTouchMs_ = 0, flashUntil_ = 0, lastSwipeMs_ = 0;
   int flashItem_ = -1;

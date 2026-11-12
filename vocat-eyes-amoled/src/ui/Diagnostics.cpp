@@ -1,0 +1,197 @@
+#include "Diagnostics.h"
+
+#include <Arduino.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../../Config.h"
+#include "../BuildVersion.h"
+#include "../audio/AudioIo.h"
+#include "../audio/Codec.h"
+#include "../voice/GeminiLive.h"
+#include "UiKit.h"
+#include "UiTheme.h"
+
+#ifndef EMULATOR
+#include <esp_system.h>
+#endif
+
+// ---------------------------------------------------------------------------------
+void DiagnosticsScreen::open() {
+  open_ = true;
+  cursor_ = 0;
+  scroll_ = 0;
+  rebuild(millis());
+}
+
+// ---------------------------------------------------------------------------------
+void DiagnosticsScreen::rebuild(uint32_t nowMs) {
+  count_ = 0;
+  char v[20];
+
+  auto put = [&](const char *label, const char *value, Rgb color) {
+    if (count_ >= MAX_CHECKS) return;
+    checks_[count_].label = label;
+    snprintf(checks_[count_].value, sizeof(checks_[count_].value), "%.19s", value ? value : "-");
+    checks_[count_].color = (uint8_t)color;
+    count_++;
+  };
+
+  // ---- display / touch
+  put("Display", src_.displayOk ? "368x448 ok" : "no", src_.displayOk ? UiTheme::OK : UiTheme::ERR);
+  put("Touch", touchSeen_ ? "ok" : "in attesa", touchSeen_ ? UiTheme::OK : UiTheme::WARN);
+
+  // ---- audio
+  if (src_.audio) {
+    uint32_t wr = AudioIo::writtenFrames();
+    uint32_t to = AudioIo::writeTimeouts();
+    snprintf(v, sizeof(v), "%u / %u", (unsigned)wr, (unsigned)to);
+    put("Uscita audio", v, to ? UiTheme::WARN : (wr ? UiTheme::OK : UiTheme::MUTED));
+
+    uint32_t rd = AudioIo::readFrames();
+    uint32_t peak = AudioIo::peakSample();
+    snprintf(v, sizeof(v), "peak %u", (unsigned)peak);
+    put("Microfono", v, rd ? UiTheme::OK : UiTheme::WARN);
+  }
+  if (src_.codec) {
+    uint8_t reg = src_.codec->readReg(0x32);  // DAC volume
+    snprintf(v, sizeof(v), "0x%02X", (unsigned)reg);
+    put("Codec ES8311", v, reg == 0xFF ? UiTheme::ERR : UiTheme::OK);
+    snprintf(v, sizeof(v), "%u %%", (unsigned)src_.codec->volume());
+    put("Volume", v, src_.codec->paOn() ? UiTheme::OK : UiTheme::MUTED);
+  }
+
+  // ---- storage
+  if (src_.sdMounted && src_.sdMb) {
+    snprintf(v, sizeof(v), "%u MB", (unsigned)src_.sdMb);
+    put("SD card", v, UiTheme::OK);
+  } else {
+    put("SD card", "assente", UiTheme::WARN);
+  }
+  if (src_.fsMounted) {
+    snprintf(v, sizeof(v), "%u KB lib", (unsigned)src_.fsKb);
+    put("Flash", v, UiTheme::OK);
+  } else {
+    put("Flash", "non montata", UiTheme::WARN);
+  }
+
+  // ---- network
+  const SensorState *s = src_.sensors;
+  if (src_.gemini) {
+    bool ok = src_.gemini->wifiConnected();
+    const char *info = src_.gemini->wifiInfo();
+    snprintf(v, sizeof(v), "%.19s", info ? info : "-");
+    put("Wi-Fi", v, ok ? UiTheme::OK : UiTheme::WARN);
+  }
+
+  // ---- sensors
+  if (s) {
+    if (s->battery.valid) {
+      snprintf(v, sizeof(v), "%u%% %umV", (unsigned)s->battery.percent, (unsigned)s->battery.millivolts);
+      put("Batteria", v, s->battery.charging ? UiTheme::OK : (s->battery.low ? UiTheme::ERR : UiTheme::OK));
+    } else {
+      put("Batteria", s->battery.usbPresent ? "usb" : "no", UiTheme::MUTED);
+    }
+    if (s->climateValid) {
+      snprintf(v, sizeof(v), "%.1f C", s->tempC);
+      put("Temperatura", v, UiTheme::OK);
+    } else {
+      put("Temperatura", "n/d", UiTheme::MUTED);
+    }
+    if (s->rtcValid) {
+      snprintf(v, sizeof(v), "%02u:%02u", (unsigned)s->clock.hour, (unsigned)s->clock.minute);
+      put("Orologio", v, UiTheme::OK);
+    } else {
+      put("Orologio", "non letto", UiTheme::WARN);
+    }
+  }
+
+  // ---- memory / uptime
+#ifndef EMULATOR
+  uint32_t heap = (uint32_t)esp_get_free_heap_size() / 1024;
+  uint32_t big = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024;
+  snprintf(v, sizeof(v), "%u KB", (unsigned)heap);
+  put("RAM libera", v, heap > 40 ? UiTheme::OK : UiTheme::WARN);
+  snprintf(v, sizeof(v), "%u KB max", (unsigned)big);
+  put("Blocco max", v, UiTheme::OK);
+#endif
+
+  uint32_t up = nowMs - src_.bootMs;
+  snprintf(v, sizeof(v), "%um %02us", (unsigned)(up / 60000), (unsigned)((up / 1000) % 60));
+  put("Acceso da", v, UiTheme::MUTED);
+  put("Firmware", BUILD_VERSION, UiTheme::MUTED);
+}
+
+// ---------------------------------------------------------------------------------
+void DiagnosticsScreen::update(const SensorState &s, uint32_t nowMs) {
+  if (!open_) return;
+  if (s.touching || s.gesture != G_NONE) touchSeen_ = true;
+
+  if (s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN) {
+    if ((uint32_t)(nowMs - lastSwipeMs_) >= UiTheme::SWIPE_COOLDOWN_MS) {
+      lastSwipeMs_ = nowMs;
+      move(s.gesture == G_SWIPE_UP ? 1 : -1);
+    }
+    return;
+  }
+  if (s.gesture == G_TAP) {
+    int i = rowAt(s.gestureY);
+    if (i >= 0) cursor_ = i;
+  }
+  // Refresh the numbers once a second: they are live values.
+  if ((uint32_t)(nowMs - lastBuildMs_) >= 1000) {
+    lastBuildMs_ = nowMs;
+    rebuild(nowMs);
+  }
+}
+
+void DiagnosticsScreen::move(int d) {
+  if (count_ <= 0) return;
+  cursor_ = (cursor_ + d + count_) % count_;
+  ensureCursorVisible();
+}
+
+int DiagnosticsScreen::rowAt(float y) const {
+  const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
+  const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
+  for (int i = 0; i < count_; i++) {
+    float y0 = top + (i - scroll_) * pitch;
+    if (y >= y0 && y < y0 + UiTheme::ROW_H) return i;
+  }
+  return -1;
+}
+
+void DiagnosticsScreen::ensureCursorVisible() {
+  const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
+  const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
+  const float room = (UiTheme::FOOTER_Y - 6.0f) - top;
+  int perPage = (int)(room / pitch);
+  if (perPage < 1) perPage = 1;
+  if (cursor_ < scroll_) scroll_ = cursor_;
+  if (cursor_ >= scroll_ + perPage) scroll_ = cursor_ - perPage + 1;
+}
+
+// ---------------------------------------------------------------------------------
+void DiagnosticsScreen::draw(Canvas &c, uint32_t nowMs) {
+  (void)nowMs;
+  UiKit::beginPage(c);
+
+  char counter[16];
+  snprintf(counter, sizeof(counter), "%d/%d", count_ ? cursor_ + 1 : 0, count_);
+  UiKit::header(c, "VERIFICA", counter);
+
+  const float x = UiTheme::MARGIN;
+  const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
+  const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
+  const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
+
+  for (int i = 0; i < count_; i++) {
+    int row = i - scroll_;
+    if (row < 0) continue;
+    float y = top + row * pitch;
+    if (y > UiTheme::FOOTER_Y - UiTheme::ROW_H) break;
+    UiKit::statusRow(c, x, y, w, UiTheme::ROW_H, checks_[i].label, checks_[i].value, checks_[i].color, i == cursor_);
+  }
+
+  UiKit::footer(c, "swipe: scorri  -  hold: home");
+}

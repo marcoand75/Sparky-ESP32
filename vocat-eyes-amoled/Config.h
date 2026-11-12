@@ -108,6 +108,10 @@
 // Press shorter than this = short click; longer = long press (both measured on
 // release). The PWR hardware powers the board off after ~6 s, so stay below that.
 #define PHYS_LONG_MS        500
+// Hold this long on either side button, from the assistant face, to open the
+// launcher. A shorter press never opens it: each screen keeps its own meaning for
+// a short click. Still below the ~6 s hardware power-off.
+#define LAUNCHER_LONG_MS    500
 #define PHYS_DEBOUNCE_MS    30            // ignore contact bounce on press
 #define BUTTON_DEBOUNCE_MS  400           // (kept for compatibility) min interval between events
 
