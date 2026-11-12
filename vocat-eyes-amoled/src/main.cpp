@@ -420,7 +420,7 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings, &gemini, &codec);
+    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player);
     webServiceStarted = true;
   }
   WebService::poll(&sensors, millis());

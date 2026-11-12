@@ -26,6 +26,7 @@ static WebServer *server = nullptr;
 static Sensors *sensors_ = nullptr;
 static GeminiLive *gemini_ = nullptr;
 static Codec *codec_ = nullptr;
+static Player *player_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
 
 // Defined at the bottom of this file (large PROGMEM page).
@@ -35,6 +36,11 @@ extern const char kHtmlPage[];
 static File playFile_;
 static bool playing_ = false;
 static char playingName_[32] = {0};
+
+// ---- upload / conversion progress ---------------------------------------------------
+static volatile int gConvState = 0;  // 0 idle, 1 converting, 2 done, 3 error
+static volatile int gConvPct = 0;    // 0..100
+static char gConvName[28] = {0};
 
 static void sendJson(int code, const String &body) {
   if (!server) return;
@@ -394,6 +400,7 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
     base += samples;
     buf += info.frame_bytes;
     bytes -= info.frame_bytes;
+    if (n) gConvPct = (int)((n - bytes) * 100 / n);
   }
   if (outN) fo.write((uint8_t *)outBuf, outN * sizeof(int16_t));
   Serial.printf("mp3: done %llu samples\n", (unsigned long long)k);
@@ -418,6 +425,10 @@ static void mp3ConvTask(void *arg) {
 // Called once the upload is complete: convert (if WAV) and store as /audio/<name>.vok.
 static void finalizeUpload(String name) {
   name = cleanName(name);
+  gConvState = 1;
+  gConvPct = 0;
+  strncpy(gConvName, name.c_str(), sizeof(gConvName) - 1);
+  gConvName[sizeof(gConvName) - 1] = 0;
   const char *tmp = "/audio/_upload.tmp";
   if (!LittleFS.exists(tmp)) {
     sendJson(500, "{\"ok\":false,\"error\":\"no upload data\"}");
@@ -456,14 +467,18 @@ static void finalizeUpload(String name) {
     // A WAV that could not be converted must be rejected: storing it raw would
     // make it play at 16 kHz (slow, distorted, header noise).
     if (LittleFS.exists(tmp)) LittleFS.remove(tmp);
+    gConvState = 3;
     sendJson(415, "{\"ok\":false,\"error\":\"unsupported wav format (use PCM 8/16/24/32-bit)\"}");
     return;
   }
   if (LittleFS.exists(tmp) && ok) LittleFS.remove(tmp);
   if (ok) {
     Serial.printf("audio: stored %s (%s)\n", out.c_str(), riff ? "wav->pcm" : (mp3 ? "mp3->pcm" : "raw"));
+    gConvState = 2;
+    gConvPct = 100;
     sendJson(200, String("{\"ok\":true,\"name\":\"") + name + "\"}");
   } else {
+    gConvState = 3;
     sendJson(500, "{\"ok\":false,\"error\":\"store failed\"}");
   }
 }
@@ -827,6 +842,195 @@ static void handleApiAudioCover() {
   server->chunkResponseEnd();
 }
 
+static void handleAudioStatus() {
+  JsonDocument doc;
+  doc["state"] = gConvState;  // 0 idle, 1 converting, 2 done, 3 error
+  doc["pct"] = gConvPct;
+  doc["name"] = gConvName;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// ---- SD MP3 player: stream decode on a big-stack task -> Player queue --------------
+static volatile bool gMusicPlaying = false;
+static char gMusicPath[80] = {0};
+static char gMusicName[40] = {0};
+static TaskHandle_t gMusicTask = nullptr;
+
+static void musicStop() {
+  gMusicPlaying = false;
+  for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task exit
+  gMusicName[0] = 0;
+  gMusicTask = nullptr;
+}
+
+static void musicTask(void *arg) {
+  (void)arg;
+  File f = SD_MMC.open(gMusicPath);
+  if (!f || !player_) {
+    gMusicPlaying = false;
+    gMusicName[0] = 0;
+    vTaskDelete(nullptr);
+  }
+  mp3dec_t dec;
+  mp3dec_init(&dec);
+  // Skip an ID3v2 tag at the start (the low-level decoder expects raw frames).
+  {
+    uint8_t hdr[10];
+    uint32_t hp = (uint32_t)f.position();
+    if (f.read(hdr, 10) == 10 && !memcmp(hdr, "ID3", 3)) {
+      uint32_t tagSize = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
+      f.seek(hp + 10 + tagSize);
+    } else {
+      f.seek(hp);
+    }
+  }
+  static uint8_t inBuf[8192];
+  static int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+  static float mono[1152];
+  size_t bufLen = 0, bufPos = 0;
+  uint64_t base = 0, k = 0;
+  double step = 1.0;
+  static int16_t outBuf[512];
+  uint32_t outN = 0;
+  bool firstRead = true;
+  while (gMusicPlaying && f.position() < f.size()) {
+    if (player_->queuedSeconds() > 1.5f) {
+      vTaskDelay(pdMS_TO_TICKS(20));  // let the player drain
+      continue;
+    }
+    if (bufPos >= bufLen) {
+      bufLen = f.read(inBuf, sizeof(inBuf));
+      bufPos = 0;
+      if (bufLen == 0) break;
+      if (firstRead) {
+        firstRead = false;
+        Serial.printf("music: size %llu, read %u\n", (unsigned long long)f.size(), (unsigned)bufLen);
+      }
+    }
+    mp3dec_frame_info_t info;
+    int samples = mp3dec_decode_frame(&dec, inBuf + bufPos, (int)(bufLen - bufPos), pcm, &info);
+    if (samples > 0 && info.frame_bytes > 0 && (uint32_t)info.frame_bytes <= (bufLen - bufPos)) {
+      bufPos += info.frame_bytes;
+    } else {
+      if (info.frame_bytes > 0 && (uint32_t)info.frame_bytes > (bufLen - bufPos)) {
+        // frame spans the read boundary: keep the tail and read more
+        memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
+        bufLen -= bufPos;
+        bufPos = 0;
+        size_t n = f.read(inBuf + bufLen, sizeof(inBuf) - bufLen);
+        if (n == 0) break;
+        bufLen += n;
+      } else {
+        bufPos++;  // no frame: resync by skipping a byte
+      }
+      continue;
+    }
+    if (info.hz < 8000) continue;
+    step = (double)info.hz / 16000.0;
+    uint16_t ch = info.channels ? info.channels : 1;
+    for (int i = 0; i < samples && i < 1152; i++)
+      mono[i] = (ch == 1) ? pcm[i] / 32768.0f : (pcm[2 * i] + pcm[2 * i + 1]) / 65536.0f;
+    while ((double)k * step < (double)(base + samples)) {
+      double idx = (double)k * step - (double)base;
+      if (idx < 0) idx = 0;
+      uint32_t i0 = (uint32_t)idx;
+      float frac = (float)(idx - i0);
+      if (i0 >= (uint32_t)samples) i0 = samples - 1;
+      float s1 = mono[i0 + 1 < (uint32_t)samples ? i0 + 1 : i0];
+      float v = mono[i0] * (1.0f - frac) + s1 * frac;
+      int iv = (int)(v * 32767.0f);
+      if (iv > 32767) iv = 32767;
+      if (iv < -32768) iv = -32768;
+      outBuf[outN++] = (int16_t)iv;
+      if (outN == 512) {
+        player_->push16k(outBuf, 512);
+        outN = 0;
+      }
+      k++;
+    }
+    base += samples;
+  }
+  if (outN) player_->push16k(outBuf, outN);
+  f.close();
+  gMusicPlaying = false;
+  gMusicName[0] = 0;
+  Serial.println("music: end");
+  vTaskDelete(nullptr);
+}
+
+static bool musicPlay(const String &path, int vol) {
+  if (!SD_MMC.exists(path)) return false;
+  stopPlayback();  // stop any clip playback
+  if (player_) player_->clear();
+  musicStop();
+  strncpy(gMusicPath, path.c_str(), sizeof(gMusicPath) - 1);
+  gMusicPath[sizeof(gMusicPath) - 1] = 0;
+  int s = path.lastIndexOf('/');
+  strncpy(gMusicName, path.c_str() + (s >= 0 ? s + 1 : 0), sizeof(gMusicName) - 1);
+  gMusicName[sizeof(gMusicName) - 1] = 0;
+  if (vol >= 0 && codec_) codec_->setVolume((uint8_t)constrain(vol, 0, 100));
+  gMusicPlaying = true;
+  if (xTaskCreatePinnedToCore(musicTask, "music", 65536, nullptr, 3, &gMusicTask, 1) != pdPASS) {
+    gMusicPlaying = false;
+    return false;
+  }
+  Serial.printf("music: play %s\n", path.c_str());
+  return true;
+}
+
+static void handleMusicList() {
+  String path = server->arg("path");
+  if (!path.length()) path = "/Music";
+  String out = "[";
+  File dir = SD_MMC.open(path);
+  if (dir) {
+    bool first = true;
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      if (f.isDirectory()) continue;
+      String n = f.name();
+      int s = n.lastIndexOf('/');
+      if (s >= 0) n = n.substring(s + 1);
+      String lower = n;
+      lower.toLowerCase();
+      if (!(lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".vok") || lower.endsWith(".m4a")))
+        continue;
+      if (!first) out += ",";
+      out += "{\"name\":\"" + n + "\",\"size\":" + String((unsigned long)f.size()) + "}";
+      first = false;
+    }
+    dir.close();
+  }
+  out += "]";
+  sendJson(200, out);
+}
+
+static void handleMusicPlay() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["path"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"path required\"}");
+    return;
+  }
+  int vol = doc["volume"].is<int>() ? constrain(doc["volume"].as<int>(), 0, 100) : -1;
+  bool ok = musicPlay(String(doc["path"].as<const char *>()), vol);
+  sendJson(ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
+}
+
+static void handleMusicStop() {
+  musicStop();
+  sendJson(200, "{\"ok\":true}");
+}
+
+static void handleMusicStatus() {
+  JsonDocument doc;
+  doc["playing"] = gMusicPlaying;
+  doc["music"] = gMusicName;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
 // Multipart upload: stream the file to a temp path. The handler is void(); the
 // current chunk is read from server->upload().
 static void handleAudioUpload() {
@@ -999,11 +1203,13 @@ static void handleAssistantStop() {
   sendJson(200, "{\"ok\":true}");
 }
 
-void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec) {
+void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec,
+                       Player *player) {
   sensors_ = sensors;
   apply_ = apply;
   gemini_ = gemini;
   codec_ = codec;
+  player_ = player;
   server = new WebServer(80);
 
   if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
@@ -1031,6 +1237,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/audio/play", HTTP_POST, handleApiAudioPlay);
   server->on("/api/audio/delete", HTTP_POST, handleApiAudioDelete);
   server->on("/api/audio/cover", handleApiAudioCover);
+  server->on("/api/audio/status", handleAudioStatus);
+  server->on("/api/music/list", handleMusicList);
+  server->on("/api/music/play", HTTP_POST, handleMusicPlay);
+  server->on("/api/music/stop", HTTP_POST, handleMusicStop);
+  server->on("/api/music/status", handleMusicStatus);
   server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
   server->onNotFound(handleRoot);
   server->begin();
@@ -1127,6 +1338,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
   <button id="tab-info" onclick="showTab('info')">Info</button>
   <button id="tab-tools" onclick="showTab('tools')">Tools</button>
+  <button id="tab-mp3" onclick="showTab('mp3')">MP3 Player</button>
   <button id="tab-stats" onclick="showTab('stats')">Stats</button>
   <button id="tab-files" onclick="showTab('files')">Files</button>
   <button id="tab-assistant" onclick="showTab('assistant')">Assistant</button>
@@ -1164,6 +1376,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <label>Playback volume <span id="playVolVal">60%</span></label>
       <input id="playVol" type="range" min="0" max="100" step="5" value="60" style="width:100%">
       <div style="margin-top:12px"><button type="submit">Upload &amp; play</button></div>
+      <div id="upProg" style="display:none;margin-top:10px"><div class="barWrap" style="height:16px"><div id="upBar" class="bar" style="width:0%"></div></div><span id="upPct" class="muted">0%</span></div>
     </form>
     <div id="list"></div>
     <p class="muted">From the network (multipart, works with curl):</p>
@@ -1247,6 +1460,21 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="mp3" hidden>
+  <div class="card">
+    <h2>MP3 Player (SD card)</h2>
+    <div class="row"><span>Folder</span><span class="btns"><input id="mp3Path" type="text" value="/Music" style="width:130px"><button onclick="loadMp3()">Load</button></span></div>
+    <div id="mp3List"></div>
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button onclick="mp3Stop()">Stop</button>
+      <span class="muted">Volume</span>
+      <input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" style="flex:1;min-width:120px">
+      <span id="mp3Now" class="muted">-</span>
+    </div>
+    <p class="muted">Streams the MP3 from the SD card to the device speaker (decoded on-device, 16 kHz mono).</p>
+  </div>
+</section>
+
 <section id="api" hidden>
   <div class="card">
     <h2>HTTP API</h2>
@@ -1283,9 +1511,10 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','stats','files','assistant','api'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','stats','files','assistant','api'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='tools') loadList();
+  if(t==='mp3') loadMp3();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
   if(t==='files') loadFs(window._fsPath||'/');
@@ -1391,16 +1620,44 @@ async function upload(ev){
   const f=document.getElementById('file').files[0]; if(!f){alert('Pick a file');return false;}
   const fd=new FormData(); fd.append('file',f);
   const name=document.getElementById('name').value.trim();
-  try{
-    const r=await fetch('/api/audio'+(name?('?name='+encodeURIComponent(name)):''),{method:'POST',body:fd});
-    const d=await r.json();
-    if(!d.ok){alert('Upload failed: '+(d.error||'?'));return false;}
-    flash();
-    if(d.name) await play(d.name);
-    loadList();
-  }catch(e){alert('Upload error');}
+  const url='/api/audio'+(name?('?name='+encodeURIComponent(name)):'');
+  const prog=document.getElementById('upProg'), bar=document.getElementById('upBar'), pct=document.getElementById('upPct');
+  prog.style.display='block'; bar.style.width='0%'; pct.textContent='0%';
+  await new Promise((resolve)=>{
+    const xhr=new XMLHttpRequest(); xhr.open('POST', url);
+    xhr.upload.onprogress=e=>{ if(e.lengthComputable){ const p=Math.round(e.loaded*100/e.total); bar.style.width=p+'%'; pct.textContent=p+'%'; } };
+    xhr.onload=async ()=>{
+      try{ const d=JSON.parse(xhr.responseText); if(!d.ok){ alert('Upload failed: '+(d.error||'?')); prog.style.display='none'; resolve(); return; } }catch(e){}
+      pct.textContent='converting...';
+      const iv=setInterval(async ()=>{
+        try{ const s=await (await fetch('/api/audio/status')).json();
+          if(s.state===1){ bar.style.width=(s.pct||0)+'%'; pct.textContent='converting '+(s.pct||0)+'%'; }
+          else { clearInterval(iv); bar.style.width='100%'; pct.textContent='done'; flash(); if(name) play(name); loadList(); setTimeout(()=>{prog.style.display='none';},1200); resolve(); }
+        }catch(e){ clearInterval(iv); resolve(); }
+      },400);
+      setTimeout(()=>{ clearInterval(iv); resolve(); },25000);
+    };
+    xhr.onerror=()=>{ alert('Upload error'); prog.style.display='none'; resolve(); };
+    xhr.send(fd);
+  });
   return false;
 }
+async function loadMp3(){
+  const path=(document.getElementById('mp3Path')||{}).value||'/Music';
+  const el=document.getElementById('mp3List'); if(!el) return;
+  el.innerHTML='<p class="muted">loading...</p>';
+  try{
+    let d=await (await fetch('/api/music/list?path='+encodeURIComponent(path))).json();
+    if(!Array.isArray(d)||!d.length){ const p2=path==='/musics'?'/Music':'/musics'; d=await (await fetch('/api/music/list?path='+encodeURIComponent(p2))).json(); }
+    if(!Array.isArray(d)||!d.length){ el.innerHTML='<p class="muted">no tracks</p>'; return; }
+    el.innerHTML='';
+    d.forEach(t=>{ const row=document.createElement('div'); row.className='item';
+      row.innerHTML='<span class="nm">'+t.name+'</span><span class="btns"><button class="play" onclick="mp3Play(\''+path+'/'+t.name+'\')">Play</button></span>';
+      el.appendChild(row); });
+  }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
+}
+async function mp3Play(p){ const v=+((document.getElementById('mp3Vol')||{}).value||60); try{ await fetch('/api/music/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,volume:v})}); document.getElementById('mp3Now').textContent=p.split('/').pop(); }catch(e){} }
+async function mp3Stop(){ try{ await fetch('/api/music/stop',{method:'POST'}); document.getElementById('mp3Now').textContent='-'; }catch(e){} }
 async function loadFs(path){
   window._fsPath = path || '/';
   const lbl=document.getElementById('fsPathLbl'); if(lbl) lbl.textContent=window._fsPath;
