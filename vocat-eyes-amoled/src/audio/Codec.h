@@ -13,6 +13,7 @@ class Codec {
   bool paOn() const { return pa_; }
   uint8_t readVolume();  // read back the ES8311 DAC volume register (0xFF = read error)
   uint8_t readReg(uint8_t reg);  // read any ES8311 register (0xFF = error)
+  uint8_t volumeReg() const { return volReg_; }  // last value written (0xFF = write failed)
   void setMute(bool on);
   void enablePa(bool on);
   bool ok() const { return ok_; }
@@ -20,9 +21,12 @@ class Codec {
  private:
   bool initDac();
   bool initAdc();
+  bool setSampleRate(uint32_t rate);  // MCLK = 256 x rate
+  uint8_t pctToReg(uint8_t percent);  // ES8311 DAC volume register from 0..100
   bool wr(uint8_t addr, uint8_t reg, uint8_t v);
   bool rd(uint8_t addr, uint8_t reg, uint8_t &v);
   uint8_t vol_ = 0;
+  uint8_t volReg_ = 0;  // last value written to reg 0x32 (0xFF = write failed)
   bool ok_ = false;
   bool pa_ = false;
 };

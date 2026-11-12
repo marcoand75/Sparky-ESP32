@@ -30,19 +30,30 @@ i2s_chan_handle_t txChan = nullptr, rxChan = nullptr;
 int16_t stereoFrame[2 * 320];  // stereo frames for output
 uint32_t gWritten = 0;         // frames accepted by the I2S DMA
 uint32_t gTimeouts = 0;        // writes that timed out (DMA stuck)
+uint32_t gReads = 0;           // successful DMA reads (microphone)
+uint32_t gPeak = 0;            // largest absolute sample seen on RX since boot
+int16_t gLastIn = 0;           // last raw RX sample, for diagnostics
 }  // namespace
 
 bool AudioIo::begin() {
-  // Full-duplex I2S on single controller (I2S_NUM_0)
-  // TX: stereo output to ES8311 DAC
-  // RX: mono input from ES8311 ADC
-  // This matches the reference project's hal_board implementation
-  
-  i2s_chan_config_t chanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  // Full-duplex I2S on the board's controller.
+  //
+  // The Waveshare BSP (and every vendor ES8311 example) drives this codec from
+  // I2S_NUM_1 (CONFIG_BSP_I2S_NUM = 1), and ESP_I2S's begin() defaults to
+  // port 0 when none is set. The peripheral index is not cosmetic: with the
+  // wrong port the MCLK/BCLK/WS pins are still claimed, the ES8311 is still a
+  // slave, and the DMA still runs, but the codec never locks onto a frame
+  // clock that matches its own dividers, so the analog output is silent even
+  // though "written frames" keeps climbing. Use I2S_NUM_1.
+  //
+  // Channels are kept open after this call: the ES8311 codec itself is not
+  // (re)programmed afterwards, so unlike esp_codec_dev there is no open/close
+  // pair that would disable the channels behind our back.
+  i2s_chan_config_t chanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
   chanCfg.auto_clear = true;
   chanCfg.dma_desc_num = 6;
   chanCfg.dma_frame_num = 320;
-  
+
   if (i2s_new_channel(&chanCfg, &txChan, &rxChan) != ESP_OK) {
     Serial.println("I2S: failed to create channels");
     return false;
@@ -66,7 +77,7 @@ bool AudioIo::begin() {
     },
   };
 
-  // Configure TX for stereo output
+  // Configure TX for stereo output (BCLK/WS/LRCK must match the codec's 64 x fs)
   stdCfg.slot_cfg.slot_mode = I2S_SLOT_MODE_STEREO;
   stdCfg.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
   if (i2s_channel_init_std_mode(txChan, &stdCfg) != ESP_OK) {
@@ -74,7 +85,9 @@ bool AudioIo::begin() {
     return false;
   }
 
-  // Configure RX for mono input
+  // Configure RX as mono on the SAME controller. A std-mode channel takes its
+  // slot count from slot_mode, not from a separate TDM setting, so "mono" here
+  // really means one 16-bit slot per frame.
   stdCfg.slot_cfg.slot_mode = I2S_SLOT_MODE_MONO;
   stdCfg.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;
   if (i2s_channel_init_std_mode(rxChan, &stdCfg) != ESP_OK) {
@@ -99,10 +112,18 @@ bool AudioIo::begin() {
 size_t AudioIo::readMono(int16_t *out, size_t frames) {
   if (!ok_) return 0;
   size_t got = 0;
-  // Read mono samples directly (16-bit, 1 channel)
-  esp_err_t ret = i2s_channel_read(rxChan, out, frames * sizeof(int16_t), &got, portMAX_DELAY);
-  if (ret != ESP_OK) return 0;
-  return got / sizeof(int16_t);
+  // Read mono samples directly (16-bit, 1 channel). Bounded so a silent ADC
+  // (or a codec that never starts) cannot block the listener task forever.
+  esp_err_t ret = i2s_channel_read(rxChan, out, frames * sizeof(int16_t), &got, pdMS_TO_TICKS(200));
+  if (ret != ESP_OK || got == 0) return 0;
+  gReads++;
+  size_t n = got / sizeof(int16_t);
+  for (size_t i = 0; i < n; i++) {
+    uint32_t a = (uint32_t)(out[i] < 0 ? -out[i] : out[i]);
+    if (a > gPeak) gPeak = a;
+  }
+  gLastIn = out[n - 1];
+  return n;
 }
 
 size_t AudioIo::read4(int16_t *out4, size_t frames) {
@@ -144,4 +165,7 @@ size_t AudioIo::writeMono(const int16_t *mono, size_t n) {
 
 uint32_t AudioIo::writtenFrames() { return gWritten; }
 uint32_t AudioIo::writeTimeouts() { return gTimeouts; }
+uint32_t AudioIo::readFrames() { return gReads; }
+uint32_t AudioIo::peakSample() { return gPeak; }
+int16_t AudioIo::lastSample() { return gLastIn; }
 #endif

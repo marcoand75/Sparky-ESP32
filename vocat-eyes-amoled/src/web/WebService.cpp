@@ -19,6 +19,7 @@
 #include "../audio/Codec.h"
 #include "../voice/GeminiLive.h"
 #include "ChartJs.h"
+#include "../../secrets.h"
 #define MINIMP3_IMPLEMENTATION
 #include <minimp3.h>
 
@@ -571,17 +572,23 @@ static const char *contentTypeFor(const String &name) {
 
 static void handleFsList() {
   String sp = fsPath(server->arg("path"));
-  String out = "[";
   if (!sp.length()) {
     sendJson(400, "{\"error\":\"bad path\"}");
     return;
   }
+  // Report a missing card instead of a generic "not found": otherwise an absent
+  // SD and an empty folder look the same from the UI.
+  if (!SD_MMC.cardSize()) {
+    sendJson(503, "{\"error\":\"SD card not mounted\"}");
+    return;
+  }
   File dir = SD_MMC.open(sp);
   if (!dir || !dir.isDirectory()) {
-    dir.close();
+    if (dir) dir.close();
     sendJson(404, "{\"error\":\"not found\"}");
     return;
   }
+  String out = "[";
   bool first = true;
   for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
     String name = f.name();
@@ -890,11 +897,13 @@ static bool extractCover(const String &mp3Path, const String &jpgPath) {
   }
   uint32_t tagSize = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
   // The 10-byte ID3 header was already consumed, so `tag` holds the frames only.
+  // 512 KB covers the tags found on real albums (200-400 KB with a full-size
+  // cover); the earlier 200 KB cap truncated this one and silently lost the art.
   uint32_t tagEnd = tagSize;
   uint32_t fszAll = fi.size();
   if (tagEnd > fszAll) tagEnd = fszAll;
-  if (tagEnd > 200u * 1024) tagEnd = 200u * 1024;
-  uint8_t *tag = (uint8_t *)ps_malloc(tagEnd);  // PSRAM: the tag can be ~100 KB
+  if (tagEnd > 512u * 1024) tagEnd = 512u * 1024;
+  uint8_t *tag = (uint8_t *)ps_malloc(tagEnd);  // PSRAM: the tag can be ~400 KB
   if (!tag) {
     fi.close();
     return false;
@@ -948,6 +957,18 @@ static void musicTask(void *arg) {
     gMusicName[0] = 0;
     vTaskDelete(nullptr);
   }
+  // Album art: extracted here, off the HTTP handler. Reading a large ID3 tag
+  // takes seconds on the one-bit SD bus, and it used to block the "Play"
+  // request (and the face) for that whole time.
+  {
+    int dot = String(gMusicPath).lastIndexOf('.');
+    String cover = (dot > 0 ? String(gMusicPath).substring(0, dot) : String(gMusicPath)) + ".jpg";
+    if (!SD_MMC.exists(cover)) extractCover(gMusicPath, cover);
+    if (SD_MMC.exists(cover)) {
+      gMusicCover = cover;
+      Serial.printf("music: cover %s\n", cover.c_str());
+    }
+  }
   mp3dec_t dec;
   mp3dec_init(&dec);
   // Skip an ID3v2 tag at the start (the low-level decoder expects raw frames).
@@ -971,6 +992,7 @@ static void musicTask(void *arg) {
   static int16_t outBuf[512];
   uint32_t outN = 0;
   bool firstRead = true;
+  uint32_t frames = 0, resync = 0;
   while (gMusicPlaying && f.position() < f.size()) {
     if (player_->queuedSeconds() > 1.5f) {
       vTaskDelay(pdMS_TO_TICKS(20));  // let the player drain
@@ -982,28 +1004,39 @@ static void musicTask(void *arg) {
       if (bufLen == 0) break;
       if (firstRead) {
         firstRead = false;
-        Serial.printf("music: size %llu, read %u\n", (unsigned long long)f.size(), (unsigned)bufLen);
+        Serial.printf("music: size %llu, read %u, first %02X %02X %02X %02X\n", (unsigned long long)f.size(),
+                      (unsigned)bufLen, inBuf[0], inBuf[1], inBuf[2], inBuf[3]);
       }
     }
     mp3dec_frame_info_t info;
     int samples = mp3dec_decode_frame(&dec, inBuf + bufPos, (int)(bufLen - bufPos), pcm, &info);
-    if (samples > 0 && info.frame_bytes > 0 && (uint32_t)info.frame_bytes <= (bufLen - bufPos)) {
+    // A frame can be consumed with zero samples: the Xing/Info header frame, a
+    // broken frame, or a partial frame at the end of the buffer. The whole frame
+    // must still be skipped, otherwise the next call re-reads its bytes one at a
+    // time and the stream desyncs for hundreds of kilobytes.
+    bool whole = info.frame_bytes > 0 && (uint32_t)info.frame_bytes <= (bufLen - bufPos);
+    if (whole) {
       bufPos += info.frame_bytes;
+      if (samples > 0) frames++;
+    } else if (info.frame_bytes > 0 && (uint32_t)info.frame_bytes > (bufLen - bufPos)) {
+      // frame spans the read boundary: keep the tail and read more
+      memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
+      bufLen -= bufPos;
+      bufPos = 0;
+      size_t n = f.read(inBuf + bufLen, sizeof(inBuf) - bufLen);
+      if (n == 0) break;
+      bufLen += n;
     } else {
-      if (info.frame_bytes > 0 && (uint32_t)info.frame_bytes > (bufLen - bufPos)) {
-        // frame spans the read boundary: keep the tail and read more
-        memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
-        bufLen -= bufPos;
-        bufPos = 0;
-        size_t n = f.read(inBuf + bufLen, sizeof(inBuf) - bufLen);
-        if (n == 0) break;
-        bufLen += n;
-      } else {
-        bufPos++;                       // no frame: resync by skipping a byte
-        if ((bufPos & 0x3ff) == 0) vTaskDelay(1);  // yield every ~1 KB
-      }
-      continue;
+      bufPos++;                       // no frame at all: resync by skipping a byte
+      resync++;
+      // One line every ~16 KB skipped: enough to see a broken stream, quiet
+      // enough not to flood the console (a normal file resyncs a few bytes
+      // per frame).
+      if ((resync & 0x3fff) == 0)
+        Serial.printf("music: resynced %u bytes, %u frames decoded\n", (unsigned)resync, (unsigned)frames);
+      if ((bufPos & 0x3ff) == 0) vTaskDelay(1);  // yield every ~1 KB
     }
+    if (samples <= 0) continue;
     if (info.hz < 8000) continue;
     step = (double)info.hz / 16000.0;
     uint16_t ch = info.channels ? info.channels : 1;
@@ -1032,9 +1065,10 @@ static void musicTask(void *arg) {
   }
   if (outN) player_->push16k(outBuf, outN);
   f.close();
+  Serial.printf("music: end (%u frames, %u resync, %llu samples)\n", (unsigned)frames, (unsigned)resync,
+                (unsigned long long)k);
   gMusicPlaying = false;
   gMusicName[0] = 0;
-  Serial.println("music: end");
   vTaskDelete(nullptr);
 }
 
@@ -1049,12 +1083,11 @@ static bool musicPlay(const String &path, int vol) {
   strncpy(gMusicName, path.c_str() + (s >= 0 ? s + 1 : 0), sizeof(gMusicName) - 1);
   gMusicName[sizeof(gMusicName) - 1] = 0;
   if (vol >= 0 && codec_) codec_->setVolume((uint8_t)constrain(vol, 0, 100));
-  // Extract the album cover (ID3 APIC) if present.
-  int dot = path.lastIndexOf('.');
-  String cover = (dot > 0 ? path.substring(0, dot) : path) + ".jpg";
-  if (!SD_MMC.exists(cover)) extractCover(path, cover);
-  gMusicCover = SD_MMC.exists(cover) ? cover : "";
-  Serial.printf("music: cover %s (%s)\n", gMusicCover.c_str(), gMusicCover.length() ? "yes" : "none");
+  // The album art is extracted inside the music task, not here: reading a
+  // ~200 KB ID3 tag over the one-bit SD bus takes seconds, and doing it in the
+  // HTTP handler made "Play" look like a hang. gMusicCover starts empty and
+  // the face falls back to the now-playing screen until it is ready.
+  gMusicCover = "";
   gMusicPlaying = true;
   if (xTaskCreatePinnedToCore(musicTask, "music", 65536, nullptr, 1, &gMusicTask, 1) != pdPASS) {
     gMusicPlaying = false;
@@ -1121,6 +1154,7 @@ static void handleAudioDiag() {
   doc["pa"] = codec_ ? codec_->paOn() : false;
   doc["vol"] = codec_ ? (int)codec_->volume() : 0;
   doc["volReg"] = codec_ ? (int)codec_->readVolume() : -1;
+  doc["volWrote"] = codec_ ? (int)codec_->volumeReg() : -1;  // what was actually written
   doc["dacPower"] = codec_ ? codec_->readReg(0x12) : -1;  // bit0: DAC power
   doc["mute"] = codec_ ? codec_->readReg(0x31) : -1;      // 0x60 = muted
   doc["dout"] = codec_ ? codec_->readReg(0x13) : -1;      // DAC output routing
@@ -1129,6 +1163,10 @@ static void handleAudioDiag() {
   doc["queuedSec"] = player_ ? player_->queuedSeconds() : 0;
   doc["i2sWritten"] = AudioIo::writtenFrames();
   doc["i2sTimeouts"] = AudioIo::writeTimeouts();
+  doc["i2sReads"] = AudioIo::readFrames();
+  doc["rxPeak"] = (int)AudioIo::peakSample();
+  doc["rxLast"] = (int)AudioIo::lastSample();
+  doc["codecOk"] = codec_ ? codec_->ok() : false;
   doc["clip"] = playingName_;
   doc["music"] = gMusicName;
   String out;
@@ -1272,6 +1310,7 @@ static void handleAssistantVerify() {
   String url = doc["url"] | "";
   String key = doc["key"] | "";
   String path = doc["path"] | "/models";
+  if (!key.length() && url.indexOf("googleapis") >= 0) key = GEMINI_API_KEY;
   String body;
   int code = 0;
   bool ok = url.length() ? httpGetJson(url, path, key, body, code, url.indexOf("googleapis") >= 0) : false;
@@ -1286,6 +1325,7 @@ static void handleAssistantModels() {
   }
   String url = doc["url"] | "";
   String key = doc["key"] | "";
+  if (!key.length() && url.indexOf("googleapis") >= 0) key = GEMINI_API_KEY;
   String body;
   int code = 0;
   if (!url.length() || !httpGetJson(url, "/models", key, body, code)) {
@@ -1320,108 +1360,9 @@ static void handleAssistantStop() {
   sendJson(200, "{\"ok\":true}");
 }
 
-// ---- chat (text) ---------------------------------------------------------------------
-static bool httpPostJson(const String &url, const String &body, String &resp, const String &key = "",
-                         bool keyInQuery = false) {
-  int p = url.indexOf("://");
-  if (p < 0) return false;
-  bool https = url.substring(0, p) == "https";
-  String rest = url.substring(p + 3);
-  String host = rest, base = "";
-  int sl = rest.indexOf('/');
-  if (sl >= 0) {
-    host = rest.substring(0, sl);
-    base = rest.substring(sl);
-  }
-  while (base.endsWith("/")) base.remove(base.length() - 1);
-  String full = base;
-  if (keyInQuery && key.length()) {
-    String sep = full.indexOf('?') >= 0 ? "&" : "?";
-    full += sep + "key=" + key;
-  }
-  WiFiClientSecure *wc = new WiFiClientSecure();
-  if (https) wc->setInsecure();
-  wc->setTimeout(12000);
-  if (!wc->connect(host.c_str(), https ? 443 : 80)) {
-    delete wc;
-    return false;
-  }
-  if (keyInQuery)
-    wc->printf(
-        "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\nContent-Length: "
-        "%u\r\nConnection: close\r\n\r\n%s",
-        full.c_str(), host.c_str(), (unsigned)body.length(), body.c_str());
-  else
-    wc->printf(
-        "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAuthorization: Bearer %s\r\nContent-Type: "
-        "application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s",
-        full.c_str(), host.c_str(), key.c_str(), (unsigned)body.length(), body.c_str());
-  unsigned long t0 = millis();
-  while (!wc->available() && millis() - t0 < 12000) delay(5);
-  String r = wc->readString();
-  delete wc;
-  int sp = r.indexOf(' ');
-  int code = sp >= 0 ? r.substring(sp + 1).toInt() : 0;
-  int hdr = r.indexOf("\r\n\r\n");
-  resp = hdr >= 0 ? r.substring(hdr + 4) : r;
-  return code == 200;
-}
-
-static void handleChat() {
-  JsonDocument doc;
-  if (deserializeJson(doc, server->arg("plain")) || !doc["text"].is<const char *>()) {
-    sendJson(400, "{\"reply\":\"text required\"}");
-    return;
-  }
-  String text = doc["text"].as<const char *>();
-  String activeId = nvsGet("assist", "active", "gemini");
-  String reply = "error";
-  if (activeId == "gemini" || activeId.length() == 0) {
-    String key = nvsGet("assist", "gkey");
-    if (!key.length()) {
-      sendJson(400, "{\"reply\":\"no API key configured\"}");
-      return;
-    }
-    String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
-    String body = "{\"contents\":[{\"parts\":[{\"text\":\"" + text + "\"}]}]}";
-    String resp;
-    if (httpPostJson(url, body, resp, key, true)) {
-      JsonDocument rd;
-      if (!deserializeJson(rd, resp)) {
-        JsonVariant parts = rd["candidates"][0]["content"]["parts"];
-        if (parts.is<JsonArray>() && parts.as<JsonArray>().size() > 0) reply = parts.as<JsonArray>()[0]["text"] | "";
-      }
-    }
-  } else {
-    // Custom OpenAI-compatible profile.
-    JsonDocument pd;
-    if (!deserializeJson(pd, nvsGet("assist", "prof", "[]"))) {
-      for (JsonObject p : pd.as<JsonArray>()) {
-        if (String(p["id"] | "") != activeId) continue;
-        String chatUrl = p["chatUrl"] | "";
-        String chatKey = p["chatKey"] | "";
-        String model = p["model"] | "";
-        if (!chatUrl.length()) {
-          sendJson(400, "{\"reply\":\"chat URL not set\"}");
-          return;
-        }
-        String body = "{\"model\":\"" + model + "\",\"messages\":[{\"role\":\"user\",\"content\":\"" + text + "\"}]}";
-        String resp;
-        if (httpPostJson(chatUrl + "/chat/completions", body, resp, chatKey, false)) {
-          JsonDocument rd;
-          if (!deserializeJson(rd, resp)) reply = rd["choices"][0]["message"]["content"] | "";
-        }
-        break;
-      }
-    }
-  }
-  JsonDocument od;
-  od["reply"] = reply;
-  String out;
-  serializeJson(od, out);
-  Metrics::log("assistant", "chat");
-  sendJson(200, out);
-}
+// NOTE: the blocking HTTPS POST (Gemini/OpenAI chat) is disabled: it stalls the
+// loop on the ESP32. The Assistant config/verify/models/start/stop remain.
+// The Chat tab is a placeholder for a future non-blocking streaming client.
 
 // One-time migration: uploaded clips LittleFS -> SD /voki/audio, and the SD
 // music library /musics -> /voki/music.
@@ -1497,7 +1438,6 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/assistant/models", HTTP_POST, handleAssistantModels);
   server->on("/api/assistant/start", HTTP_POST, handleAssistantStart);
   server->on("/api/assistant/stop", HTTP_POST, handleAssistantStop);
-  server->on("/api/chat", HTTP_POST, handleChat);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
   server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
   server->on("/api/audio/list", handleApiAudioList);
@@ -1785,13 +1725,11 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 
 <section id="chat" hidden>
   <div class="card">
-    <h2>Chat (test)</h2>
-    <div id="chatLog" style="max-height:320px;overflow-y:auto"></div>
-    <form onsubmit="return sendChat(event)" style="display:flex;gap:8px;margin-top:10px">
-      <input id="chatInput" type="text" placeholder="Type a message..." style="flex:1">
-      <button type="submit">Send</button>
-    </form>
-    <p class="muted">Uses the Gemini REST API with the configured key (Settings → Assistant).</p>
+    <h2>Chat</h2>
+    <p class="muted">Text chat is disabled: the HTTPS call from the device stalls the
+      main loop (the display freezes and the face stops). Use the Assistant tab to
+      configure a profile and start a voice conversation with the local model or
+      Gemini Live.</p>
   </div>
 </section>
 
@@ -2010,16 +1948,6 @@ async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'
 function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asSttModel','asTtsUrl','asTtsModel'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
 function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; document.getElementById('asSttModel').value=p.sttModel||''; document.getElementById('asTtsUrl').value=p.ttsUrl||''; document.getElementById('asTtsModel').value=p.ttsModel||''; const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
-async function sendChat(ev){
-  if(ev) ev.preventDefault();
-  const t=document.getElementById('chatInput').value.trim(); if(!t) return false;
-  const log=document.getElementById('chatLog');
-  log.innerHTML+='<div class="row"><span>you</span><span>'+t+'</span></div>';
-  document.getElementById('chatInput').value='';
-  try{ const r=await (await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})})).json(); log.innerHTML+='<div class="row"><span>bot</span><span>'+(r.reply||'')+'</span></div>'; }
-  catch(e){ log.innerHTML+='<div class="row"><span>err</span><span>request failed</span></div>'; }
-  log.scrollTop=log.scrollHeight; return false;
-}
 async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); }catch(e){} }
 setInterval(refreshHdr,5000); refreshHdr();
 load();

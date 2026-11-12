@@ -118,6 +118,18 @@ bool GeminiLive::begin(Player *player, Listener *listener) {
   player_ = player;
   listener_ = listener;
   self = this;
+  // The key typed on the web Assistant tab is stored in NVS and survives a
+  // reboot: load it here, otherwise the saved key is only used by the config
+  // endpoints and a restart silently falls back to secrets.h.
+  if (!apiKey_.length()) {
+    Preferences prefs;
+    if (prefs.begin("assist", true)) {
+      String k = prefs.getString("gkey", "");
+      prefs.end();
+      if (k.length()) apiKey_ = k;
+    }
+  }
+  if (!apiKey_.length()) apiKey_ = GEMINI_API_KEY;
   // the network: what was typed on the glass, or else secrets.h
   strncpy(ssid_, WIFI_SSID, sizeof(ssid_) - 1);
   strncpy(pass_, WIFI_PASS, sizeof(pass_) - 1);
@@ -242,7 +254,7 @@ void GeminiLive::probe() {
     Serial.printf("probe: error %d %s\n", e, buf);
     return;
   }
-  String req = String("GET ") + PATH + GEMINI_API_KEY + " HTTP/1.1\r\n";
+  String req = String("GET ") + PATH + apiKey_ + " HTTP/1.1\r\n";
   req += String("Host: ") + HOST + "\r\n";
   req += "Upgrade: websocket\r\nConnection: Upgrade\r\n";
   req += "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
@@ -284,7 +296,7 @@ bool GeminiLive::openSession() {
     ws = new WebSocketsClient();
     ws->onEvent(wsEvent);
   }
-  String url = String("wss://") + HOST + PATH + GEMINI_API_KEY;
+  String url = String("wss://") + HOST + PATH + apiKey_;
   emit(TE_CONNECTING, "", "");
   closeText_[0] = 0;
   // the certificate check needs the real date: wait for NTP a little, if it is not there yet

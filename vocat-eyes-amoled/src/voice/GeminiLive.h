@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <WString.h>
 #include <WebSockets.h>
 
 class Player;
@@ -46,6 +47,9 @@ class GeminiLive {
     // Used from the next session on.
     void setVoice(const char *name) { voice_ = name; }
     void setIdleEndMs(uint32_t ms) { idleEndMs_ = ms; }
+    // Runtime-configurable Gemini API key (web Assistant tab). Empty = use secrets.h.
+    void setApiKey(const char *k) { apiKey_ = k; }
+    const char *apiKey() const { return apiKey_.c_str(); }
 
     void start();  // connects (Wi-Fi first, if needed) and listens
     void stop();   // closes the session
@@ -87,6 +91,7 @@ void onMessage(const char *data, size_t len);
     const char *prompt_ = "";
     const char *tools_ = "[]";
     const char *voice_ = "Puck";
+    String apiKey_;  // runtime Gemini API key (defaults to GEMINI_API_KEY)
     uint32_t idleEndMs_ = 20000;
     volatile bool want_ = false, active_ = false, connected_ = false, setupDone_ = false;
     void *events_ = nullptr;  // queue of TalkEvent

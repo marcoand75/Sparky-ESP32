@@ -1,5 +1,7 @@
-// The I2S bus for ES8311: standard stereo stream out to the DAC and mono stream in from the ADC,
-// both at AUDIO_RATE (16 kHz) and 16 bit. Also supports TDM 4-channel input from ES7210 microphones.
+// The I2S bus for ES8311: 16-bit stereo output to the DAC and mono input from the
+// ADC, both at AUDIO_RATE (16 kHz). The same controller (I2S_NUM_1) is configured
+// once for both channels; std-mode RX takes one slot per frame.
+// The mic is single-ended (ES8311 ADC), not a TDM array.
 #ifndef AUDIO_AUDIOIO_H
 #define AUDIO_AUDIOIO_H
 
@@ -19,6 +21,9 @@ class AudioIo {
   // Diagnostics: frames accepted by the I2S DMA and how many writes timed out.
   static uint32_t writtenFrames();
   static uint32_t writeTimeouts();
+  static uint32_t readFrames();  // successful DMA reads (microphone alive)
+  static uint32_t peakSample();  // largest |sample| seen on RX (0 = digital silence)
+  static int16_t lastSample();   // last raw RX sample
   bool ok() const { return ok_; }
 
  private:
