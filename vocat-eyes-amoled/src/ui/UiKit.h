@@ -19,6 +19,8 @@ enum Icon : uint8_t {
   ICON_ASSISTANT,
   ICON_CHECK,
   ICON_ANDROID,
+  ICON_MUSIC,
+  ICON_SHUFFLE,
 };
 
 // Black page + a card-coloured surface from the top of the screen to the bottom.

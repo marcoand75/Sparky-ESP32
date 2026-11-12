@@ -96,6 +96,9 @@
 #define BTN_RIGHT_X       (LCD_WIDTH - 40)  // right button center X
 #define BTN_Y             (LCD_HEIGHT - BTN_BAR_HEIGHT / 2)
 #define BTN_RADIUS        20                // button touch radius
+// Three on-glass buttons: previous / confirm / next. They are the way to drive
+// every menu without touching the list itself.
+#define BTN_MID_X         (LCD_WIDTH / 2)   // confirm button center X
 
 // ---- Physical side buttons (Waveshare ESP32-S3-Touch-AMOLED-1.8 V2) --------------
 // BOOT button  -> GPIO0, active LOW, external pull-up (also the download strap).

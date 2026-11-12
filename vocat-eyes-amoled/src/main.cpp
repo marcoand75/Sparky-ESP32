@@ -38,6 +38,7 @@
 #include "ui/UiTheme.h"
 #include "ui/UiKit.h"
 #include "ui/Launcher.h"
+#include "ui/MusicScreen.h"
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
@@ -64,6 +65,7 @@ SettingsScreen settingsScreen;
 Launcher launcher;
 AssistantScreen assistantScreen;
 DiagnosticsScreen diagScreen;
+MusicScreen musicScreen;
 
 static uint32_t gBootMs = 0;       // for the uptime line of the diagnostics screen
 static bool gLcdOk = false;        // the display answered at start
@@ -160,6 +162,12 @@ static void runCommand(char *line) {
     gemini.probe();
   } else if (!strcmp(line, "settings")) {
     settingsScreen.open();
+  } else if (!strcmp(line, "music")) {
+    musicScreen.open();  // the MP3 player
+  } else if (!strcmp(line, "mtoggle")) {
+    musicScreen.toggle();  // play / pause
+  } else if (!strcmp(line, "mnext")) {
+    musicScreen.next();
   } else if (!strcmp(line, "launcher")) {
     launcher.open();  // same as a long press on a side button
   } else if (!strcmp(line, "home")) {
@@ -333,6 +341,13 @@ static void applySetting(SettingsScreen::Item item) {
   }
 }
 
+// The player's volume: a short press on a side button, while the player is open.
+static void musicVolume(int delta) {
+  settings.volume = (uint8_t)constrain((int)settings.volume + delta, 0, 100);
+  applySetting(SettingsScreen::VOLUME);
+  settings.save();
+}
+
 // Apply settings coming from the web UI (Settings are already in NVS at this point).
 static void applyWebSettings(const Settings &s) {
   settings = s;
@@ -355,6 +370,7 @@ static void closeAllApps() {
   settingsScreen.close();
   assistantScreen.close();
   diagScreen.close();
+  musicScreen.close();
   wifiSetup.cancel();
   brain.dismissInfo();
 }
@@ -370,34 +386,41 @@ static void openApp(Launcher::AppId id) {
       break;
     case Launcher::APP_SETTINGS: settingsScreen.open(); break;
     case Launcher::APP_ASSISTANT: assistantScreen.open(); break;
+    case Launcher::APP_MUSIC: musicScreen.open(); break;
     case Launcher::APP_DIAGNOSTICS: diagScreen.open(); break;
     default: break;
   }
 }
 
-// The two touch buttons at the bottom of the glass. They have to be drawn,
-// otherwise there is nothing on the screen the user can aim at.
+// The three touch buttons at the bottom of the glass: previous, confirm, next.
+// They are the way to drive every menu without touching the list itself.
 static void drawTouchButtons(Canvas &c, TouchButton hot) {
-  const float r = BTN_RADIUS / FU_PX;  // touch radius in face units
+  const float r = BTN_RADIUS / FU_PX;         // touch radius in face units
   const float t = r * 0.16f;                  // ring thickness
   const float d = r * 0.42f;                  // arrow size
 
-  struct Btn { int16_t px; bool left; };
-  const Btn btns[2] = {{BTN_LEFT_X, true}, {BTN_RIGHT_X, false}};
+  struct Btn {
+    int16_t px;
+    TouchButton id;
+  };
+  const Btn btns[3] = {{BTN_LEFT_X, BTN_LEFT}, {BTN_MID_X, BTN_OK}, {BTN_RIGHT_X, BTN_RIGHT}};
 
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < 3; i++) {
     float x = Canvas::fromPxX(btns[i].px);
     float y = Canvas::fromPxY(BTN_Y);
-    bool on = (hot == (btns[i].left ? BTN_LEFT : BTN_RIGHT));
+    bool on = (hot == btns[i].id);
+    Rgb ink = on ? INK_CYAN : INK_WHITE;
 
     c.fillCircle(x, y, r, Paint(INK_BLACK, 0.45f));
-    c.ring(x, y, r, t, Paint(on ? INK_CYAN : INK_WHITE, on ? 1.0f : 0.70f));
-    if (btns[i].left) {
-      c.fillTriangle(x + d, y - d, x + d, y + d, x - d, y,
-                     Paint(on ? INK_CYAN : INK_WHITE, on ? 1.0f : 0.85f));
+    c.ring(x, y, r, t, Paint(ink, on ? 1.0f : 0.70f));
+    if (btns[i].id == BTN_LEFT) {
+      c.fillTriangle(x + d, y - d, x + d, y + d, x - d, y, Paint(ink, on ? 1.0f : 0.85f));
+    } else if (btns[i].id == BTN_RIGHT) {
+      c.fillTriangle(x - d, y - d, x - d, y + d, x + d, y, Paint(ink, on ? 1.0f : 0.85f));
     } else {
-      c.fillTriangle(x - d, y - d, x - d, y + d, x + d, y,
-                     Paint(on ? INK_CYAN : INK_WHITE, on ? 1.0f : 0.85f));
+      // confirm: a tick
+      c.thickLine(x - d * 0.80f, y + d * 0.05f, x - d * 0.15f, y + d * 0.70f, r * 0.24f, Paint(ink, 0.95f));
+      c.thickLine(x - d * 0.15f, y + d * 0.70f, x + d * 0.85f, y - d * 0.65f, r * 0.24f, Paint(ink, 0.95f));
     }
   }
 }
@@ -564,10 +587,16 @@ void loop() {
 
   sensors.update(now);
   const SensorState &s = sensors.state();
-  // Playback: custom face + title (or the MP3 cover), Brain/Face/acts paused;
-  // a touch stops it.
+  // The web page started an MP3: the on-glass player takes over. It opens once per
+  // start, so closing it does not bring it back while the song goes on.
+  static bool wasMusic = false;
+  bool isMusic = WebService::isMusic();
+  if (isMusic && !wasMusic && !musicScreen.active()) musicScreen.open();
+  wasMusic = isMusic;
+
+  // Uploaded clips (Tools page) keep the simple now-playing face; a touch stops it.
   static String lastCover;
-  if (WebService::isPlaying()) {
+  if (WebService::isPlaying() && !isMusic) {
     if (s.touching) {
       WebService::stopAll();
       Metrics::log("play", "stopped by touch");
@@ -631,7 +660,7 @@ void loop() {
   }
 
   // Which screen is active?
-  enum Ctx { FACE, LAUNCHER, SETTINGS, WIFI, INFO, ASSISTANT, DIAG };
+  enum Ctx { FACE, LAUNCHER, SETTINGS, WIFI, INFO, ASSISTANT, MUSIC, DIAG };
   Ctx ctx = FACE;
   if (wifiSetup.active())
     ctx = WIFI;
@@ -639,6 +668,8 @@ void loop() {
     ctx = SETTINGS;
   else if (assistantScreen.active())
     ctx = ASSISTANT;
+  else if (musicScreen.active())
+    ctx = MUSIC;
   else if (diagScreen.active())
     ctx = DIAG;
   else if (launcher.active())
@@ -685,6 +716,15 @@ void loop() {
       else if (backHome) {
         assistantScreen.close();
         Metrics::log("button", "long press: close assistant");
+      }
+      break;
+    case MUSIC:
+      // The sides keep their meaning (a long press is home); a short one is volume.
+      if (bootShort) musicVolume(-10);
+      else if (pwrShort) musicVolume(10);
+      else if (backHome) {
+        musicScreen.close();
+        Metrics::log("button", "long press: close player");
       }
       break;
     case DIAG:
@@ -748,25 +788,33 @@ void loop() {
     lastBtn = btn;
   }
   if (pressed) {
+    // Left and right move the cursor, the centre one confirms. Going back is the
+    // long press of a side button, on every screen (it also opens the launcher).
     if (btn == BTN_LEFT) {
-      // Left button: back. On the face it is inert: the launcher opens only with a
-      // long press, and a short one must not open anything by surprise.
-      if (ctx == WIFI) wifiSetup.cancel();
-      else if (ctx == SETTINGS) settingsScreen.close();
-      else if (ctx == ASSISTANT) assistantScreen.close();
-      else if (ctx == DIAG) diagScreen.close();
-      else if (ctx == LAUNCHER) launcher.close();
-      else if (ctx == INFO) brain.dismissInfo();
+      if (ctx == LAUNCHER) launcher.move(-1);
+      else if (ctx == SETTINGS) settingsScreen.moveCursor(-1);
+      else if (ctx == ASSISTANT) assistantScreen.move(-1);
+      else if (ctx == MUSIC) musicScreen.prev();
+      else if (ctx == DIAG) diagScreen.move(-1);
       else if (talk.active()) talk.stop();
     } else if (btn == BTN_RIGHT) {
-      // Right button: select / act on the cursor.
-      if (ctx == LAUNCHER) launcher.activate();
-      else if (ctx == ASSISTANT) assistantScreen.activate();
-      else if (ctx == DIAG) diagScreen.activate();
-      else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
-      else if (talk.active()) talk.stop();
+      if (ctx == LAUNCHER) launcher.move(1);
+      else if (ctx == SETTINGS) settingsScreen.moveCursor(1);
+      else if (ctx == ASSISTANT) assistantScreen.move(1);
+      else if (ctx == MUSIC) musicScreen.next();
+      else if (ctx == DIAG) diagScreen.move(1);
       else if (!brain.autonomous()) brain.setAutonomous(true);
       else talk.start("right button");
+    } else if (btn == BTN_OK) {
+      if (ctx == LAUNCHER) launcher.activate();
+      else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
+      else if (ctx == ASSISTANT) assistantScreen.activate();
+      else if (ctx == MUSIC) musicScreen.toggle();
+      else if (ctx == INFO) brain.dismissInfo();
+      else if (ctx == DIAG) diagScreen.move(1);  // read-only page: nothing to confirm
+      else if (ctx == WIFI) { /* the keyboard is touch-driven */ }
+      else if (talk.active()) talk.stop();
+      else talk.start("centre button");
     }
   }
 
@@ -795,6 +843,15 @@ void loop() {
   if (assistantScreen.active()) {
     assistantScreen.update(s, now);
     assistantScreen.draw(canvas, now);
+    drawTouchButtons(canvas, btn);
+    lcd.push(canvas);
+    updateBacklight(s);
+    talk.update(now);
+    return;
+  }
+  if (musicScreen.active()) {
+    musicScreen.update(s, now);
+    musicScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn);
     lcd.push(canvas);
     updateBacklight(s);

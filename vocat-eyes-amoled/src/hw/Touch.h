@@ -12,16 +12,17 @@ struct TouchPoint {
 
 // On-screen button identifiers
 enum TouchButton : uint8_t {
-  BTN_NONE = 0,
-  BTN_LEFT  = 1,   // Left button (e.g., Back/Menu)
-  BTN_RIGHT = 2,   // Right button (e.g., Action/Select)
+  BTN_NONE  = 0,
+  BTN_LEFT  = 1,   // Left button: previous / move up
+  BTN_OK    = 2,   // Centre button: confirm / select / play-pause
+  BTN_RIGHT = 3,   // Right button: next / move down
 };
 
 class Touch {
  public:
   void begin();
   TouchPoint read();
-  // Check if a touch point is over the left or right on-screen button
+  // Check if a touch point is over one of the three on-screen buttons
   static TouchButton hitButton(int16_t x, int16_t y);
 
  private:

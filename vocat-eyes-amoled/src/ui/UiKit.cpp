@@ -96,6 +96,21 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
       c.thickLine(cx + r * 0.5f, cy - r * 0.5f, cx + r * 0.75f, cy - r * 0.95f, r * 0.14f, p);
       break;
     }
+    case ICON_MUSIC: {
+      // A note: head, stem, flag.
+      c.fillEllipse(cx - r * 0.30f, cy + r * 0.42f, r * 0.38f, r * 0.30f, p);
+      c.fillRect(cx - r * 0.02f, cy - r * 0.62f, r * 0.16f, r * 1.05f, p);
+      c.fillTriangle(cx + r * 0.12f, cy - r * 0.62f, cx + r * 0.72f, cy - r * 0.40f, cx + r * 0.12f, cy - r * 0.18f, p);
+      break;
+    }
+    case ICON_SHUFFLE: {
+      // Two crossing arrows.
+      c.thickLine(cx - r * 0.70f, cy - r * 0.45f, cx + r * 0.55f, cy + r * 0.45f, r * 0.18f, p);
+      c.thickLine(cx - r * 0.70f, cy + r * 0.45f, cx + r * 0.55f, cy - r * 0.45f, r * 0.18f, p);
+      c.fillTriangle(cx + r * 0.50f, cy - r * 0.68f, cx + r * 0.86f, cy - r * 0.30f, cx + r * 0.42f, cy - r * 0.24f, p);
+      c.fillTriangle(cx + r * 0.50f, cy + r * 0.68f, cx + r * 0.86f, cy + r * 0.30f, cx + r * 0.42f, cy + r * 0.24f, p);
+      break;
+    }
     default:
       c.fillCircle(cx, cy, r * 0.7f, p);
       break;

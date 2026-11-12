@@ -48,6 +48,19 @@ const char *coverPath();
 // Stop clip playback and any music task.
 void stopAll();
 
+// ---- the MP3 library of the SD card, shared by the web UI and the on-glass player
+int musicCount();                   // playable .mp3 files, rescanned at most every 2 s
+const char *musicNameAt(int i);     // file name ("" when out of range)
+const char *musicPathAt(int i);     // full path on the SD card
+bool musicPlayIndex(int i, int vol);  // vol < 0 = keep the current volume
+bool musicIsPlaying();
+bool isMusic();                      // an MP3 (not an uploaded clip) is playing
+bool musicIsPaused();
+void musicPause(bool on);
+void musicStop();
+void musicProgress(uint32_t &posSec, uint32_t &durSec);
+bool musicEnded();                  // true once after a track ended by itself
+
 }  // namespace WebService
 
 #endif

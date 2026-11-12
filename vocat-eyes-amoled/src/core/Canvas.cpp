@@ -523,6 +523,31 @@ void Canvas::arc(float cx, float cy, float r, float a0, float a1, float t, const
 }
 
 // ---- pixels -------------------------------------------------------------------------
+void Canvas::blit565(float x, float y, float w, float h, const uint16_t *src, int srcW, int srcH) {
+  if (!fb_ || !src || srcW <= 0 || srcH <= 0) return;
+  int x0 = (int)floorf(toPxX(x) + 0.5f);
+  int y0 = (int)floorf(toPxY(y) + 0.5f);
+  int dw = (int)(w * FU_PX + 0.5f);
+  int dh = (int)(h * FU_PX + 0.5f);
+  if (dw <= 0 || dh <= 0) return;
+  for (int j = 0; j < dh; j++) {
+    int py = y0 + j;
+    if (py < 0 || py >= SCREEN_H) continue;
+    int sy = (int)((int64_t)j * srcH / dh);
+    if (sy >= srcH) sy = srcH - 1;
+    int xa = x0 < 0 ? 0 : x0;
+    int xb = x0 + dw - 1;
+    if (xb > SCREEN_W - 1) xb = SCREEN_W - 1;
+    if (xb < xa) continue;
+    for (int px = xa; px <= xb; px++) {
+      int sx = (int)((int64_t)(px - x0) * srcW / dw);
+      if (sx >= srcW) sx = srcW - 1;
+      fb_[py * SCREEN_W + px] = src[sy * srcW + sx];
+    }
+    markRow(py, xa, xb);
+  }
+}
+
 void Canvas::fillRectPx(int x, int y, int w, int h, Rgb color, float alpha) {
   if (!fb_ && !begin()) return;
   if (x < 0) {

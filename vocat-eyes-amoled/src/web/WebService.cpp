@@ -1,6 +1,7 @@
 #include "WebService.h"
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ArduinoJson.h>
@@ -873,12 +874,60 @@ static void handleAudioStatus() {
 
 // ---- SD MP3 player: stream decode on a big-stack task -> Player queue --------------
 static volatile bool gMusicPlaying = false;
+static volatile bool gMusicPaused = false;
+static volatile bool gMusicEnded = false;
+static volatile uint32_t gMusicPosSec = 0;  // decoded so far
+static volatile uint32_t gMusicDurSec = 0;  // estimate from the first frame / Xing header
 static char gMusicPath[80] = {0};
 static char gMusicName[40] = {0};
 static TaskHandle_t gMusicTask = nullptr;
+static mp3dec_t gDec;  // file scope: 6.7 KB kept off the task stack
 static String gMusicCover;  // path of the extracted album cover ("" = none)
 
-static void musicStop() {
+// ---- the library: the MP3s of the SD card, shared by the web UI and the player ---
+static const int MUS_MAX = 64;
+static String gMusNames[MUS_MAX];
+static String gMusPaths[MUS_MAX];
+static int gMusCount = 0;
+static uint32_t gMusStamp = 0;
+
+static bool isMp3Name(const String &n) {
+  String l = n;
+  l.toLowerCase();
+  return l.endsWith(".mp3");
+}
+
+// /voki/music is the canonical folder; /musics is the legacy one and is only
+// consulted when the new one has nothing in it.
+static void musScan() {
+  gMusCount = 0;
+  const char *dirs[2] = {MUS_DIR, "/musics"};
+  for (int d = 0; d < 2; d++) {
+    File dir = SD_MMC.open(dirs[d]);
+    if (dir) {
+      for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        if (f.isDirectory()) continue;
+        String n = f.name();
+        int cut = n.lastIndexOf('/');
+        if (cut >= 0) n = n.substring(cut + 1);
+        if (!isMp3Name(n)) continue;
+        bool dup = false;
+        for (int i = 0; i < gMusCount; i++)
+          if (gMusNames[i] == n) { dup = true; break; }
+        if (dup) continue;
+        gMusNames[gMusCount] = n;
+        gMusPaths[gMusCount] = String(dirs[d]) + "/" + n;
+        gMusCount++;
+        if (gMusCount >= MUS_MAX) break;
+      }
+      dir.close();
+    }
+    if (gMusCount) break;
+  }
+  gMusStamp = millis();
+}
+
+static void stopMusicTask() {
   gMusicPlaying = false;
   gMusicCover = "";
   for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task exit
@@ -949,6 +998,70 @@ static bool extractCover(const String &mp3Path, const String &jpgPath) {
   return ok;
 }
 
+// Duration of an MP3 from its first frame header: the Xing/Info frame count when
+// present, otherwise bitrate * size. Only used to draw a progress bar, so an
+// estimate is fine.
+static uint32_t mp3DurationSec(const String &path) {
+  File f = SD_MMC.open(path);
+  if (!f) return 0;
+  uint32_t pos = 0;
+  uint8_t h[10];
+  if (f.read(h, 10) == 10 && !memcmp(h, "ID3", 3)) {
+    uint32_t tag = ((h[6] & 0x7f) << 21) | ((h[7] & 0x7f) << 14) | ((h[8] & 0x7f) << 7) | (h[9] & 0x7f);
+    pos = 10 + tag;
+  }
+  f.seek(pos);
+  uint8_t fh[4];
+  if (f.read(fh, 4) != 4 || fh[0] != 0xFF || (fh[1] & 0xE0) != 0xE0) {
+    f.close();
+    return 0;
+  }
+  int ver = (fh[1] >> 3) & 3;  // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+  int brIdx = (fh[2] >> 4) & 0xF;
+  int srIdx = (fh[2] >> 2) & 3;
+  int chan = (fh[3] >> 6) & 3;
+  if (brIdx == 0 || brIdx == 15 || srIdx == 3) {
+    f.close();
+    return 0;
+  }
+  static const int br1[15] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
+  static const int br2[15] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
+  static const int sr1[3] = {44100, 48000, 32000};
+  static const int sr2[3] = {22050, 24000, 16000};
+  static const int sr25[3] = {11025, 12000, 8000};
+  int br = (ver == 3) ? br1[brIdx] : br2[brIdx];
+  int sr = (ver == 3) ? sr1[srIdx] : (ver == 2 ? sr2[srIdx] : sr25[srIdx]);
+  int mono = (chan == 3);
+  int side = (ver == 3) ? (mono ? 17 : 32) : (mono ? 9 : 17);
+  uint32_t fsz = f.size();
+  uint32_t est = 0;
+  if (br > 0 && fsz > pos) est = (uint32_t)((uint64_t)(fsz - pos) * 8 / ((uint32_t)br * 1000));
+  if (f.seek(pos + 4 + side)) {
+    uint8_t x[8];
+    if (f.read(x, 8) == 8 && (!memcmp(x, "Xing", 4) || !memcmp(x, "Info", 4))) {
+      uint8_t fb[4];
+      if (f.read(fb, 4) == 4) {
+        uint32_t flags = ((uint32_t)fb[0] << 24) | ((uint32_t)fb[1] << 16) | ((uint32_t)fb[2] << 8) | fb[3];
+        if ((flags & 1) && f.read(fb, 4) == 4) {
+          uint32_t frames = ((uint32_t)fb[0] << 24) | ((uint32_t)fb[1] << 16) | ((uint32_t)fb[2] << 8) | fb[3];
+          int spf = (ver == 3) ? 1152 : 576;
+          if (frames && sr) {
+            uint32_t xing = (uint32_t)((uint64_t)frames * spf / (uint32_t)sr);
+            // Some encoders write a wrong frame count: trust it only when it is
+            // in the same ballpark as the bitrate estimate.
+            bool sane = (est == 0) || (xing > est / 2 && xing < est * 2);
+            f.close();
+            if (sane) return xing;
+            return est;
+          }
+        }
+      }
+    }
+  }
+  f.close();
+  return est;
+}
+
 static void musicTask(void *arg) {
   (void)arg;
   File f = SD_MMC.open(gMusicPath);
@@ -969,7 +1082,10 @@ static void musicTask(void *arg) {
       Serial.printf("music: cover %s\n", cover.c_str());
     }
   }
-  mp3dec_t dec;
+  gMusicPosSec = 0;
+  gMusicDurSec = mp3DurationSec(gMusicPath);
+  Serial.printf("music: duration ~%u s\n", (unsigned)gMusicDurSec);
+  mp3dec_t &dec = gDec;
   mp3dec_init(&dec);
   // Skip an ID3v2 tag at the start (the low-level decoder expects raw frames).
   {
@@ -993,7 +1109,12 @@ static void musicTask(void *arg) {
   uint32_t outN = 0;
   bool firstRead = true;
   uint32_t frames = 0, resync = 0;
-  while (gMusicPlaying && f.position() < f.size()) {
+  while (gMusicPlaying) {
+    if (gMusicPaused) {
+      vTaskDelay(pdMS_TO_TICKS(20));  // paused: the ring was cleared, nothing to do
+      continue;
+    }
+    if (f.position() >= f.size()) break;
     if (player_->queuedSeconds() > 1.5f) {
       vTaskDelay(pdMS_TO_TICKS(20));  // let the player drain
       continue;
@@ -1061,13 +1182,19 @@ static void musicTask(void *arg) {
       k++;
     }
     base += samples;
+    if ((frames & 0x1f) == 0) gMusicPosSec = (uint32_t)(k / 16000);
     if ((bufPos & 0xfff) == 0) vTaskDelay(1);  // yield so the UI/face stay smooth
   }
   if (outN) player_->push16k(outBuf, outN);
   f.close();
+  gMusicPosSec = (uint32_t)(k / 16000);
   Serial.printf("music: end (%u frames, %u resync, %llu samples)\n", (unsigned)frames, (unsigned)resync,
                 (unsigned long long)k);
+  // gMusicPlaying is still true only when the file ran out: a stop() clears it
+  // first, so this is how the player tells "track over" from "user stopped".
+  bool ended = gMusicPlaying;
   gMusicPlaying = false;
+  if (ended) gMusicEnded = true;
   gMusicName[0] = 0;
   vTaskDelete(nullptr);
 }
@@ -1076,7 +1203,7 @@ static bool musicPlay(const String &path, int vol) {
   if (!SD_MMC.exists(path)) return false;
   stopPlayback();  // stop any clip playback
   if (player_) player_->clear();
-  musicStop();
+  stopMusicTask();
   strncpy(gMusicPath, path.c_str(), sizeof(gMusicPath) - 1);
   gMusicPath[sizeof(gMusicPath) - 1] = 0;
   int s = path.lastIndexOf('/');
@@ -1088,8 +1215,13 @@ static bool musicPlay(const String &path, int vol) {
   // HTTP handler made "Play" look like a hang. gMusicCover starts empty and
   // the face falls back to the now-playing screen until it is ready.
   gMusicCover = "";
+  gMusicPaused = false;
+  gMusicEnded = false;
+  gMusicPosSec = 0;
   gMusicPlaying = true;
-  if (xTaskCreatePinnedToCore(musicTask, "music", 65536, nullptr, 1, &gMusicTask, 1) != pdPASS) {
+  if (xTaskCreatePinnedToCore(musicTask, "music", 57344, nullptr, 1, &gMusicTask, 1) != pdPASS) {
+    Serial.printf("music: task create failed (heap %u, largest %u)\n",
+                  (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     gMusicPlaying = false;
     return false;
   }
@@ -1135,13 +1267,17 @@ static void handleMusicPlay() {
 }
 
 static void handleMusicStop() {
-  musicStop();
+  stopMusicTask();
   sendJson(200, "{\"ok\":true}");
 }
 
 static void handleMusicStatus() {
   JsonDocument doc;
   doc["playing"] = gMusicPlaying;
+  doc["paused"] = gMusicPaused;
+  doc["pos"] = (uint32_t)gMusicPosSec;
+  doc["dur"] = (uint32_t)gMusicDurSec;
+  doc["cover"] = gMusicCover;
   doc["music"] = gMusicName;
   String out;
   serializeJson(doc, out);
@@ -1549,12 +1685,54 @@ void WebService::pollPlayback(Player &player) {
   player.push16k(buf, samples);
 }
 
+// ---- the on-glass player: same library, same decoder, same speaker ------------
+int WebService::musicCount() {
+  if (millis() - gMusStamp > 2000) musScan();
+  return gMusCount;
+}
+const char *WebService::musicNameAt(int i) {
+  if (millis() - gMusStamp > 2000) musScan();
+  return (i >= 0 && i < gMusCount) ? gMusNames[i].c_str() : "";
+}
+const char *WebService::musicPathAt(int i) {
+  if (millis() - gMusStamp > 2000) musScan();
+  return (i >= 0 && i < gMusCount) ? gMusPaths[i].c_str() : "";
+}
+bool WebService::musicPlayIndex(int i, int vol) {
+  if (millis() - gMusStamp > 2000) musScan();
+  if (i < 0 || i >= gMusCount) return false;
+  return musicPlay(gMusPaths[i], vol);
+}
+bool WebService::musicIsPlaying() { return gMusicPlaying; }
+bool WebService::isMusic() { return gMusicPlaying; }
+bool WebService::musicIsPaused() { return gMusicPaused; }
+void WebService::musicPause(bool on) {
+  if (on) {
+    if (!gMusicPaused) {
+      gMusicPaused = true;
+      if (player_) player_->clear();  // silence now: the task stops decoding
+    }
+  } else {
+    gMusicPaused = false;
+  }
+}
+void WebService::musicStop() { stopMusicTask(); }
+void WebService::musicProgress(uint32_t &posSec, uint32_t &durSec) {
+  posSec = gMusicPosSec;
+  durSec = gMusicDurSec;
+}
+bool WebService::musicEnded() {
+  if (!gMusicEnded) return false;
+  gMusicEnded = false;
+  return true;
+}
+
 bool WebService::isPlaying() { return playing_ || gMusicPlaying; }
 const char *WebService::nowPlaying() { return playing_ ? playingName_ : gMusicName; }
 const char *WebService::coverPath() { return gMusicCover.c_str(); }
 void WebService::stopAll() {
   ::stopPlayback();
-  musicStop();
+  stopMusicTask();
 }
 
 // ---- HTML ----------------------------------------------------------------------------

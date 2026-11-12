@@ -142,6 +142,13 @@ TouchButton Touch::hitButton(int16_t x, int16_t y) {
     return BTN_LEFT;
   }
 
+  // Centre button area (confirm)
+  int16_t dx_mid = x - BTN_MID_X;
+  int16_t dy_mid = y - BTN_Y;
+  if (dx_mid * dx_mid + dy_mid * dy_mid <= BTN_RADIUS * BTN_RADIUS) {
+    return BTN_OK;
+  }
+
   // Right button area
   int16_t dx_right = x - BTN_RIGHT_X;
   int16_t dy_right = y - BTN_Y;

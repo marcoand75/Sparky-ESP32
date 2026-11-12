@@ -17,7 +17,7 @@
 class Launcher {
  public:
   // What an entry can open. New screens add a value here and a row in the registry.
-  enum AppId : uint8_t { APP_INFO = 0, APP_SETTINGS, APP_ASSISTANT, APP_DIAGNOSTICS };
+  enum AppId : uint8_t { APP_INFO = 0, APP_SETTINGS, APP_ASSISTANT, APP_MUSIC, APP_DIAGNOSTICS };
 
   // The launcher does not know the screens: the host decides what an id means.
   typedef void (*OpenFn)(AppId id);

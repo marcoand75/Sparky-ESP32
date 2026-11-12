@@ -136,6 +136,9 @@ class Canvas {
 
   // ---- straight to the pixels -----------------------------------------------------
   void fillRectPx(int x, int y, int w, int h, Rgb color, float alpha = 1.0f);
+  // Copies an RGB565 block (an album cover thumbnail) into the frame,
+  // nearest-neighbour, clipped to the panel.
+  void blit565(float x, float y, float w, float h, const uint16_t *src, int srcW, int srcH);
   // One glyph of a 5 x 5 bitmap (bit 24 = top left), dots of `dotPx` pixels.
   void glyph5Px(int x, int y, uint32_t bits, int dotPx, Rgb color, float alpha = 1.0f);
   // Slides the rows y0..y1 sideways (what leaves on one side is lost).

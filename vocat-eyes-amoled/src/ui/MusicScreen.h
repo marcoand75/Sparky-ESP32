@@ -1,0 +1,56 @@
+// The MP3 player: the songs of the SD card, played by the same decoder the web UI
+// uses. It is both an app of the launcher and the screen that appears when the web
+// page starts a song.
+//
+// Controls are the three on-glass buttons: left = previous, centre = play/pause,
+// right = next. The physical buttons keep their meaning (a long press is home);
+// a short press on them changes the volume.
+#ifndef UI_MUSICSCREEN_H
+#define UI_MUSICSCREEN_H
+
+#include <stdint.h>
+
+#include "../brain/Sensors.h"
+#include "../core/Canvas.h"
+
+struct Settings;
+
+class MusicScreen {
+ public:
+  void begin(Settings *cfg) { cfg_ = cfg; }
+
+  // Opens on the song that is playing, or on the first one when nothing is.
+  void open();
+  // The web page just started a song: open on it.
+  void openAt(int index);
+  void close() { open_ = false; }
+  bool active() const { return open_; }
+
+  void update(const SensorState &s, uint32_t nowMs);
+  void draw(Canvas &c, uint32_t nowMs);
+
+  // On-glass buttons.
+  void prev();
+  void next();
+  void toggle();
+
+  int index() const { return index_; }
+  bool shuffle() const { return shuffle_; }
+  void setShuffle(bool on) { shuffle_ = on; }
+
+ private:
+  void play(int index);
+  void clearEndedFlag();
+  void ensureLoaded();  // cover thumbnail, once per song
+  int currentIndex();   // index of the song that is playing, -1 if none
+  int pickNext(int step);
+
+  Settings *cfg_ = nullptr;
+  bool open_ = false;
+  int index_ = -1;
+  bool shuffle_ = false;
+  bool wasPlaying_ = false;
+  uint32_t lastSwipeMs_ = 0;
+};
+
+#endif
