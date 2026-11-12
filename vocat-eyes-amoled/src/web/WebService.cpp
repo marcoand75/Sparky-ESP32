@@ -42,6 +42,10 @@ static volatile int gConvState = 0;  // 0 idle, 1 converting, 2 done, 3 error
 static volatile int gConvPct = 0;    // 0..100
 static char gConvName[28] = {0};
 
+// Dedicated SD folders: /voki/audio (uploaded clips), /voki/music (SD library).
+static const char *AUD_DIR = "/voki/audio";
+static const char *MUS_DIR = "/voki/music";
+
 static void sendJson(int code, const String &body) {
   if (!server) return;
   server->sendHeader("Access-Control-Allow-Origin", "*");
@@ -128,8 +132,8 @@ static String resolveClip(const String &name) {
   }
   const char *exts[] = {".vok", ".pcm", ".wav", ""};
   for (int i = 0; i < 4; i++) {
-    String p = "/audio/" + name + exts[i];
-    if (LittleFS.exists(p)) return p;
+  String p = String(AUD_DIR) + "/" + name + exts[i];
+  if (SD_MMC.exists(p)) return p;
   }
   return "";
 }
@@ -144,7 +148,7 @@ static bool startPlayback(const String &name) {
   stopPlayback();
   String p = resolveClip(name);
   if (!p.length()) return false;
-  playFile_ = LittleFS.open(p, "r");
+  playFile_ = SD_MMC.open(p, "r");
   if (!playFile_) return false;
   playing_ = true;
   strncpy(playingName_, name.c_str(), sizeof(playingName_) - 1);
@@ -166,7 +170,7 @@ static float decodeSample(const uint8_t *p, uint16_t bits) {
 }
 
 static bool convertWavToVok(const String &in, const String &out) {
-  File fi = LittleFS.open(in, "r");
+  File fi = SD_MMC.open(in, "r");
   if (!fi) return false;
   uint8_t h[12];
   if (fi.read(h, 12) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
@@ -202,7 +206,7 @@ static bool convertWavToVok(const String &in, const String &out) {
   uint16_t bytes = bits / 8;
   if (bytes < 1) return false;
 
-  fi = LittleFS.open(in, "r");
+  fi = SD_MMC.open(in, "r");
   fi.seek(dataOff);
   uint32_t avail = fi.size() - dataOff;
   uint32_t len = dataLen < avail ? dataLen : avail;
@@ -222,7 +226,7 @@ static bool convertWavToVok(const String &in, const String &out) {
     return false;
   }
   uint32_t frames = len / ((uint32_t)bytes * ch);
-  File fo = LittleFS.open(out, "w");
+  File fo = SD_MMC.open(out, "w");
   if (!fo) {
     free(raw);
     return false;
@@ -283,7 +287,7 @@ static bool convertWavToVok(const String &in, const String &out) {
 
 // Decode an MP3 to 16 kHz mono s16le, and save the ID3v2 APIC cover next to it.
 static bool convertMp3ToVok(const String &in, const String &out, const String &coverBase) {
-  File fi = LittleFS.open(in, "r");
+  File fi = SD_MMC.open(in, "r");
   if (!fi) return false;
   uint32_t n = fi.size();
   if (n < 16 || n > 4u * 1024 * 1024) {
@@ -328,7 +332,7 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
         uint32_t imgLen = (p + 10 + fsz) - q;
         if (imgLen > 0 && q + imgLen <= n) {
           String cp = coverBase + (strstr(mime, "png") ? ".png" : ".jpg");
-          File cf = LittleFS.open(cp, "w");
+          File cf = SD_MMC.open(cp, "w");
           if (cf) {
             cf.write(data + q, imgLen);
             cf.close();
@@ -346,7 +350,7 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
   mp3dec_init(&dec);
   const uint8_t *buf = data + audioOff;
   uint32_t bytes = (audioOff < n) ? (n - audioOff) : 0;
-  File fo = LittleFS.open(out, "w");
+  File fo = SD_MMC.open(out, "w");
   if (!fo) {
     free(data);
     return false;
@@ -429,30 +433,31 @@ static void finalizeUpload(String name) {
   gConvPct = 0;
   strncpy(gConvName, name.c_str(), sizeof(gConvName) - 1);
   gConvName[sizeof(gConvName) - 1] = 0;
-  const char *tmp = "/audio/_upload.tmp";
-  if (!LittleFS.exists(tmp)) {
+  String tmp = String(AUD_DIR) + "/_upload.tmp";
+  if (!SD_MMC.exists(tmp)) {
     sendJson(500, "{\"ok\":false,\"error\":\"no upload data\"}");
     return;
   }
   uint8_t h[4] = {0};
-  File fi = LittleFS.open(tmp, "r");
+  File fi = SD_MMC.open(tmp, "r");
   if (fi) {
     fi.read(h, 4);
     fi.close();
   }
   bool riff = !memcmp(h, "RIFF", 4);
   bool mp3 = (h[0] == 'I' && h[1] == 'D' && h[2] == '3') || (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0);
-  String out = "/audio/" + name + ".vok";
-  if (LittleFS.exists(out)) LittleFS.remove(out);
+  String out = String(AUD_DIR) + "/" + name + ".vok";
+  if (SD_MMC.exists(out)) SD_MMC.remove(out);
   bool ok = false;
   if (riff) {
     ok = convertWavToVok(tmp, out);
   } else if (mp3) {
-    strncpy(gConvIn, tmp, sizeof(gConvIn) - 1);
+    strncpy(gConvIn, tmp.c_str(), sizeof(gConvIn) - 1);
     gConvIn[sizeof(gConvIn) - 1] = 0;
     strncpy(gConvOut, out.c_str(), sizeof(gConvOut) - 1);
     gConvOut[sizeof(gConvOut) - 1] = 0;
-    strncpy(gConvCover, ("/audio/" + name).c_str(), sizeof(gConvCover) - 1);
+    String cover = String(AUD_DIR) + "/" + name;
+    strncpy(gConvCover, cover.c_str(), sizeof(gConvCover) - 1);
     gConvCover[sizeof(gConvCover) - 1] = 0;
     gConvDone = false;
     gConvOk = false;
@@ -461,17 +466,17 @@ static void finalizeUpload(String name) {
     while (!gConvDone && (millis() - t0) < 20000) delay(10);
     ok = gConvOk;
   } else {
-    ok = LittleFS.rename(tmp, out);  // raw s16le 16 kHz mono
+    ok = SD_MMC.rename(tmp, out);  // raw s16le 16 kHz mono
   }
   if (!ok) {
     // A WAV that could not be converted must be rejected: storing it raw would
     // make it play at 16 kHz (slow, distorted, header noise).
-    if (LittleFS.exists(tmp)) LittleFS.remove(tmp);
+    if (SD_MMC.exists(tmp)) SD_MMC.remove(tmp);
     gConvState = 3;
     sendJson(415, "{\"ok\":false,\"error\":\"unsupported wav format (use PCM 8/16/24/32-bit)\"}");
     return;
   }
-  if (LittleFS.exists(tmp) && ok) LittleFS.remove(tmp);
+  if (SD_MMC.exists(tmp) && ok) SD_MMC.remove(tmp);
   if (ok) {
     Serial.printf("audio: stored %s (%s)\n", out.c_str(), riff ? "wav->pcm" : (mp3 ? "mp3->pcm" : "raw"));
     gConvState = 2;
@@ -762,7 +767,7 @@ static void handleApiSettingsPost() {
 
 static void handleApiAudioList() {
   String out = "[";
-  File root = LittleFS.open("/audio");
+  File root = SD_MMC.open(AUD_DIR);
   if (root) {
     bool first = true;
     for (File f = root.openNextFile(); f; f = root.openNextFile()) {
@@ -808,9 +813,9 @@ static void handleApiAudioDelete() {
   bool removed = false;
   const char *exts[] = {".vok", ".pcm", ".wav", ""};
   for (int i = 0; i < 4; i++) {
-    String p = "/audio/" + name + exts[i];
-    if (LittleFS.exists(p)) {
-      LittleFS.remove(p);
+    String p = String(AUD_DIR) + "/" + name + exts[i];
+    if (SD_MMC.exists(p)) {
+      SD_MMC.remove(p);
       removed = true;
     }
   }
@@ -819,14 +824,14 @@ static void handleApiAudioDelete() {
 
 static void handleApiAudioCover() {
   String name = cleanName(server->arg("name"));
-  String jpg = "/audio/" + name + ".jpg";
-  String png = "/audio/" + name + ".png";
-  String path = LittleFS.exists(jpg) ? jpg : (LittleFS.exists(png) ? png : "");
+  String jpg = String(AUD_DIR) + "/" + name + ".jpg";
+  String png = String(AUD_DIR) + "/" + name + ".png";
+  String path = SD_MMC.exists(jpg) ? jpg : (SD_MMC.exists(png) ? png : "");
   if (!path.length()) {
     sendJson(404, "{\"error\":\"no cover\"}");
     return;
   }
-  File f = LittleFS.open(path);
+  File f = SD_MMC.open(path);
   if (!f) {
     sendJson(404, "{\"error\":\"no cover\"}");
     return;
@@ -984,7 +989,7 @@ static bool musicPlay(const String &path, int vol) {
 
 static void handleMusicList() {
   String path = server->arg("path");
-  if (!path.length()) path = "/Music";
+  if (!path.length()) path = MUS_DIR;
   String out = "[";
   File dir = SD_MMC.open(path);
   if (dir) {
@@ -1058,12 +1063,13 @@ static void handleAudioDiag() {
 // current chunk is read from server->upload().
 static void handleAudioUpload() {
   HTTPUpload &up = server->upload();
+  String tmp = String(AUD_DIR) + "/_upload.tmp";
   if (up.status == UPLOAD_FILE_START) {
-    if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
-    File f = LittleFS.open("/audio/_upload.tmp", "w");
+    if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
+    File f = SD_MMC.open(tmp, "w");
     if (f) f.close();
   } else if (up.status == UPLOAD_FILE_WRITE) {
-    File f = LittleFS.open("/audio/_upload.tmp", "a");
+    File f = SD_MMC.open(tmp, "a");
     if (f) {
       f.write(up.buf, up.currentSize);
       f.close();
@@ -1226,6 +1232,51 @@ static void handleAssistantStop() {
   sendJson(200, "{\"ok\":true}");
 }
 
+// One-time migration: uploaded clips LittleFS -> SD /voki/audio, and the SD
+// music library /musics -> /voki/music.
+static void migrateToSd() {
+  if (!SD_MMC.cardSize()) return;
+  SD_MMC.mkdir("/voki");
+  SD_MMC.mkdir(AUD_DIR);
+  SD_MMC.mkdir(MUS_DIR);
+  File dir = LittleFS.open("/audio");
+  if (dir) {
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      String n = f.name();
+      int s = n.lastIndexOf('/');
+      if (s >= 0) n = n.substring(s + 1);
+      if (n == "_upload.tmp" || n == "") continue;
+      String dst = String(AUD_DIR) + "/" + n;
+      if (!SD_MMC.exists(dst)) {
+        File src = LittleFS.open(String("/audio/") + n, "r");
+        File out = SD_MMC.open(dst, "w");
+        if (src && out) {
+          uint8_t b[512];
+          size_t r;
+          while ((r = src.read(b, sizeof(b))) > 0) out.write(b, r);
+        }
+        if (src) src.close();
+        if (out) out.close();
+      }
+      LittleFS.remove(String("/audio/") + n);
+    }
+    dir.close();
+  }
+  File md = SD_MMC.open("/musics");
+  if (md) {
+    for (File f = md.openNextFile(); f; f = md.openNextFile()) {
+      if (f.isDirectory()) continue;
+      String n = f.name();
+      int s = n.lastIndexOf('/');
+      if (s >= 0) n = n.substring(s + 1);
+      String dst = String(MUS_DIR) + "/" + n;
+      if (!SD_MMC.exists(dst)) SD_MMC.rename(String("/musics/") + n, dst);
+    }
+    md.close();
+  }
+  Serial.printf("migrate: audio/music moved to %s / %s\n", AUD_DIR, MUS_DIR);
+}
+
 void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec,
                        Player *player) {
   sensors_ = sensors;
@@ -1235,7 +1286,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   player_ = player;
   server = new WebServer(80);
 
-  if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
+  if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
+  migrateToSd();
 
   server->on("/", handleRoot);
   server->on("/app/chart.umd.min.js", handleChartJs);
@@ -1434,7 +1486,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 <section id="files" hidden>
   <div class="card">
     <h2>SD card</h2>
-    <div class="row"><span class="nm" id="fsPathLbl">/</span>
+    <div class="row"><span class="nm" id="fsPathLbl">/voki</span>
       <span class="btns"><button onclick="fsUp()">Up</button><button onclick="loadFs('/')">Root</button></span></div>
     <div id="fsList"></div>
     <h2>Upload</h2>
@@ -1541,7 +1593,7 @@ function showTab(t){
   if(t==='mp3') loadMp3();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
-  if(t==='files') loadFs(window._fsPath||'/');
+  if(t==='files') loadFs(window._fsPath||'/voki');
   if(t==='info') loadInfo();
   if(t==='assistant') loadAssistant();
 }
@@ -1667,16 +1719,17 @@ async function upload(ev){
   return false;
 }
 async function loadMp3(){
-  const path=(document.getElementById('mp3Path')||{}).value||'/Music';
+  let path=(document.getElementById('mp3Path')||{}).value||'/voki/music';
   const el=document.getElementById('mp3List'); if(!el) return;
   el.innerHTML='<p class="muted">loading...</p>';
   try{
     let d=await (await fetch('/api/music/list?path='+encodeURIComponent(path))).json();
-    if(!Array.isArray(d)||!d.length){ const p2=path==='/musics'?'/Music':'/musics'; d=await (await fetch('/api/music/list?path='+encodeURIComponent(p2))).json(); }
+    if(!Array.isArray(d)||!d.length){ path = (path==='/musics'||path==='/voki/music')?'/musics':'/voki/music'; d=await (await fetch('/api/music/list?path='+encodeURIComponent(path))).json(); }
+    window._mp3Path = path;  // the folder that actually worked
     if(!Array.isArray(d)||!d.length){ el.innerHTML='<p class="muted">no tracks</p>'; return; }
     el.innerHTML='';
     d.forEach(t=>{ const row=document.createElement('div'); row.className='item';
-      row.innerHTML='<span class="nm">'+t.name+'</span><span class="btns"><button class="play" onclick="mp3Play(\''+path+'/'+t.name+'\')">Play</button></span>';
+      row.innerHTML='<span class="nm">'+t.name+'</span><span class="btns"><button class="play" onclick="mp3Play(\''+path.replace(/'/g,"")+'/'+t.name.replace(/'/g,"")+'\')">Play</button></span>';
       el.appendChild(row); });
   }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
