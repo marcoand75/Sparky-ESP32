@@ -40,6 +40,7 @@ class MusicScreen {
 
  private:
   void play(int index);
+  void skip(int step);
   void clearEndedFlag();
   void ensureLoaded(uint32_t nowMs);  // reads the cached thumbnail, once per song
   int currentIndex();   // index of the song that is playing, -1 if none
@@ -52,6 +53,11 @@ class MusicScreen {
   bool wasPlaying_ = false;
   uint32_t lastSwipeMs_ = 0;
   uint32_t lastTry_ = 0;   // when the thumbnail cache was last looked for
+  // The page is drawn in two parts: the static furniture once, the progress on
+  // every frame. Redrawing everything 7 times a second is what made the glass lag.
+  bool drawn_ = false;
+  int dIndex_ = -1, dCount_ = -1, dVol_ = -1;
+  bool dPlay_ = false, dPause_ = false, dShuffle_ = false;
 };
 
 #endif

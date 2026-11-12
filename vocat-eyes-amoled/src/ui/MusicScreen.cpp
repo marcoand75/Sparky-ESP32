@@ -107,21 +107,28 @@ int MusicScreen::pickNext(int step) {
   return i;
 }
 
-void MusicScreen::next() {
-  int i = pickNext(+1);
-  if (i >= 0) play(i);
+void MusicScreen::skip(int step) {
+  int i = pickNext(step);
+  if (i < 0) return;
+  index_ = i;
+  gThumbOf[0] = 0;  // the cover of the new song
+  gThumbValid = false;
+  // Playing -> the next song starts. Stopped or paused -> only the selection
+  // moves, like every other player.
+  if (WebService::musicIsPlaying() && !WebService::musicIsPaused()) play(i);
 }
+
+void MusicScreen::next() { skip(+1); }
 
 void MusicScreen::prev() {
   // Same song restarts if it is past the first seconds, like every player.
   uint32_t pos = 0, dur = 0;
   WebService::musicProgress(pos, dur);
-  if (pos > 3) {
+  if (pos > 3 && WebService::musicIsPlaying() && !WebService::musicIsPaused()) {
     play(index_);
     return;
   }
-  int i = pickNext(-1);
-  if (i >= 0) play(i);
+  skip(-1);
 }
 
 void MusicScreen::toggle() {
@@ -237,79 +244,106 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
 }
 
 void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
-  UiKit::beginPage(c);
   int count = WebService::musicCount();
-  char counter[16];
-  snprintf(counter, sizeof(counter), "%d/%d", count ? index_ + 1 : 0, count);
-  UiKit::header(c, "MP3", counter);
+  bool playing = WebService::musicIsPlaying();
+  bool paused = WebService::musicIsPaused();
+  int vol = cfg_ ? cfg_->volume : 0;
 
-  // Close: the cross on the right of the header.
-  const float cx = 120.0f, cy = UiTheme::TOP + UiTheme::HEADER_H * 0.5f;
-  c.thickLine(cx - 3.0f, cy - 3.0f, cx + 3.0f, cy + 3.0f, 1.1f, Paint(UiTheme::MUTED));
-  c.thickLine(cx - 3.0f, cy + 3.0f, cx + 3.0f, cy - 3.0f, 1.1f, Paint(UiTheme::MUTED));
-
-  ensureLoaded(nowMs);
-
+  // The page is split in two: the furniture is drawn once (or when something
+  // changes), the progress every frame. Redrawing all of it at 7 fps is what
+  // made the glass feel late.
+  bool full = !drawn_ || dIndex_ != index_ || dCount_ != count || dPlay_ != playing || dPause_ != paused ||
+              dVol_ != vol || dShuffle_ != shuffle_;
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
   const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
+  const float py = 16.0f;                                   // progress bar
+  const float vy = 27.0f;                                   // volume
 
-  // ---- title on two lines (the file names are long) ---------------------------------
-  const char *name = index_ >= 0 ? WebService::musicNameAt(index_) : "";
-  if (!name || !name[0]) name = "nessun brano";
-  char l1[20], l2[20];
-  int len = (int)strlen(name);
-  if (len <= 18) {
-    snprintf(l1, sizeof(l1), "%.18s", name);
-    l2[0] = 0;
-  } else {
-    int cut = -1;
-    for (int i = 18; i > 8; i--)
-      if (name[i] == ' ') { cut = i; break; }
-    if (cut < 0) cut = 18;
-    snprintf(l1, sizeof(l1), "%.*s", cut, name);
-    const char *rest = name + cut;
-    while (*rest == ' ') rest++;
-    snprintf(l2, sizeof(l2), "%.18s", rest);
+  if (full) {
+    UiKit::beginPage(c);
+    char counter[16];
+    snprintf(counter, sizeof(counter), "%d/%d", count ? index_ + 1 : 0, count);
+    UiKit::header(c, "MP3", counter);
+    c.thickLine(116.0f, headerEnd - 8.0f, 122.0f, headerEnd - 2.0f, 1.1f, Paint(UiTheme::MUTED));
+    c.thickLine(116.0f, headerEnd - 2.0f, 122.0f, headerEnd - 8.0f, 1.1f, Paint(UiTheme::MUTED));
+
+    ensureLoaded(nowMs);
+
+    // ---- cover or icon
+    const float cov = 34.0f, cy0 = headerEnd + 2.0f;
+    if (gThumbValid) {
+      c.fillRoundRect(x - 1.0f, cy0 - 1.0f, cov + 2.0f, cov + 2.0f, 3.0f, Paint(UiTheme::LINE));
+      c.blit565(x, cy0, cov, cov, gThumb, THUMB, THUMB);
+    } else {
+      c.fillRoundRect(x, cy0, cov, cov, 3.0f, Paint(UiTheme::ROW));
+      UiKit::icon(c, UiKit::ICON_MUSIC, x + cov * 0.5f, cy0 + cov * 0.5f, cov * 0.30f, UiTheme::ACCENT, 0.9f);
+    }
+
+    // ---- title (two lines) and state
+    const char *name = index_ >= 0 ? WebService::musicNameAt(index_) : "";
+    if (!name || !name[0]) name = "nessun brano";
+    char l1[24], l2[24];
+    int len = (int)strlen(name);
+    if (len <= 18) {
+      snprintf(l1, sizeof(l1), "%.18s", name);
+      l2[0] = 0;
+    } else {
+      int cut = -1;
+      for (int k = 18; k > 8; k--)
+        if (name[k] == ' ') { cut = k; break; }
+      if (cut < 0) cut = 18;
+      snprintf(l1, sizeof(l1), "%.*s", cut, name);
+      const char *rest = name + cut;
+      while (*rest == ' ') rest++;
+      snprintf(l2, sizeof(l2), "%.18s", rest);
+    }
+    const float tx = x + cov + 4.0f;
+    c.text(tx, cy0 + 1.0f, l1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+    if (l2[0]) c.text(tx, cy0 + 9.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+    const char *state = playing ? (paused ? "pausa" : "play") : "stop";
+    c.text(tx, cy0 + 18.0f, state, UiTheme::TEXT_MD,
+           Paint(playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED));
+
+    // ---- mode chip
+    c.fillRoundRect(tx, cy0 + 26.0f, 56.0f, 12.0f, 3.0f, Paint(UiTheme::ROW));
+    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 32.0f, 3.4f,
+                shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
+    c.text(tx + 13.0f, cy0 + 28.5f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
+           Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
+
+    // ---- volume
+    c.text(x, vy, "VOL", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+    UiKit::bar(c, x + 14.0f, vy + 0.8f, w - 36.0f, 4.5f, vol / 100.0f, UiTheme::OK);
+    char vt[8];
+    snprintf(vt, sizeof(vt), "%d%%", vol);
+    c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));
+
+    // ---- what comes next
+    int nextIdx = pickNext(+1);
+    char nextName[24];
+    snprintf(nextName, sizeof(nextName), "%.23s", nextIdx >= 0 ? WebService::musicNameAt(nextIdx) : "-");
+    c.text(x, 42.0f, "dopo", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+    c.text(x + 16.0f, 42.0f, nextName, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+    UiKit::footer(c, "laterali: volume - hold: home");
+
+    drawn_ = true;
+    dIndex_ = index_;
+    dCount_ = count;
+    dVol_ = vol;
+    dPlay_ = playing;
+    dPause_ = paused;
+    dShuffle_ = shuffle_;
   }
-  c.text(x, headerEnd + 2.0f, l1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
-  if (l2[0]) c.text(x, headerEnd + 9.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 
-  // ---- cover or icon -----------------------------------------------------------------
-  const float cy0 = headerEnd + 18.0f;  // -8
-  const float cov = 30.0f;
-  if (gThumbValid) {
-    c.fillRoundRect(x - 1.0f, cy0 - 1.0f, cov + 2.0f, cov + 2.0f, 3.0f, Paint(UiTheme::LINE));
-    c.blit565(x, cy0, cov, cov, gThumb, THUMB, THUMB);
-  } else {
-    c.fillRoundRect(x, cy0, cov, cov, 3.0f, Paint(UiTheme::ROW));
-    UiKit::icon(c, UiKit::ICON_MUSIC, x + cov * 0.5f, cy0 + cov * 0.5f, cov * 0.30f, UiTheme::ACCENT, 0.9f);
-  }
-
-  // ---- mode chip and state --------------------------------------------------------------
-  const float tx = x + cov + 4.0f;  // 42
-  c.fillRoundRect(tx, cy0, 56.0f, 13.0f, 3.0f, Paint(UiTheme::ROW));
-  UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 6.5f, 3.6f,
-              shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
-  c.text(tx + 13.0f, cy0 + (13.0f - Canvas::textHeight(UiTheme::TEXT_MD)) * 0.5f,
-         shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
-         Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
-
-  bool playing = WebService::musicIsPlaying();
-  bool paused = WebService::musicIsPaused();
-  const char *state = playing ? (paused ? "in pausa" : "in riproduzione") : "fermo";
-  Rgb stateColor = playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED;
-  c.text(tx, cy0 + 18.0f, state, UiTheme::TEXT_MD, Paint(stateColor));
-
-  // ---- progress --------------------------------------------------------------------------
+  // ---- progress: every frame, nothing else
   uint32_t pos = 0, dur = 0;
   WebService::musicProgress(pos, dur);
-  const float py = cy0 + 35.0f;  // 27
   c.fillRoundRect(x, py, w, 3.0f, 1.5f, Paint(UiTheme::LINE));
   if (dur > 0) {
     float frac = (float)pos / (float)dur;
     if (frac > 1.0f) frac = 1.0f;
-    if (frac > 0.005f) {
+    if (frac > 0.004f) {
       c.fillRoundRect(x, py, w * frac, 3.0f, 1.5f, Paint(UiTheme::ACCENT));
       c.fillCircle(x + w * frac, py + 1.5f, 2.2f, Paint(UiTheme::ACCENT));
     }
@@ -321,29 +355,9 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   char t1[12], t2[12];
   fmtTime(pos, t1, sizeof(t1));
   fmtTime(dur, t2, sizeof(t2));
+  c.fillRect(x - 0.5f, py + 4.2f, 16.0f, 8.0f, Paint(UiTheme::BG));
   c.text(x, py + 5.0f, t1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   float tw = Canvas::textWidth(t2, UiTheme::TEXT_MD);
+  c.fillRect(x + w - tw - 0.5f, py + 4.2f, tw + 1.0f, 8.0f, Paint(UiTheme::BG));
   c.text(x + w - tw, py + 5.0f, t2, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-
-  // ---- volume ------------------------------------------------------------------------------
-  const float vy = py + 13.0f;  // 40
-  c.text(x, vy, "VOL", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-  int vol = cfg_ ? cfg_->volume : 0;
-  UiKit::bar(c, x + 14.0f, vy + 0.8f, w - 36.0f, 4.5f, vol / 100.0f, UiTheme::OK);
-  char vt[8];
-  snprintf(vt, sizeof(vt), "%d%%", vol);
-  c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));
-
-  // ---- what comes next ------------------------------------------------------------------------
-  int nextIdx = pickNext(+1);
-  char nextName[20];
-  if (nextIdx >= 0)
-    snprintf(nextName, sizeof(nextName), "%.19s", WebService::musicNameAt(nextIdx));
-  else
-    snprintf(nextName, sizeof(nextName), "-");
-  c.text(x, vy + 8.0f, "dopo", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-  c.text(x + 16.0f, vy + 8.0f, nextName, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-
-  c.textCentered(UiTheme::W * 0.5f, vy + 18.0f, "hold laterale: home", UiTheme::TEXT_MD,
-                 Paint(UiTheme::MUTED, 0.9f));
 }
