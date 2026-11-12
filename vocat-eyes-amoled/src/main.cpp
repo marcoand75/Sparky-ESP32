@@ -934,6 +934,7 @@ void loop() {
     musicScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true, true, WebService::musicIsPlaying());
     pushFrame(canvas);
+    nextFrame = now + 66;  // 15 fps: a push alone costs 27 ms and the decoder needs the CPU
     updateBacklight(s);
     talk.update(now);
     return;
@@ -943,6 +944,7 @@ void loop() {
     galleryScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true);
     pushFrame(canvas);
+    nextFrame = now + 50;  // 20 fps: the photo is decoded on the glass
     updateBacklight(s);
     talk.update(now);
     return;
