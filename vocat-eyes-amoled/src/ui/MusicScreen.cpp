@@ -169,30 +169,71 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
   if (lastTry_ != 0 && (uint32_t)(nowMs - lastTry_) < 500) return;
   lastTry_ = nowMs;
 
-  // The decoder task writes <base>.thumb (magic + w + h + RGB565). Reading it is
-  // 6 KB on the one-bit SD bus; decoding the JPEG here would freeze the glass.
   char thumb[96];
   int dot = (int)strlen(cover);
   while (dot > 0 && cover[dot - 1] != '.') dot--;
   if (dot <= 0) return;
   snprintf(thumb, sizeof(thumb), "%.*s.thumb", dot, cover);
 
-  File f = SD_MMC.open(thumb);
-  if (!f) return;  // not ready yet: try again in half a second
-  uint8_t hdr[8];
-  bool ok = false;
-  if (f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH1", 4)) {
-    int w = hdr[4] | (hdr[5] << 8);
-    int h = hdr[6] | (hdr[7] << 8);
-    size_t need = (size_t)w * h * 2;
-    if (w > 0 && h > 0 && w <= THUMB && h <= THUMB && need <= sizeof(gThumb)) {
-      memset(gThumb, 0, sizeof(gThumb));
-      ok = (f.read((uint8_t *)gThumb, need) == need);
+  // 1) the cache written the first time: 6 KB, no decode, the glass stays fast.
+  File tf = SD_MMC.open(thumb);
+  if (tf) {
+    uint8_t hdr[8];
+    bool ok = false;
+    if (tf.read(hdr, 8) == 8 && !memcmp(hdr, "VTH1", 4)) {
+      int w = hdr[4] | (hdr[5] << 8);
+      int h = hdr[6] | (hdr[7] << 8);
+      size_t need = (size_t)w * h * 2;
+      if (w > 0 && h > 0 && w <= THUMB && h <= THUMB && need <= sizeof(gThumb)) {
+        memset(gThumb, 0, sizeof(gThumb));
+        ok = (tf.read((uint8_t *)gThumb, need) == need);
+      }
     }
+    tf.close();
+    gThumbOf[0] = 0;
+    snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+    gThumbValid = ok;
+    return;
+  }
+
+  // 2) no cache yet: decode the JPEG here, on the glass. This is the 91a909c
+  //    behaviour: the decoder task must never read the cover, or the audio stutters.
+  File f = SD_MMC.open(cover);
+  if (!f) return;
+  uint32_t len = f.size();
+  snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+  if (len == 0 || len > 512u * 1024) {
+    f.close();
+    return;
+  }
+  uint8_t *buf = (uint8_t *)ps_malloc(len);
+  if (!buf) {
+    f.close();
+    return;
+  }
+  size_t rd = 0;
+  while (rd < len) {
+    size_t n = f.read(buf + rd, len - rd);
+    if (n == 0) break;
+    rd += n;
   }
   f.close();
-  gThumbValid = ok;
-  snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+  if (rd != len) {
+    free(buf);
+    return;
+  }
+  gThumbValid = AmoledLcd::decodeThumb(buf, rd, gThumb, THUMB, THUMB);
+  free(buf);
+  if (!gThumbValid) return;
+
+  // Write the cache so the next opening of this song is instant.
+  File o = SD_MMC.open(thumb, "w");
+  if (!o) return;
+  uint8_t hdr[8] = {'V', 'T', 'H', '1', (uint8_t)(THUMB & 0xFF), (uint8_t)(THUMB >> 8), (uint8_t)(THUMB & 0xFF),
+                    (uint8_t)(THUMB >> 8)};
+  o.write(hdr, 8);
+  o.write((uint8_t *)gThumb, (size_t)THUMB * THUMB * 2);
+  o.close();
 }
 
 void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
