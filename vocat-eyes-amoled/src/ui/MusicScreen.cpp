@@ -162,44 +162,39 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------------------------
-void MusicScreen::ensureLoaded() {
+void MusicScreen::ensureLoaded(uint32_t nowMs) {
   const char *cover = WebService::coverPath();
   if (!cover || !cover[0]) return;
-  if (gThumbOf[0] && !strcmp(cover, gThumbOf)) return;  // already tried this one
-  File f = SD_MMC.open(cover);
-  if (!f) {
-    snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
-    gThumbValid = false;
-    return;
+  if (gThumbOf[0] && !strcmp(cover, gThumbOf)) return;  // done (or given up) for this cover
+  if (lastTry_ != 0 && (uint32_t)(nowMs - lastTry_) < 500) return;
+  lastTry_ = nowMs;
+
+  // The decoder task writes <base>.thumb (magic + w + h + RGB565). Reading it is
+  // 6 KB on the one-bit SD bus; decoding the JPEG here would freeze the glass.
+  char thumb[96];
+  int dot = (int)strlen(cover);
+  while (dot > 0 && cover[dot - 1] != '.') dot--;
+  if (dot <= 0) return;
+  snprintf(thumb, sizeof(thumb), "%.*s.thumb", dot, cover);
+
+  File f = SD_MMC.open(thumb);
+  if (!f) return;  // not ready yet: try again in half a second
+  uint8_t hdr[8];
+  bool ok = false;
+  if (f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH1", 4)) {
+    int w = hdr[4] | (hdr[5] << 8);
+    int h = hdr[6] | (hdr[7] << 8);
+    size_t need = (size_t)w * h * 2;
+    if (w > 0 && h > 0 && w <= THUMB && h <= THUMB && need <= sizeof(gThumb)) {
+      memset(gThumb, 0, sizeof(gThumb));
+      ok = (f.read((uint8_t *)gThumb, need) == need);
+    }
   }
-  uint32_t len = f.size();
-  gThumbValid = false;
+  f.close();
+  gThumbValid = ok;
   snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
-  if (len == 0 || len > 512u * 1024) {
-    f.close();
-    return;
-  }
-#ifndef EMULATOR
-  uint8_t *buf = (uint8_t *)ps_malloc(len);
-  if (!buf) {
-    f.close();
-    return;
-  }
-  size_t rd = 0;
-  while (rd < len) {
-    size_t n = f.read(buf + rd, len - rd);
-    if (n == 0) break;
-    rd += n;
-  }
-  f.close();
-  if (rd == len) gThumbValid = AmoledLcd::decodeThumb(buf, rd, gThumb, THUMB, THUMB);
-  free(buf);
-#else
-  f.close();
-#endif
 }
 
-// ---------------------------------------------------------------------------------
 void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   UiKit::beginPage(c);
   int count = WebService::musicCount();
@@ -212,7 +207,7 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   c.thickLine(cx - 3.0f, cy - 3.0f, cx + 3.0f, cy + 3.0f, 1.1f, Paint(UiTheme::MUTED));
   c.thickLine(cx - 3.0f, cy + 3.0f, cx + 3.0f, cy - 3.0f, 1.1f, Paint(UiTheme::MUTED));
 
-  ensureLoaded();
+  ensureLoaded(nowMs);
 
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;

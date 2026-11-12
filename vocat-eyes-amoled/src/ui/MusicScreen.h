@@ -41,7 +41,7 @@ class MusicScreen {
  private:
   void play(int index);
   void clearEndedFlag();
-  void ensureLoaded();  // cover thumbnail, once per song
+  void ensureLoaded(uint32_t nowMs);  // reads the cached thumbnail, once per song
   int currentIndex();   // index of the song that is playing, -1 if none
   int pickNext(int step);
 
@@ -51,6 +51,7 @@ class MusicScreen {
   bool shuffle_ = false;
   bool wasPlaying_ = false;
   uint32_t lastSwipeMs_ = 0;
+  uint32_t lastTry_ = 0;   // when the thumbnail cache was last looked for
 };
 
 #endif

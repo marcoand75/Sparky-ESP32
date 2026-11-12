@@ -16,6 +16,7 @@
 #include "../brain/Metrics.h"
 #include "../ui/Settings.h"
 #include "../ui/NetActivity.h"
+#include "../hw/AmoledLcd.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
 #include "../audio/Codec.h"
@@ -964,6 +965,56 @@ static void stopMusicTask() {
   gMusicTask = nullptr;
 }
 
+// The player needs a 56x56 cover on every frame. Reading and decoding the JPEG
+// takes seconds on the one-bit SD bus, so the decoder task writes a tiny binary
+// thumbnail once (<base>.thumb: magic, w, h, RGB565) and the screen reads 6 KB.
+static const int THUMB_W = 56;
+static const int THUMB_H = 56;
+static const int THUMB_BYTES = 8 + THUMB_W * THUMB_H * 2;
+
+static void writeCoverThumb(const String &jpgPath) {
+  int dot = jpgPath.lastIndexOf('.');
+  if (dot <= 0) return;
+  String thumbPath = jpgPath.substring(0, dot) + ".thumb";
+  if (SD_MMC.exists(thumbPath)) return;  // already cached
+  File f = SD_MMC.open(jpgPath);
+  if (!f) return;
+  uint32_t len = f.size();
+  if (len == 0 || len > 512u * 1024) {
+    f.close();
+    return;
+  }
+  uint8_t *buf = (uint8_t *)ps_malloc(len);
+  if (!buf) {
+    f.close();
+    return;
+  }
+  size_t rd = 0;
+  while (rd < len) {
+    size_t n = f.read(buf + rd, len - rd);
+    if (n == 0) break;
+    rd += n;
+  }
+  f.close();
+  if (rd != len) {
+    free(buf);
+    return;
+  }
+  uint16_t px[THUMB_W * THUMB_H];
+  int w = 0, h = 0;
+  bool ok = AmoledLcd::decodeThumb(buf, rd, px, THUMB_W, THUMB_H, &w, &h);
+  free(buf);
+  if (!ok) return;
+  File o = SD_MMC.open(thumbPath, "w");
+  if (!o) return;
+  uint8_t hdr[8] = {'V', 'T', 'H', '1', (uint8_t)(w & 0xFF), (uint8_t)(w >> 8), (uint8_t)(h & 0xFF),
+                    (uint8_t)(h >> 8)};
+  o.write(hdr, 8);
+  o.write((uint8_t *)px, (size_t)w * h * 2);
+  o.close();
+  Serial.printf("thumb: %s (%dx%d)\n", thumbPath.c_str(), w, h);
+}
+
 // Extract the ID3v2 APIC cover from an SD MP3 to <base>.jpg.
 static bool extractCover(const String &mp3Path, const String &jpgPath) {
   File fi = SD_MMC.open(mp3Path, "r");
@@ -1119,7 +1170,10 @@ static uint32_t mp3DurationSec(const String &path) {
 
 static void musicTaskStart() {
   if (gMusicTask) return;
-  if (xTaskCreatePinnedToCore(musicTask, "music", MUSIC_STACK, nullptr, 1, &gMusicTask, 1) != pdPASS) {
+  // Priority 0: the decoder must never delay the glass. It has 1.5 s of ring to
+  // absorb a busy UI, and reading a 275 KB ID3 tag at priority 1 froze the screen
+  // for two or three seconds right after "play" from the web.
+  if (xTaskCreatePinnedToCore(musicTask, "music", MUSIC_STACK, nullptr, 0, &gMusicTask, 1) != pdPASS) {
     gMusicTask = nullptr;
     Serial.printf("music: task create failed (heap %u, largest %u)\n", (unsigned)esp_get_free_heap_size(),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
@@ -1149,6 +1203,7 @@ static void musicTask(void *arg) {
     if (!SD_MMC.exists(cover)) extractCover(gMusicPath, cover);
     if (SD_MMC.exists(cover)) {
       gMusicCover = cover;
+      writeCoverThumb(cover);  // off the UI loop: the screen will only read 6 KB
       Serial.printf("music: cover %s\n", cover.c_str());
     }
   }
