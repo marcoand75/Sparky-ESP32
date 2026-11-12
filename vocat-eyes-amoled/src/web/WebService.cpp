@@ -810,14 +810,22 @@ static void handleApiAudioDelete() {
   }
   String name = cleanName(doc["name"].as<const char *>());
   if (playing_ && !strcmp(playingName_, name.c_str())) stopPlayback();
+  String base = name;
+  int dot = base.lastIndexOf('.');
+  if (dot > 0) base = base.substring(0, dot);  // allow "clip.vok" or "clip"
   bool removed = false;
   const char *exts[] = {".vok", ".pcm", ".wav", ""};
   for (int i = 0; i < 4; i++) {
-    String p = String(AUD_DIR) + "/" + name + exts[i];
+    String p = String(AUD_DIR) + "/" + base + exts[i];
     if (SD_MMC.exists(p)) {
       SD_MMC.remove(p);
       removed = true;
     }
+  }
+  String exact = String(AUD_DIR) + "/" + name;
+  if (SD_MMC.exists(exact)) {
+    SD_MMC.remove(exact);
+    removed = true;
   }
   sendJson(removed ? 200 : 404, removed ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
 }
@@ -1352,8 +1360,12 @@ void WebService::pollPlayback(Player &player) {
   player.push16k(buf, samples);
 }
 
-bool WebService::isPlaying() { return playing_; }
-void WebService::stopPlayback() { ::stopPlayback(); }
+bool WebService::isPlaying() { return playing_ || gMusicPlaying; }
+const char *WebService::nowPlaying() { return playing_ ? playingName_ : gMusicName; }
+void WebService::stopAll() {
+  ::stopPlayback();
+  musicStop();
+}
 
 // ---- HTML ----------------------------------------------------------------------------
 const char kHtmlPage[] = R"rawliteral(
@@ -1406,6 +1418,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 .barLbl{position:absolute;left:8px;top:2px;font-size:12px;color:#e8edf5}
 .barVal{flex:0 0 42px;text-align:right;font-size:12px;color:#9fb0c8}
 .chartBox{position:relative;height:220px;margin:8px 0}
+.playerbar{position:sticky;top:96px;z-index:18;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#131720;border:1px solid #232a36;border-radius:10px;padding:8px 10px;margin:8px 0}
 </style>
 </head>
 <body>
@@ -1420,6 +1433,13 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-assistant" onclick="showTab('assistant')">Assistant</button>
   <button id="tab-api" onclick="showTab('api')">API</button>
 </nav>
+<div class="playerbar">
+  <span id="mp3BarNow" class="muted">No track</span>
+  <button onclick="mp3Stop()">Stop</button>
+  <span class="muted">Vol</span>
+  <input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" style="width:90px" oninput="document.getElementById('mp3VolVal').textContent=this.value+'%'">
+  <span id="mp3VolVal" class="muted">60%</span>
+</div>
 
 <section id="settings">
   <div class="card">
@@ -1541,12 +1561,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <h2>MP3 Player (SD card)</h2>
     <div class="row"><span>Folder</span><span class="btns"><input id="mp3Path" type="text" value="/Music" style="width:130px"><button onclick="loadMp3()">Load</button></span></div>
     <div id="mp3List"></div>
-    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button onclick="mp3Stop()">Stop</button>
-      <span class="muted">Volume <span id="mp3VolVal">60%</span></span>
-      <input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" style="flex:1;min-width:120px" oninput="document.getElementById('mp3VolVal').textContent=this.value+'%'">
-      <span id="mp3Now" class="muted">-</span>
-    </div>
+    <div style="margin-top:10px"><button onclick="mp3Stop()">Stop</button></div>
     <p class="muted">Streams the MP3 from the SD card to the device speaker (decoded on-device, 16 kHz mono).</p>
   </div>
 </section>
@@ -1648,7 +1663,7 @@ async function loadList(){
   }catch(e){el.innerHTML='<p class="muted">error</p>';}
 }
 async function play(n){const v=+((document.getElementById('playVol')||{}).value||60);try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,volume:v})});flash();}catch(e){}}
-async function del(n){if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});loadList();}catch(e){}}
+async function del(n){const base=n.replace(/\.[^.]+$/,'');if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:base})});loadList();}catch(e){}}
 let chTypes=null, chFaces=null;
 async function loadStats(){
   try{
@@ -1733,8 +1748,8 @@ async function loadMp3(){
       el.appendChild(row); });
   }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
-async function mp3Play(p){ const v=+((document.getElementById('mp3Vol')||{}).value||60); try{ await fetch('/api/music/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,volume:v})}); document.getElementById('mp3Now').textContent=p.split('/').pop(); }catch(e){} }
-async function mp3Stop(){ try{ await fetch('/api/music/stop',{method:'POST'}); document.getElementById('mp3Now').textContent='-'; }catch(e){} }
+async function mp3Play(p){ const v=+((document.getElementById('mp3Vol')||{}).value||60); try{ await fetch('/api/music/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,volume:v})}); const el=document.getElementById('mp3BarNow'); if(el) el.textContent=p.split('/').pop(); }catch(e){} }
+async function mp3Stop(){ try{ await fetch('/api/music/stop',{method:'POST'}); const el=document.getElementById('mp3BarNow'); if(el) el.textContent='No track'; }catch(e){} }
 async function loadFs(path){
   window._fsPath = path || '/';
   const lbl=document.getElementById('fsPathLbl'); if(lbl) lbl.textContent=window._fsPath;

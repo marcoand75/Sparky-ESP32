@@ -347,6 +347,27 @@ static void drawTouchButtons(Canvas &c, TouchButton hot) {
 }
 
 // -------------------------------------------------------------------------------------
+// Full-screen "now playing" face: speaker icon, animated sound waves, title.
+static void drawPlaybackScreen(Canvas &c, const char *title, uint32_t nowMs) {
+  c.clear();
+  char t[24];
+  snprintf(t, sizeof(t), "%.20s", (title && title[0]) ? title : "playing");
+  c.textCentered(64, 3.0f, t, 1, Paint(INK_WHITE));
+  float cx = 64, cy = 32;
+  c.fillRoundRect(cx - 16, cy - 5, 8, 10, 1.5f, Paint(INK_MINT));  // speaker body
+  c.fillTriangle(cx - 8, cy - 5, cx - 8, cy + 5, cx + 2, cy + 12, Paint(INK_MINT));  // cone
+  c.fillTriangle(cx - 8, cy - 5, cx - 8, cy + 5, cx + 2, cy - 12, Paint(INK_MINT));
+  for (int i = 0; i < 3; i++) {  // animated sound waves
+    float phase = fmodf(nowMs * 0.002f + i * 0.33f, 1.0f);
+    float r = 6 + phase * 14;
+    c.arc(cx + 2, cy, r, -50, 50, 1.5f, Paint(INK_SKY, 1.0f - phase));
+  }
+  for (int i = 0; i < 5; i++) {  // playing bars
+    float h = 3 + 4 * fabsf(sinf(nowMs * 0.006f + i * 1.3f));
+    c.fillRoundRect(52 + i * 6, 58 - h, 3.5f, h, 1.0f, Paint(INK_MINT, 0.9f));
+  }
+}
+
 void setup() {
   Serial.begin(SERIAL_BAUD);
   
@@ -441,10 +462,17 @@ void loop() {
 
   sensors.update(now);
   const SensorState &s = sensors.state();
-  // A touch on the screen interrupts audio playback.
-  if (WebService::isPlaying() && s.touching) {
-    WebService::stopPlayback();
-    Metrics::log("play", "stopped by touch");
+  // Playback: custom face + title, Brain/Face/acts paused; a touch stops it.
+  if (WebService::isPlaying()) {
+    if (s.touching) {
+      WebService::stopAll();
+      Metrics::log("play", "stopped by touch");
+    } else {
+      drawPlaybackScreen(canvas, WebService::nowPlaying(), now);
+      lcd.push(canvas);
+      updateBacklight(s);
+      return;
+    }
   }
 
   // ---- physical side buttons ------------------------------------------------------
