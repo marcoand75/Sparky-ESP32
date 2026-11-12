@@ -96,7 +96,7 @@ bool Codec::initDac() {
   wr(A, 0x0E, 0x02);  // ADC analog on
 
   // DAC output path (reg 0x12, 0x13)
-  wr(A, 0x12, 0x00);  // DAC on
+  wr(A, 0x12, 0x01);  // DAC power on (bit0 = 1)
   wr(A, 0x13, 0x10);  // output to HP driver
 
   // Headphone driver (reg 0x1C)
@@ -153,6 +153,18 @@ void Codec::setMute(bool on) {
   if (on) v |= 0x60;
   else v &= (uint8_t)~0x60;
   wr(ES8311_ADDR, 0x31, v);
+}
+
+uint8_t Codec::readVolume() {
+  uint8_t v = 0;
+  if (!rd(ES8311_ADDR, 0x32, v)) return 0xFF;
+  return v;
+}
+
+uint8_t Codec::readReg(uint8_t reg) {
+  uint8_t v = 0;
+  if (!rd(ES8311_ADDR, reg, v)) return 0xFF;
+  return v;
 }
 
 void Codec::enablePa(bool on) {

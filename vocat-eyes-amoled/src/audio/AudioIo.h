@@ -16,6 +16,9 @@ class AudioIo {
   size_t read4(int16_t *out4, size_t frames);
   // Plays mono samples (copied to both channels for stereo output). Blocks while the DMA queue is full.
   size_t writeMono(const int16_t *mono, size_t n);
+  // Diagnostics: frames accepted by the I2S DMA and how many writes timed out.
+  static uint32_t writtenFrames();
+  static uint32_t writeTimeouts();
   bool ok() const { return ok_; }
 
  private:

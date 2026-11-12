@@ -10,6 +10,9 @@ class Codec {
   bool begin();
   void setVolume(uint8_t percent);
   uint8_t volume() const { return vol_; }
+  bool paOn() const { return pa_; }
+  uint8_t readVolume();  // read back the ES8311 DAC volume register (0xFF = read error)
+  uint8_t readReg(uint8_t reg);  // read any ES8311 register (0xFF = error)
   void setMute(bool on);
   void enablePa(bool on);
   bool ok() const { return ok_; }

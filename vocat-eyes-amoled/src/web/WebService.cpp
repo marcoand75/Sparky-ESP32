@@ -881,6 +881,7 @@ static void musicTask(void *arg) {
     uint32_t hp = (uint32_t)f.position();
     if (f.read(hdr, 10) == 10 && !memcmp(hdr, "ID3", 3)) {
       uint32_t tagSize = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
+      Serial.printf("music: ID3v2.%d tag %u, seek %u\n", hdr[3], (unsigned)tagSize, (unsigned)(hp + 10 + tagSize));
       f.seek(hp + 10 + tagSize);
     } else {
       f.seek(hp);
@@ -923,7 +924,8 @@ static void musicTask(void *arg) {
         if (n == 0) break;
         bufLen += n;
       } else {
-        bufPos++;  // no frame: resync by skipping a byte
+        bufPos++;                       // no frame: resync by skipping a byte
+        if ((bufPos & 0x3ff) == 0) vTaskDelay(1);  // yield every ~1 KB
       }
       continue;
     }
@@ -1025,6 +1027,27 @@ static void handleMusicStop() {
 static void handleMusicStatus() {
   JsonDocument doc;
   doc["playing"] = gMusicPlaying;
+  doc["music"] = gMusicName;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// Audio diagnostics: PA state, codec volume, what is queued.
+static void handleAudioDiag() {
+  JsonDocument doc;
+  doc["pa"] = codec_ ? codec_->paOn() : false;
+  doc["vol"] = codec_ ? (int)codec_->volume() : 0;
+  doc["volReg"] = codec_ ? (int)codec_->readVolume() : -1;
+  doc["dacPower"] = codec_ ? codec_->readReg(0x12) : -1;  // bit0: DAC power
+  doc["mute"] = codec_ ? codec_->readReg(0x31) : -1;      // 0x60 = muted
+  doc["dout"] = codec_ ? codec_->readReg(0x13) : -1;      // DAC output routing
+  doc["clipPlaying"] = playing_;
+  doc["musicPlaying"] = gMusicPlaying;
+  doc["queuedSec"] = player_ ? player_->queuedSeconds() : 0;
+  doc["i2sWritten"] = AudioIo::writtenFrames();
+  doc["i2sTimeouts"] = AudioIo::writeTimeouts();
+  doc["clip"] = playingName_;
   doc["music"] = gMusicName;
   String out;
   serializeJson(doc, out);
@@ -1242,6 +1265,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/music/play", HTTP_POST, handleMusicPlay);
   server->on("/api/music/stop", HTTP_POST, handleMusicStop);
   server->on("/api/music/status", handleMusicStatus);
+  server->on("/api/diag", handleAudioDiag);
   server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
   server->onNotFound(handleRoot);
   server->begin();
@@ -1374,7 +1398,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <label>Name</label>
       <input id="name" type="text" placeholder="clip" maxlength="24">
       <label>Playback volume <span id="playVolVal">60%</span></label>
-      <input id="playVol" type="range" min="0" max="100" step="5" value="60" style="width:100%">
+      <input id="playVol" type="range" min="0" max="100" step="5" value="60" style="width:100%" oninput="document.getElementById('playVolVal').textContent=this.value+'%'">
       <div style="margin-top:12px"><button type="submit">Upload &amp; play</button></div>
       <div id="upProg" style="display:none;margin-top:10px"><div class="barWrap" style="height:16px"><div id="upBar" class="bar" style="width:0%"></div></div><span id="upPct" class="muted">0%</span></div>
     </form>
@@ -1467,8 +1491,8 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div id="mp3List"></div>
     <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button onclick="mp3Stop()">Stop</button>
-      <span class="muted">Volume</span>
-      <input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" style="flex:1;min-width:120px">
+      <span class="muted">Volume <span id="mp3VolVal">60%</span></span>
+      <input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" style="flex:1;min-width:120px" oninput="document.getElementById('mp3VolVal').textContent=this.value+'%'">
       <span id="mp3Now" class="muted">-</span>
     </div>
     <p class="muted">Streams the MP3 from the SD card to the device speaker (decoded on-device, 16 kHz mono).</p>
