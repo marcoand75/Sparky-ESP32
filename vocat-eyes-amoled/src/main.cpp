@@ -547,7 +547,7 @@ void setup() {
 // Note: SD_CS is controlled by TCA9554 expander (pin 7), set HIGH in hwBoardInit
 // Must set pins first for custom pinout
 SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
-if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
+if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_HIGHSPEED, 5)) {
     Serial.println("SD card mount failed (card may be absent)");
   } else {
     Serial.printf("SD card mounted: %llu MB\n", SD_MMC.cardSize() / (1024 * 1024));
