@@ -462,16 +462,41 @@ void loop() {
 
   sensors.update(now);
   const SensorState &s = sensors.state();
-  // Playback: custom face + title, Brain/Face/acts paused; a touch stops it.
+  // Playback: custom face + title (or the MP3 cover), Brain/Face/acts paused;
+  // a touch stops it.
+  static String lastCover;
   if (WebService::isPlaying()) {
     if (s.touching) {
       WebService::stopAll();
       Metrics::log("play", "stopped by touch");
     } else {
-      drawPlaybackScreen(canvas, WebService::nowPlaying(), now);
-      lcd.push(canvas);
+      const char *cov = WebService::coverPath();
+      bool drewCover = false;
+      if (cov && cov[0] && lastCover != cov) {
+        File cf = SD_MMC.open(cov);
+        uint8_t *buf = cf ? (uint8_t *)malloc(cf.size()) : nullptr;
+        if (cf && buf) {
+          size_t n = cf.read(buf, cf.size());
+          lcd.drawJpg(buf, n);  // full-screen album art
+          free(buf);
+          drewCover = true;
+          lastCover = cov;
+        }
+        if (cf) cf.close();
+      } else if (cov && cov[0]) {
+        drewCover = true;  // cover already on screen
+      }
+      if (!drewCover) {
+        drawPlaybackScreen(canvas, WebService::nowPlaying(), now);
+        lcd.push(canvas);
+      }
       updateBacklight(s);
       return;
+    }
+  } else {
+    if (lastCover != "") {
+      lastCover = "";  // face resumes; force a full refresh to erase the cover
+      lcd.invalidate();
     }
   }
 

@@ -1320,6 +1320,109 @@ static void handleAssistantStop() {
   sendJson(200, "{\"ok\":true}");
 }
 
+// ---- chat (text) ---------------------------------------------------------------------
+static bool httpPostJson(const String &url, const String &body, String &resp, const String &key = "",
+                         bool keyInQuery = false) {
+  int p = url.indexOf("://");
+  if (p < 0) return false;
+  bool https = url.substring(0, p) == "https";
+  String rest = url.substring(p + 3);
+  String host = rest, base = "";
+  int sl = rest.indexOf('/');
+  if (sl >= 0) {
+    host = rest.substring(0, sl);
+    base = rest.substring(sl);
+  }
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  String full = base;
+  if (keyInQuery && key.length()) {
+    String sep = full.indexOf('?') >= 0 ? "&" : "?";
+    full += sep + "key=" + key;
+  }
+  WiFiClientSecure *wc = new WiFiClientSecure();
+  if (https) wc->setInsecure();
+  wc->setTimeout(12000);
+  if (!wc->connect(host.c_str(), https ? 443 : 80)) {
+    delete wc;
+    return false;
+  }
+  if (keyInQuery)
+    wc->printf(
+        "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\nContent-Length: "
+        "%u\r\nConnection: close\r\n\r\n%s",
+        full.c_str(), host.c_str(), (unsigned)body.length(), body.c_str());
+  else
+    wc->printf(
+        "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAuthorization: Bearer %s\r\nContent-Type: "
+        "application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s",
+        full.c_str(), host.c_str(), key.c_str(), (unsigned)body.length(), body.c_str());
+  unsigned long t0 = millis();
+  while (!wc->available() && millis() - t0 < 12000) delay(5);
+  String r = wc->readString();
+  delete wc;
+  int sp = r.indexOf(' ');
+  int code = sp >= 0 ? r.substring(sp + 1).toInt() : 0;
+  int hdr = r.indexOf("\r\n\r\n");
+  resp = hdr >= 0 ? r.substring(hdr + 4) : r;
+  return code == 200;
+}
+
+static void handleChat() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["text"].is<const char *>()) {
+    sendJson(400, "{\"reply\":\"text required\"}");
+    return;
+  }
+  String text = doc["text"].as<const char *>();
+  String activeId = nvsGet("assist", "active", "gemini");
+  String reply = "error";
+  if (activeId == "gemini" || activeId.length() == 0) {
+    String key = nvsGet("assist", "gkey");
+    if (!key.length()) {
+      sendJson(400, "{\"reply\":\"no API key configured\"}");
+      return;
+    }
+    String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
+    String body = "{\"contents\":[{\"parts\":[{\"text\":\"" + text + "\"}]}]}";
+    String resp;
+    if (httpPostJson(url, body, resp, key, true)) {
+      JsonDocument rd;
+      if (!deserializeJson(rd, resp)) {
+        JsonVariant parts = rd["candidates"][0]["content"]["parts"];
+        if (parts.is<JsonArray>() && parts.as<JsonArray>().size() > 0) reply = parts.as<JsonArray>()[0]["text"] | "";
+      }
+    }
+  } else {
+    // Custom OpenAI-compatible profile.
+    JsonDocument pd;
+    if (!deserializeJson(pd, nvsGet("assist", "prof", "[]"))) {
+      for (JsonObject p : pd.as<JsonArray>()) {
+        if (String(p["id"] | "") != activeId) continue;
+        String chatUrl = p["chatUrl"] | "";
+        String chatKey = p["chatKey"] | "";
+        String model = p["model"] | "";
+        if (!chatUrl.length()) {
+          sendJson(400, "{\"reply\":\"chat URL not set\"}");
+          return;
+        }
+        String body = "{\"model\":\"" + model + "\",\"messages\":[{\"role\":\"user\",\"content\":\"" + text + "\"}]}";
+        String resp;
+        if (httpPostJson(chatUrl + "/chat/completions", body, resp, chatKey, false)) {
+          JsonDocument rd;
+          if (!deserializeJson(rd, resp)) reply = rd["choices"][0]["message"]["content"] | "";
+        }
+        break;
+      }
+    }
+  }
+  JsonDocument od;
+  od["reply"] = reply;
+  String out;
+  serializeJson(od, out);
+  Metrics::log("assistant", "chat");
+  sendJson(200, out);
+}
+
 // One-time migration: uploaded clips LittleFS -> SD /voki/audio, and the SD
 // music library /musics -> /voki/music.
 static void migrateToSd() {
@@ -1394,6 +1497,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/assistant/models", HTTP_POST, handleAssistantModels);
   server->on("/api/assistant/start", HTTP_POST, handleAssistantStart);
   server->on("/api/assistant/stop", HTTP_POST, handleAssistantStop);
+  server->on("/api/chat", HTTP_POST, handleChat);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
   server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
   server->on("/api/audio/list", handleApiAudioList);
@@ -1513,6 +1617,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-files" onclick="showTab('files')">Files</button>
   <button id="tab-assistant" onclick="showTab('assistant')">Assistant</button>
   <button id="tab-api" onclick="showTab('api')">API</button>
+  <button id="tab-chat" onclick="showTab('chat')">Chat</button>
 </nav>
 <div class="playerbar">
   <span id="mp3BarNow" class="muted">No track</span>
@@ -1678,13 +1783,25 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="chat" hidden>
+  <div class="card">
+    <h2>Chat (test)</h2>
+    <div id="chatLog" style="max-height:320px;overflow-y:auto"></div>
+    <form onsubmit="return sendChat(event)" style="display:flex;gap:8px;margin-top:10px">
+      <input id="chatInput" type="text" placeholder="Type a message..." style="flex:1">
+      <button type="submit">Send</button>
+    </form>
+    <p class="muted">Uses the Gemini REST API with the configured key (Settings → Assistant).</p>
+  </div>
+</section>
+
 <script src="/app/chart.umd.min.js"></script>
 <script>
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','mp3','stats','files','assistant','api'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','mp3','stats','files','assistant','api'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='tools') loadList();
   if(t==='mp3') loadMp3();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
@@ -1893,6 +2010,16 @@ async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'
 function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asSttModel','asTtsUrl','asTtsModel'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
 function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; document.getElementById('asSttModel').value=p.sttModel||''; document.getElementById('asTtsUrl').value=p.ttsUrl||''; document.getElementById('asTtsModel').value=p.ttsModel||''; const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
+async function sendChat(ev){
+  if(ev) ev.preventDefault();
+  const t=document.getElementById('chatInput').value.trim(); if(!t) return false;
+  const log=document.getElementById('chatLog');
+  log.innerHTML+='<div class="row"><span>you</span><span>'+t+'</span></div>';
+  document.getElementById('chatInput').value='';
+  try{ const r=await (await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})})).json(); log.innerHTML+='<div class="row"><span>bot</span><span>'+(r.reply||'')+'</span></div>'; }
+  catch(e){ log.innerHTML+='<div class="row"><span>err</span><span>request failed</span></div>'; }
+  log.scrollTop=log.scrollHeight; return false;
+}
 async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); }catch(e){} }
 setInterval(refreshHdr,5000); refreshHdr();
 load();

@@ -145,14 +145,15 @@ uint32_t AmoledLcd::push(const Canvas &c) {
 #include <JPEGDEC.h>
 static JPEGDEC *jpegDec = nullptr;
 static uint16_t *jpgFrame = nullptr;
+static int jpgOffX = 0, jpgOffY = 0;
 
 static int jpegDraw(JPEGDRAW *pDraw) {
   if (!jpgFrame) return 0;
   for (int j = 0; j < pDraw->iHeight; j++) {
-    int yy = pDraw->y + j;
+    int yy = jpgOffY + pDraw->y + j;
     if (yy < 0 || yy >= SCREEN_H) continue;
     for (int i = 0; i < pDraw->iWidth; i++) {
-      int xx = pDraw->x + i;
+      int xx = jpgOffX + pDraw->x + i;
       if (xx < 0 || xx >= SCREEN_W) continue;
       jpgFrame[yy * SCREEN_W + xx] = pDraw->pPixels[j * pDraw->iWidth + i];
     }
@@ -167,8 +168,17 @@ bool AmoledLcd::drawJpg(const uint8_t *data, size_t len) {
   if (!jpgFrame) return false;
   memset(jpgFrame, 0, (size_t)SCREEN_W * SCREEN_H * 2);
   if (!jpegDec->openRAM((uint8_t *)data, (int)len, jpegDraw)) return false;
-  // default pixel type is RGB565 little-endian (native uint16_t)
-  bool ok = jpegDec->decode(0, 0, 0);
+  int w = jpegDec->getWidth(), h = jpegDec->getHeight();
+  int scale = 0;  // 0 = none
+  if (w > SCREEN_W || h > SCREEN_H) {
+    if (w / 2 <= SCREEN_W && h / 2 <= SCREEN_H) scale = JPEG_SCALE_HALF;
+    else if (w / 4 <= SCREEN_W && h / 4 <= SCREEN_H) scale = JPEG_SCALE_QUARTER;
+    else scale = JPEG_SCALE_EIGHTH;
+  }
+  int div = scale ? scale : 1;
+  jpgOffX = (SCREEN_W - w / div) / 2;
+  jpgOffY = (SCREEN_H - h / div) / 2;
+  bool ok = jpegDec->decode(jpgOffX, jpgOffY, scale);
   jpegDec->close();
   if (!ok) return false;
   bus->writeC8D16D16(0x2A, LCD_X_GAP, LCD_X_GAP + SCREEN_W - 1);

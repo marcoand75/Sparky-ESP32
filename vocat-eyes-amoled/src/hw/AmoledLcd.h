@@ -19,6 +19,8 @@ class AmoledLcd {
   int height() const { return SCREEN_H; }
   // Draw a JPEG (e.g. an MP3 cover) full-screen from a RAM buffer.
   bool drawJpg(const uint8_t *data, size_t len);
+  // Force the next push() to refresh every tile (clear a drawn cover).
+  void invalidate() { first_ = true; }
 
  private:
   bool first_ = true;
