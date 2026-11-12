@@ -753,6 +753,9 @@ static void handleApiAudioList() {
       int slash = n.lastIndexOf('/');
       if (slash >= 0) n = n.substring(slash + 1);
       if (n == "_upload.tmp") continue;
+      String lower = n;
+      lower.toLowerCase();
+      if (lower.endsWith(".jpg") || lower.endsWith(".png")) continue;  // cover art
       if (!first) out += ",";
       out += "\"" + n + "\"";
       first = false;
