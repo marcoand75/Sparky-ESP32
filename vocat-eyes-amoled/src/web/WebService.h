@@ -33,12 +33,18 @@ typedef void (*SettingsApplyFn)(const Settings &s);
 // Fast path for the levels only (volume, brightness, MP3 volume): it is called
 // on every change of those sliders, so it must not rebuild the whole settings.
 typedef void (*LevelsApplyFn)(const Settings &s);
+// Screen on/off from the web (the same switch as the buttons).
+typedef void (*ScreenPowerFn)(bool on);
 
 // Start HTTP + WebSocket on port 80. `apply` is called after settings change from
 // the web UI so the running firmware picks them up (null = NVS only). `levels` is
 // the fast path for /api/levels (the sliders of the top bar).
 void begin(Sensors *sensors, SettingsApplyFn apply = nullptr, GeminiLive *gemini = nullptr,
-           Codec *codec = nullptr, Player *player = nullptr, LevelsApplyFn levels = nullptr);
+           Codec *codec = nullptr, Player *player = nullptr, LevelsApplyFn levels = nullptr,
+           ScreenPowerFn screen = nullptr);
+// Screen power (the web button and /api/info agree on the state).
+void setScreen(bool on);
+bool screenOn();
 void poll(Sensors *sensors, uint32_t nowMs);
 // Creates the decoder task early, while the heap can still give it 64 KB.
 void primeMusicTask();

@@ -423,6 +423,13 @@ static void applyLevels(const Settings &s) {
   musicScreen.invalidate();
 }
 
+// The screen switch from the web: the same thing as a short press on BOOT.
+static void applyScreen(bool on) {
+  gScreenOff = !on;
+  gScreenOffAt = millis();
+  Serial.printf("screen: %s (web)\n", on ? "on" : "off");
+}
+
 // The launcher only knows ids: this is where an id becomes a screen. Adding a menu
 // entry that reuses one of these screens needs no change here, only in the registry.
 // Only one app at a time: everything else goes back to the face.
@@ -672,7 +679,7 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels);
+    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen);
     webServiceStarted = true;
   }
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web

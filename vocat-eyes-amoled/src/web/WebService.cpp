@@ -50,6 +50,8 @@ static Codec *codec_ = nullptr;
 static Player *player_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
 static WebService::LevelsApplyFn levelsApply_ = nullptr;
+static WebService::ScreenPowerFn screenApply_ = nullptr;
+static bool gScreenOn = true;
 
 // Defined at the bottom of this file (large PROGMEM page).
 extern const char kHtmlPage[];
@@ -561,6 +563,7 @@ static void handleApiInfo() {
   doc["ssid"] = WiFi.SSID();
   doc["sdTotalMb"] = (uint32_t)(SD_MMC.totalBytes() / (1024ULL * 1024ULL));
   doc["sdUsedMb"] = (uint32_t)(SD_MMC.usedBytes() / (1024ULL * 1024ULL));
+  doc["screenOn"] = gScreenOn;
   doc["batteryValid"] = s.battery.valid;
   doc["batteryPct"] = s.battery.percent;
   doc["batteryMv"] = s.battery.millivolts;
@@ -1635,6 +1638,26 @@ static void handleApiPhotoShow() {
   sendJson(200, "{\"ok\":true,\"path\":\"" + path + "\"}");
 }
 
+// Screen off/on from the web (the glass has the same switch on the buttons).
+static void handleApiScreen() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["on"].is<bool>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"on required\"}");
+    return;
+  }
+  WebService::setScreen(doc["on"].as<bool>());
+  sendJson(200, "{\"ok\":true,\"on\":" + String(gScreenOn ? "true" : "false") + "}");
+}
+
+// Restart the robot: the answer leaves before the stack goes down.
+static void handleApiReboot() {
+  NetActivity::wifi();
+  sendJson(200, "{\"ok\":true,\"rebooting\":true}");
+  delay(250);
+  ESP.restart();
+}
+
 static void handleMusicStatus() {
   NetActivity::wifi();
 
@@ -1999,10 +2022,11 @@ static void migrateToSd() {
 }
 
 void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec,
-                       Player *player, LevelsApplyFn levels) {
+                       Player *player, LevelsApplyFn levels, ScreenPowerFn screen) {
   sensors_ = sensors;
   apply_ = apply;
   levelsApply_ = levels;
+  screenApply_ = screen;
   gemini_ = gemini;
   codec_ = codec;
   player_ = player;
@@ -2045,6 +2069,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/photos/list", handleApiPhotos);
   server->on("/api/photos/show", HTTP_POST, handleApiPhotoShow);
   server->on("/api/photos/show", HTTP_GET, handleApiPhotoShow);
+  server->on("/api/screen", HTTP_POST, handleApiScreen);
+  server->on("/api/reboot", HTTP_POST, handleApiReboot);
   server->on("/api/diag", handleAudioDiag);
   server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
   server->onNotFound(handleRoot);
@@ -2113,6 +2139,14 @@ void WebService::setMusicVolume(uint8_t v) {
   Serial.printf("music: volume %u\n", (unsigned)v);
 }
 uint8_t WebService::musicVolume() { return readSettings().mp3Volume; }
+// Screen on/off: the web button uses the same switch as the buttons (the loop owns
+// the actual backlight).
+void WebService::setScreen(bool on) {
+  gScreenOn = on;
+  if (screenApply_) screenApply_(on);
+}
+bool WebService::screenOn() { return gScreenOn; }
+
 // A photo requested from the web waits a few seconds: the loop picks it up on the
 // next frame, and a request that arrives while the device is busy is not lost.
 static char gShowPhoto[96] = {0};
@@ -2215,6 +2249,13 @@ input:checked+.slider:before{transform:translateX(20px)}
 #mp3List .item{padding:5px 8px;border-bottom:1px solid #1e2530;background:#131720;border-radius:8px;gap:6px}
 #mp3List .item .nm{font-size:13px}
 #mp3List .item .btns button{padding:4px 9px;font-size:12px}
+/* The quick control panel at the top: levels and power, always at hand. */
+.live{margin-top:6px;background:#131720;border:1px solid #232a36;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.liveTitle{font-size:11px;color:#8fa0b8;text-transform:uppercase;letter-spacing:.05em}
+.liveGrid{display:flex;gap:12px;flex-wrap:wrap}
+.liveRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.live .ctl{flex:1 1 170px;min-width:140px}
+.liveRow button{padding:6px 11px;font-size:13px}
 /* The clips list: compact, as many columns as the screen fits. */
 #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px;margin-top:10px}
 #list .item{padding:5px 8px;border-bottom:1px solid #1e2530;background:#131720;border-radius:8px;gap:6px}
@@ -2244,11 +2285,20 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 </head>
 <body>
 <header>
-  <div class="hrow"><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span>
-    <span id="mp3BarNow" class="muted">No track</span>
-    <button onclick="mp3Stop()">Stop</button></div>
-  <div class="hrow">
-    <div class="ctl"><span>Vol MP3</span><input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" oninput="levelsInput('mp3Volume',this.value)"><b id="mp3VolVal">60%</b></div>
+  <div class="hrow"><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span></div>
+  <div class="live">
+    <div class="liveTitle">Controllo rapido</div>
+    <div class="liveGrid">
+      <div class="ctl"><span>Vol volto</span><input id="vol" type="range" min="0" max="100" step="5" value="60" oninput="levelsInput('volume',this.value)"><b id="volVal">60%</b></div>
+      <div class="ctl"><span>Volume MP3</span><input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" oninput="levelsInput('mp3Volume',this.value)"><b id="mp3VolVal">60%</b></div>
+      <div class="ctl"><span>Luminosità</span><input id="b" type="range" min="20" max="100" step="5" value="100" oninput="levelsInput('brightness',this.value)"><b id="bVal">100%</b></div>
+    </div>
+    <div class="liveRow">
+      <span id="mp3BarNow" class="muted">Nessun brano</span>
+      <button onclick="mp3Stop()">Stop</button>
+      <button id="btnScreen" onclick="screenToggle()">Schermo: on</button>
+      <button class="del" onclick="rebootDevice()">Riavvia</button>
+    </div>
   </div>
 </header>
 <nav>
@@ -2692,8 +2742,12 @@ async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'
 function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asSttModel','asTtsUrl','asTtsModel'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
 function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; document.getElementById('asSttModel').value=p.sttModel||''; document.getElementById('asTtsUrl').value=p.ttsUrl||''; document.getElementById('asTtsModel').value=p.ttsModel||''; const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
-async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); }catch(e){} }
+async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); if(typeof d.screenOn==='boolean'){ _screenOn=d.screenOn; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); } }catch(e){} }
+let _screenOn=true;
 setInterval(refreshHdr,5000); refreshHdr();
+// The screen switch: the glass has the same one on the buttons.
+function screenToggle(){ const n=!_screenOn; fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:n})}).then(r=>r.json()).then(d=>{ _screenOn=!!d.on; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); }).catch(()=>{}); }
+function rebootDevice(){ if(!confirm('Riavviare il robot?')) return; fetch('/api/reboot',{method:'POST'}).catch(()=>{}); document.body.innerHTML='<p style="padding:24px;font-size:16px">Riavvio in corso...</p>'; }
 mp3VolLoad();
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
