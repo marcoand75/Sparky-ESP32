@@ -55,6 +55,13 @@ void MusicScreen::clearEndedFlag() {
   }
 }
 
+void MusicScreen::close() {
+  if (!open_) return;
+  open_ = false;
+  // No background music: closing the player stops the song.
+  WebService::musicStop();
+}
+
 void MusicScreen::open() {
   open_ = true;
   clearEndedFlag();
@@ -139,13 +146,18 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
   }
   wasPlaying_ = WebService::musicIsPlaying();
 
-  // The mode chip is a control, not a menu row: tap it to switch.
-  if (s.gesture == G_TAP) {
-    const float chipX = UiTheme::MARGIN;
-    const float chipY = 42.0f;
-    if (s.gestureX >= chipX && s.gestureX <= chipX + 46.0f && s.gestureY >= chipY && s.gestureY <= chipY + 12.0f) {
-      setShuffle(!shuffle_);
-    }
+  if (s.gesture != G_TAP) return;
+
+  // Close (the cross in the header) and the mode chip are the two controls of
+  // this page: everything else is the three on-glass buttons.
+  if (s.gestureX >= 110.0f && s.gestureY >= UiTheme::TOP && s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
+    close();
+    return;
+  }
+  const float chipX = 48.0f;
+  const float chipY = -9.0f;
+  if (s.gestureX >= chipX && s.gestureX <= chipX + 56.0f && s.gestureY >= chipY && s.gestureY <= chipY + 13.0f) {
+    setShuffle(!shuffle_);
   }
 }
 
@@ -190,11 +202,15 @@ void MusicScreen::ensureLoaded() {
 // ---------------------------------------------------------------------------------
 void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   UiKit::beginPage(c);
-
   int count = WebService::musicCount();
   char counter[16];
   snprintf(counter, sizeof(counter), "%d/%d", count ? index_ + 1 : 0, count);
   UiKit::header(c, "MP3", counter);
+
+  // Close: the cross on the right of the header.
+  const float cx = 120.0f, cy = UiTheme::TOP + UiTheme::HEADER_H * 0.5f;
+  c.thickLine(cx - 3.0f, cy - 3.0f, cx + 3.0f, cy + 3.0f, 1.1f, Paint(UiTheme::MUTED));
+  c.thickLine(cx - 3.0f, cy + 3.0f, cx + 3.0f, cy - 3.0f, 1.1f, Paint(UiTheme::MUTED));
 
   ensureLoaded();
 
@@ -202,78 +218,79 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
 
   // ---- cover or icon -------------------------------------------------------------
-  const float cy = -18.0f;
+  const float cy0 = -20.0f;
+  const float cov = 36.0f;
   if (gThumbValid) {
-    c.fillRoundRect(x - 1.0f, cy - 1.0f, COVER_FU + 2.0f, COVER_FU + 2.0f, 3.0f, Paint(UiTheme::LINE));
-    c.blit565(x, cy, COVER_FU, COVER_FU, gThumb, THUMB, THUMB);
+    c.fillRoundRect(x - 1.0f, cy0 - 1.0f, cov + 2.0f, cov + 2.0f, 3.0f, Paint(UiTheme::LINE));
+    c.blit565(x, cy0, cov, cov, gThumb, THUMB, THUMB);
   } else {
-    c.fillRoundRect(x, cy, COVER_FU, COVER_FU, 3.0f, Paint(UiTheme::ROW));
-    UiKit::icon(c, UiKit::ICON_MUSIC, x + COVER_FU * 0.5f, cy + COVER_FU * 0.5f, COVER_FU * 0.30f,
-                UiTheme::ACCENT, 0.9f);
+    c.fillRoundRect(x, cy0, cov, cov, 3.0f, Paint(UiTheme::ROW));
+    UiKit::icon(c, UiKit::ICON_MUSIC, x + cov * 0.5f, cy0 + cov * 0.5f, cov * 0.30f, UiTheme::ACCENT, 0.9f);
   }
 
-  // ---- title and position --------------------------------------------------------
+  // ---- title, mode, state ----------------------------------------------------------
+  const float tx = x + cov + 4.0f;
   const char *name = index_ >= 0 ? WebService::musicNameAt(index_) : "";
-  char title[24];
-  snprintf(title, sizeof(title), "%.23s", name && name[0] ? name : "nessun brano");
-  const float tx = x + COVER_FU + 4.0f;
-  c.text(tx, cy + 2.0f, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
-  c.text(tx, cy + 11.0f, shuffle_ ? "casuale" : "lineare", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  char title[26];
+  snprintf(title, sizeof(title), "%.25s", name && name[0] ? name : "nessun brano");
+  c.text(tx, cy0 + 1.0f, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+
+  // The mode is a real control: a bordered chip, tap it to switch.
+  const float chipY = -9.0f;
+  c.fillRoundRect(tx, chipY, 56.0f, 13.0f, 3.0f, Paint(UiTheme::ROW));
+  UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, chipY + 6.5f, 3.6f,
+              shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
+  c.text(tx + 13.0f, chipY + (13.0f - Canvas::textHeight(UiTheme::TEXT_MD)) * 0.5f,
+         shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
+         Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
 
   bool playing = WebService::musicIsPlaying();
   bool paused = WebService::musicIsPaused();
-  const char *state = playing ? (paused ? "pausa" : "play") : "stop";
+  const char *state = playing ? (paused ? "in pausa" : "in riproduzione") : "fermo";
   Rgb stateColor = playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED;
-  c.text(tx, cy + 20.0f, state, UiTheme::TEXT_MD, Paint(stateColor));
+  c.text(tx, 6.0f, state, UiTheme::TEXT_MD, Paint(stateColor));
 
-  // ---- progress ------------------------------------------------------------------
+  // ---- progress --------------------------------------------------------------------
   uint32_t pos = 0, dur = 0;
   WebService::musicProgress(pos, dur);
-  const float py = 21.0f;
-  c.fillRoundRect(x, py, w, 2.6f, 1.3f, Paint(UiTheme::LINE));
+  const float py = 22.0f;
+  c.fillRoundRect(x, py, w, 3.0f, 1.5f, Paint(UiTheme::LINE));
   if (dur > 0) {
     float frac = (float)pos / (float)dur;
     if (frac > 1.0f) frac = 1.0f;
-    if (frac > 0.005f) c.fillRoundRect(x, py, w * frac, 2.6f, 1.3f, Paint(UiTheme::ACCENT));
+    if (frac > 0.005f) c.fillRoundRect(x, py, w * frac, 3.0f, 1.5f, Paint(UiTheme::ACCENT));
+    c.fillCircle(x + w * frac, py + 1.5f, 2.2f, Paint(UiTheme::ACCENT));
   } else if (playing) {
-    // Unknown length: a moving dash, so the bar is not a lie.
     float phase = (float)(nowMs % 1600) / 1600.0f;
-    float bx = x + (w - 18.0f) * phase;
-    c.fillRoundRect(bx, py, 18.0f, 2.6f, 1.3f, Paint(UiTheme::ACCENT, 0.7f));
+    c.fillRoundRect(x + (w - 18.0f) * phase, py, 18.0f, 3.0f, 1.5f, Paint(UiTheme::ACCENT, 0.7f));
   }
 
   char t1[12], t2[12];
   fmtTime(pos, t1, sizeof(t1));
   fmtTime(dur, t2, sizeof(t2));
-  c.text(x, py + 4.5f, t1, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  c.text(x, py + 5.0f, t1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   float tw = Canvas::textWidth(t2, UiTheme::TEXT_MD);
-  c.text(x + w - tw, py + 4.5f, t2, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  c.text(x + w - tw, py + 5.0f, t2, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
 
-  // ---- volume --------------------------------------------------------------------
-  const float vy = 33.0f;
+  // ---- volume -----------------------------------------------------------------------
+  const float vy = 34.0f;
   c.text(x, vy, "VOL", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
   int vol = cfg_ ? cfg_->volume : 0;
-  UiKit::bar(c, x + 14.0f, vy + 0.6f, w - 34.0f, 4.0f, vol / 100.0f, UiTheme::OK);
+  UiKit::bar(c, x + 14.0f, vy + 0.8f, w - 36.0f, 4.5f, vol / 100.0f, UiTheme::OK);
   char vt[8];
   snprintf(vt, sizeof(vt), "%d%%", vol);
   c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));
 
-  // ---- mode chip -----------------------------------------------------------------
-  const float chipY = 42.0f;
-  c.fillRoundRect(x, chipY, 46.0f, 12.0f, 3.0f, Paint(UiTheme::ROW_SEL));
-  UiKit::icon(c, UiKit::ICON_SHUFFLE, x + 7.0f, chipY + 6.0f, 3.6f, shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
-  c.text(x + 13.0f, chipY + (12.0f - Canvas::textHeight(UiTheme::TEXT_MD)) * 0.5f,
-         shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD, Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
-
-  // ---- what comes next -----------------------------------------------------------
+  // ---- what comes next ---------------------------------------------------------------
   int nextIdx = pickNext(+1);
-  char nextName[24];
+  char nextName[26];
   if (nextIdx >= 0)
-    snprintf(nextName, sizeof(nextName), "%.23s", WebService::musicNameAt(nextIdx));
+    snprintf(nextName, sizeof(nextName), "%.25s", WebService::musicNameAt(nextIdx));
   else
     snprintf(nextName, sizeof(nextName), "-");
-  c.text(x, 60.0f, "dopo", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-  c.text(x + 16.0f, 60.0f, nextName, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  c.text(x, 44.0f, "dopo", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+  c.text(x + 16.0f, 44.0f, nextName, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
 
-  UiKit::footer(c, "laterali: volume  -  hold: home");
+  // ---- hint (the transport buttons are drawn at the bottom) ---------------------------
+  c.textCentered(UiTheme::W * 0.5f, 88.0f, "hold laterale: home", UiTheme::TEXT_MD, Paint(UiTheme::MUTED, 0.9f));
 }

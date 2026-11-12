@@ -394,10 +394,13 @@ static void openApp(Launcher::AppId id) {
 
 // The three touch buttons at the bottom of the glass: previous, confirm, next.
 // They are the way to drive every menu without touching the list itself.
-static void drawTouchButtons(Canvas &c, TouchButton hot) {
-  const float r = BTN_RADIUS / FU_PX;         // touch radius in face units
-  const float t = r * 0.16f;                  // ring thickness
-  const float d = r * 0.42f;                  // arrow size
+// `visible` is false on the home page: there the touch areas stay active but
+// nothing is drawn, and the confirm button does not exist at all.
+static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool player = false, bool playing = false) {
+  if (!visible) return;
+  const float r = (player ? BTN_RADIUS + 3 : BTN_RADIUS) / FU_PX;
+  const float t = r * 0.16f;   // ring thickness
+  const float d = r * 0.42f;   // arrow size
 
   struct Btn {
     int16_t px;
@@ -413,6 +416,27 @@ static void drawTouchButtons(Canvas &c, TouchButton hot) {
 
     c.fillCircle(x, y, r, Paint(INK_BLACK, 0.45f));
     c.ring(x, y, r, t, Paint(ink, on ? 1.0f : 0.70f));
+
+    if (player) {
+      // Transport: |<   play/pause   >|
+      if (btns[i].id == BTN_LEFT) {
+        c.fillRect(x - d * 0.85f, y - d * 0.70f, r * 0.24f, d * 1.40f, Paint(ink, 0.95f));
+        c.fillTriangle(x + d * 0.55f, y - d * 0.70f, x + d * 0.55f, y + d * 0.70f, x - d * 0.45f, y,
+                       Paint(ink, 0.95f));
+      } else if (btns[i].id == BTN_RIGHT) {
+        c.fillTriangle(x - d * 0.55f, y - d * 0.70f, x - d * 0.55f, y + d * 0.70f, x + d * 0.45f, y,
+                       Paint(ink, 0.95f));
+        c.fillRect(x + d * 0.62f, y - d * 0.70f, r * 0.24f, d * 1.40f, Paint(ink, 0.95f));
+      } else if (playing) {
+        c.fillRect(x - d * 0.45f, y - d * 0.70f, r * 0.30f, d * 1.40f, Paint(ink, 0.95f));
+        c.fillRect(x + d * 0.15f, y - d * 0.70f, r * 0.30f, d * 1.40f, Paint(ink, 0.95f));
+      } else {
+        c.fillTriangle(x - d * 0.55f, y - d * 0.75f, x - d * 0.55f, y + d * 0.75f, x + d * 0.75f, y,
+                       Paint(ink, 0.95f));
+      }
+      continue;
+    }
+
     if (btns[i].id == BTN_LEFT) {
       c.fillTriangle(x + d, y - d, x + d, y + d, x - d, y, Paint(ink, on ? 1.0f : 0.85f));
     } else if (btns[i].id == BTN_RIGHT) {
@@ -805,7 +829,7 @@ void loop() {
       else if (ctx == DIAG) diagScreen.move(1);
       else if (!brain.autonomous()) brain.setAutonomous(true);
       else talk.start("right button");
-    } else if (btn == BTN_OK) {
+    } else if (btn == BTN_OK && ctx != FACE) {
       if (ctx == LAUNCHER) launcher.activate();
       else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
       else if (ctx == ASSISTANT) assistantScreen.activate();
@@ -825,7 +849,7 @@ void loop() {
   if (settingsScreen.active()) {
     face.update(now);
     settingsScreen.draw(canvas, now);
-    drawTouchButtons(canvas, btn);
+    drawTouchButtons(canvas, btn, true);
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);
@@ -834,7 +858,7 @@ void loop() {
   if (launcher.active()) {
     launcher.update(s, now);
     launcher.draw(canvas, now);
-    drawTouchButtons(canvas, btn);
+    drawTouchButtons(canvas, btn, true);
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);
@@ -843,7 +867,7 @@ void loop() {
   if (assistantScreen.active()) {
     assistantScreen.update(s, now);
     assistantScreen.draw(canvas, now);
-    drawTouchButtons(canvas, btn);
+    drawTouchButtons(canvas, btn, true);
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);
@@ -852,7 +876,7 @@ void loop() {
   if (musicScreen.active()) {
     musicScreen.update(s, now);
     musicScreen.draw(canvas, now);
-    drawTouchButtons(canvas, btn);
+    drawTouchButtons(canvas, btn, true, true, WebService::musicIsPlaying());
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);
@@ -861,7 +885,7 @@ void loop() {
   if (diagScreen.active()) {
     diagScreen.update(s, now);
     diagScreen.draw(canvas, now);
-    drawTouchButtons(canvas, btn);
+    drawTouchButtons(canvas, btn, true);
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);
@@ -910,7 +934,7 @@ void loop() {
     face.render(canvas);
     MicIcon::draw(canvas, talk.state(), now);
   }
-  drawTouchButtons(canvas, btn);
+  drawTouchButtons(canvas, btn, false);  // home: invisible, but the touch areas stay active
   lcd.push(canvas);
   updateBacklight(s);
 

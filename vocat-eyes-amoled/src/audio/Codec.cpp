@@ -20,6 +20,7 @@ bool Codec::rd(uint8_t, uint8_t, uint8_t &) { return true; }
 
 #else
 #include <Wire.h>
+#include <math.h>
 
 // ES8311 register initialization for 16kHz, 16-bit, MCLK = 256 * fs = 4.096 MHz
 // Matches reference project's hal_board ES8311 configuration
@@ -195,9 +196,19 @@ void Codec::setVolume(uint8_t p) {
 // headroom before clipping. A "dB-linear" curve was tried here and is wrong for
 // this chip: it drives the useful default range down to the mute step.
 uint8_t Codec::pctToReg(uint8_t p) {
-  if (p == 0) return 0;
-  if (p >= 100) return 0xFF;
-  return (uint8_t)((uint16_t)p * 255u / 100u);
+  // 0x32 is logarithmic: 0.5 dB per step, 0x00 = mute, 0xBF = 0 dB, 0xC0..0xFF
+  // above unity (where the output clips). Mapping the percentage linearly onto
+  // 0x00..0xFF - what the vendor example does - spends the first third of the
+  // slider below -64 dB and lets the last quarter clip: that is why the volume
+  // felt wrong. A square-law taper over -80..0 dB gives the natural feel, with
+  // 50% at -12 dB and 100% exactly at 0 dB.
+  if (p == 0) return 0x00;  // mute: the 0x31 mute bits do the same, this is belt+braces
+  if (p >= 100) return 0xBF;
+  float db = 40.0f * log10f((float)p / 100.0f);  // -80 dB at 1%, -12 dB at 50%
+  int reg = 191 + (int)(db * 2.0f);              // 0xBF + two steps per dB
+  if (reg < 1) reg = 1;
+  if (reg > 191) reg = 191;
+  return (uint8_t)reg;
 }
 
 void Codec::setMute(bool on) {

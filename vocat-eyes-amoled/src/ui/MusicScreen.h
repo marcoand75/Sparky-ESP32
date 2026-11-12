@@ -23,7 +23,7 @@ class MusicScreen {
   void open();
   // The web page just started a song: open on it.
   void openAt(int index);
-  void close() { open_ = false; }
+  void close();  // closing the player also stops the song (no background music)
   bool active() const { return open_; }
 
   void update(const SensorState &s, uint32_t nowMs);

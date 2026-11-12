@@ -132,29 +132,17 @@ TouchPoint Touch::read() {
 
 // Check if coordinates are over the left or right on-screen button
 TouchButton Touch::hitButton(int16_t x, int16_t y) {
-  // Buttons are at the bottom of the screen
-  if (y < (LCD_HEIGHT - BTN_BAR_HEIGHT)) return BTN_NONE;
-
-  // Left button area
-  int16_t dx_left = x - BTN_LEFT_X;
-  int16_t dy_left = y - BTN_Y;
-  if (dx_left * dx_left + dy_left * dy_left <= BTN_RADIUS * BTN_RADIUS) {
-    return BTN_LEFT;
-  }
-
-  // Centre button area (confirm)
-  int16_t dx_mid = x - BTN_MID_X;
-  int16_t dy_mid = y - BTN_Y;
-  if (dx_mid * dx_mid + dy_mid * dy_mid <= BTN_RADIUS * BTN_RADIUS) {
-    return BTN_OK;
-  }
-
-  // Right button area
-  int16_t dx_right = x - BTN_RIGHT_X;
-  int16_t dy_right = y - BTN_Y;
-  if (dx_right * dx_right + dy_right * dy_right <= BTN_RADIUS * BTN_RADIUS) {
-    return BTN_RIGHT;
-  }
-
+  // The visible disc is BTN_RADIUS, but a fingertip is 8-10 mm wide: the hit
+  // area is a square 6 px wider on each side. The centres are 80 px apart, so
+  // the areas cannot overlap.
+  const int16_t R = BTN_RADIUS + 6;
+  int16_t dy = (int16_t)(y - BTN_Y);
+  if (dy < -R || dy > R) return BTN_NONE;
+  int16_t dx = (int16_t)(x - BTN_LEFT_X);
+  if (dx >= -R && dx <= R) return BTN_LEFT;
+  dx = (int16_t)(x - BTN_MID_X);
+  if (dx >= -R && dx <= R) return BTN_OK;
+  dx = (int16_t)(x - BTN_RIGHT_X);
+  if (dx >= -R && dx <= R) return BTN_RIGHT;
   return BTN_NONE;
 }
