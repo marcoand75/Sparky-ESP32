@@ -79,7 +79,7 @@ static float light = 0.0f;  // backlight, smoothed
 
 // ---- physical side buttons ---------------------------------------------------------
 // BOOT = GPIO0 (active LOW). PWR = TCA9554 EXIO4 (active HIGH), read through the
-// expander. Each button reports a short click and a long press (>= PHYS_LONG_MS).
+// expander. Each button reports a short click and a long press (>= LAUNCHER_LONG_MS).
 struct SideButton {
   bool stable = false;       // debounced pressed state
   bool raw = false;          // last raw sample
@@ -296,12 +296,12 @@ static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt
       b.veryLongSent = false;
       b.active = true;
     } else {
-      if (b.active && !b.longSent && (now - b.pressStart) < PHYS_LONG_MS) shortEvt = true;
+      if (b.active && !b.longSent && (now - b.pressStart) < LAUNCHER_LONG_MS) shortEvt = true;
       b.active = false;
     }
   }
   // Long press fires once, while still held, at the threshold.
-  if (b.stable && b.active && !b.longSent && (now - b.pressStart) >= PHYS_LONG_MS) {
+  if (b.stable && b.active && !b.longSent && (now - b.pressStart) >= LAUNCHER_LONG_MS) {
     longEvt = true;
     b.longSent = true;
   }
@@ -604,7 +604,7 @@ void loop() {
 
   // ---- physical side buttons ------------------------------------------------------
   // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). Each yields a
-  // short click and a long press (>= PHYS_LONG_MS), mapped per screen below.
+  // short click and a long press (>= LAUNCHER_LONG_MS), mapped per screen below.
   bool bootShort = false, bootLong = false, bootVery = false;
   bool pwrShort = false, pwrLong = false, pwrVery = false;
   pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery);

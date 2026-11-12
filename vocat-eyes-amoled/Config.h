@@ -107,10 +107,10 @@
 #define PIN_BUTTON_PWR_EXIO 4             // TCA9554 P4 (EXIO4), active HIGH
 // Press shorter than this = short click; longer = long press (both measured on
 // release). The PWR hardware powers the board off after ~6 s, so stay below that.
-#define PHYS_LONG_MS        500
-// Hold this long on either side button, from the assistant face, to open the
-// launcher. A shorter press never opens it: each screen keeps its own meaning for
-// a short click. Still below the ~6 s hardware power-off.
+// One long-press threshold for both side buttons. The launcher opens after it
+// (from the assistant face), and the same press is "back/home" on every other
+// screen. A shorter press never opens the launcher. Still below the ~6 s hardware
+// power-off, so a long press can never be mistaken for a power cut.
 #define LAUNCHER_LONG_MS    500
 #define PHYS_DEBOUNCE_MS    30            // ignore contact bounce on press
 #define BUTTON_DEBOUNCE_MS  400           // (kept for compatibility) min interval between events
