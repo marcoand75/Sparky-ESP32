@@ -39,10 +39,14 @@ void poll(Sensors *sensors, uint32_t nowMs);
 // Streams the active clip into the player queue; call every loop iteration.
 // Non-blocking: the Player task drains the queue and drives the I2S/PA.
 void pollPlayback(Player &player);
-// True while an uploaded clip is being played.
+// True while an uploaded clip OR an SD MP3 is being played.
 bool isPlaying();
-// Stop any playback and close the file.
-void stopPlayback();
+// Name of the clip / MP3 currently playing ("" if none).
+const char *nowPlaying();
+// Path of the current MP3 cover on SD ("" if none / not an MP3 with art).
+const char *coverPath();
+// Stop clip playback and any music task.
+void stopAll();
 
 }  // namespace WebService
 

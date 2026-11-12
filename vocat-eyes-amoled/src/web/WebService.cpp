@@ -404,7 +404,6 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
     base += samples;
     buf += info.frame_bytes;
     bytes -= info.frame_bytes;
-    if (n) gConvPct = (int)((n - bytes) * 100 / n);
   }
   if (outN) fo.write((uint8_t *)outBuf, outN * sizeof(int16_t));
   Serial.printf("mp3: done %llu samples\n", (unsigned long long)k);
@@ -870,12 +869,75 @@ static volatile bool gMusicPlaying = false;
 static char gMusicPath[80] = {0};
 static char gMusicName[40] = {0};
 static TaskHandle_t gMusicTask = nullptr;
+static String gMusicCover;  // path of the extracted album cover ("" = none)
 
 static void musicStop() {
   gMusicPlaying = false;
+  gMusicCover = "";
   for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task exit
   gMusicName[0] = 0;
   gMusicTask = nullptr;
+}
+
+// Extract the ID3v2 APIC cover from an SD MP3 to <base>.jpg.
+static bool extractCover(const String &mp3Path, const String &jpgPath) {
+  File fi = SD_MMC.open(mp3Path, "r");
+  if (!fi) return false;
+  uint8_t hdr[10];
+  if (fi.read(hdr, 10) != 10 || memcmp(hdr, "ID3", 3)) {
+    fi.close();
+    return false;
+  }
+  uint32_t tagSize = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
+  // The 10-byte ID3 header was already consumed, so `tag` holds the frames only.
+  uint32_t tagEnd = tagSize;
+  uint32_t fszAll = fi.size();
+  if (tagEnd > fszAll) tagEnd = fszAll;
+  if (tagEnd > 200u * 1024) tagEnd = 200u * 1024;
+  uint8_t *tag = (uint8_t *)ps_malloc(tagEnd);  // PSRAM: the tag can be ~100 KB
+  if (!tag) {
+    fi.close();
+    return false;
+  }
+  size_t rd = 0;
+  while (rd < tagEnd) {
+    size_t n = fi.read(tag + rd, tagEnd - rd);
+    if (n == 0) break;
+    rd += n;
+  }
+  fi.close();
+  if (rd < tagEnd) tagEnd = rd;
+  Serial.printf("cover: tag %u ver %d\n", (unsigned)tagEnd, hdr[3]);
+  bool ok = false;
+  uint32_t p = 0;
+  while (p + 10 <= tagEnd) {
+    uint32_t fsz = (hdr[3] == 4)
+                       ? (((tag[p + 4] & 0x7f) << 21) | ((tag[p + 5] & 0x7f) << 14) | ((tag[p + 6] & 0x7f) << 7) | (tag[p + 7] & 0x7f))
+                       : (((uint32_t)tag[p + 4] << 24) | ((uint32_t)tag[p + 5] << 16) | ((uint32_t)tag[p + 6] << 8) | tag[p + 7]);
+    if (fsz == 0 || p + 10 + fsz > tagEnd) break;
+    if (!memcmp(tag + p, "APIC", 4)) {
+      uint32_t q = p + 10 + 1;
+      while (q < p + 10 + fsz && tag[q]) q++;
+      q++;  // null
+      q++;  // picture type
+      while (q < p + 10 + fsz && tag[q]) q++;  // description (latin1)
+      q++;
+      if (q > p + 10 + fsz) q = p + 10 + fsz;
+      uint32_t imgLen = (p + 10 + fsz) - q;
+      if (imgLen > 0 && q + imgLen <= tagEnd) {
+        File cf = SD_MMC.open(jpgPath, "w");
+        if (cf) {
+          cf.write(tag + q, imgLen);
+          cf.close();
+          ok = true;
+        }
+      }
+      break;
+    }
+    p += 10 + fsz;
+  }
+  free(tag);
+  return ok;
 }
 
 static void musicTask(void *arg) {
@@ -966,6 +1028,7 @@ static void musicTask(void *arg) {
       k++;
     }
     base += samples;
+    if ((bufPos & 0xfff) == 0) vTaskDelay(1);  // yield so the UI/face stay smooth
   }
   if (outN) player_->push16k(outBuf, outN);
   f.close();
@@ -986,8 +1049,14 @@ static bool musicPlay(const String &path, int vol) {
   strncpy(gMusicName, path.c_str() + (s >= 0 ? s + 1 : 0), sizeof(gMusicName) - 1);
   gMusicName[sizeof(gMusicName) - 1] = 0;
   if (vol >= 0 && codec_) codec_->setVolume((uint8_t)constrain(vol, 0, 100));
+  // Extract the album cover (ID3 APIC) if present.
+  int dot = path.lastIndexOf('.');
+  String cover = (dot > 0 ? path.substring(0, dot) : path) + ".jpg";
+  if (!SD_MMC.exists(cover)) extractCover(path, cover);
+  gMusicCover = SD_MMC.exists(cover) ? cover : "";
+  Serial.printf("music: cover %s (%s)\n", gMusicCover.c_str(), gMusicCover.length() ? "yes" : "none");
   gMusicPlaying = true;
-  if (xTaskCreatePinnedToCore(musicTask, "music", 65536, nullptr, 3, &gMusicTask, 1) != pdPASS) {
+  if (xTaskCreatePinnedToCore(musicTask, "music", 65536, nullptr, 1, &gMusicTask, 1) != pdPASS) {
     gMusicPlaying = false;
     return false;
   }
@@ -1105,7 +1174,8 @@ static void nvsSet(const char *ns, const char *key, const String &v) {
 }
 
 // Minimal HTTPS GET returning the body (after the header block) and status code.
-static bool httpGetJson(const String &url, const String &path, const String &key, String &body, int &code) {
+static bool httpGetJson(const String &url, const String &path, const String &key, String &body, int &code,
+                        bool keyInQuery = false) {
   int p = url.indexOf("://");
   if (p < 0) return false;
   bool https = url.substring(0, p) == "https";
@@ -1118,6 +1188,10 @@ static bool httpGetJson(const String &url, const String &path, const String &key
   }
   while (base.endsWith("/")) base.remove(base.length() - 1);
   String full = base + path;
+  if (keyInQuery && key.length()) {
+    String sep = full.indexOf('?') >= 0 ? "&" : "?";
+    full += sep + "key=" + key;
+  }
   WiFiClientSecure *wc = new WiFiClientSecure();
   if (https) wc->setInsecure();
   wc->setTimeout(8000);
@@ -1126,10 +1200,16 @@ static bool httpGetJson(const String &url, const String &path, const String &key
     code = 0;
     return false;
   }
-  wc->printf(
-      "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAuthorization: Bearer %s\r\nAccept: "
-      "application/json\r\nConnection: close\r\n\r\n",
-      full.c_str(), host.c_str(), key.c_str());
+  if (keyInQuery)
+    wc->printf(
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: application/json\r\nConnection: "
+        "close\r\n\r\n",
+        full.c_str(), host.c_str());
+  else
+    wc->printf(
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAuthorization: Bearer %s\r\nAccept: "
+        "application/json\r\nConnection: close\r\n\r\n",
+        full.c_str(), host.c_str(), key.c_str());
   unsigned long t0 = millis();
   while (!wc->available() && millis() - t0 < 8000) delay(5);
   String resp = wc->readString();
@@ -1194,7 +1274,7 @@ static void handleAssistantVerify() {
   String path = doc["path"] | "/models";
   String body;
   int code = 0;
-  bool ok = url.length() ? httpGetJson(url, path, key, body, code) : false;
+  bool ok = url.length() ? httpGetJson(url, path, key, body, code, url.indexOf("googleapis") >= 0) : false;
   sendJson(200, "{\"ok\":" + String(ok ? "true" : "false") + ",\"code\":" + String(code) + "}");
 }
 
@@ -1362,6 +1442,7 @@ void WebService::pollPlayback(Player &player) {
 
 bool WebService::isPlaying() { return playing_ || gMusicPlaying; }
 const char *WebService::nowPlaying() { return playing_ ? playingName_ : gMusicName; }
+const char *WebService::coverPath() { return gMusicCover.c_str(); }
 void WebService::stopAll() {
   ::stopPlayback();
   musicStop();
@@ -1765,12 +1846,19 @@ async function loadFs(path){
       const p = window._fsPath + (window._fsPath==='/'?'':'/') + e.name;
       const left = e.dir ? '<a href="#" onclick="loadFs(\''+p+'\');return false">[dir] '+e.name+'</a>'
                          : '<a href="/api/fs/download?path='+encodeURIComponent(p)+'">'+e.name+'</a>';
-      row.innerHTML='<span class="nm">'+left+'</span><span class="btns"><span class="muted">'+(e.dir?'':e.size)+'</span><button onclick="fsRename(\''+p+'\')">Rename</button><button class="del" onclick="fsDel(\''+p+'\')">Del</button></span>';
+      row.setAttribute('draggable','true');
+      row.ondragstart=(ev)=>{ ev.dataTransfer.setData('text/plain', p); };
+      if(e.dir){
+        row.ondragover=(ev)=>{ ev.preventDefault(); };
+        row.ondrop=(ev)=>{ ev.preventDefault(); const src=ev.dataTransfer.getData('text/plain'); if(!src||src===p) return; const nm=src.split('/').pop(); const np=p+'/'+nm; fetch('/api/fs/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:src,newPath:np})}).then(()=>loadFs(window._fsPath)); };
+      }
+      row.innerHTML='<span class="nm">'+left+'</span><span class="btns"><span class="muted">'+(e.dir?'':e.size)+'</span><button onclick="fsMove(\''+p+'\')">Move</button><button onclick="fsRename(\''+p+'\')">Rename</button><button class="del" onclick="fsDel(\''+p+'\')">Del</button></span>';
       el.appendChild(row);
     });
   }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
 function fsUp(){ const p=window._fsPath||'/'; if(p==='/') return; const parts=p.split('/'); parts.pop(); loadFs(parts.join('/')||'/'); }
+async function fsMove(p){ const name=p.split('/').pop(); const dest=prompt('Move "'+name+'" into folder (e.g. /music):', window._fsPath||'/'); if(!dest) return; const np=(dest.replace(/\/$/,''))+'/'+name; const r=await (await fetch('/api/fs/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,newPath:np})})).json(); if(!r.ok) alert('Move failed'); loadFs(window._fsPath); }
 async function fsRename(p){ const np=prompt('Rename / move to (full path):', p); if(!np||np===p) return; const r=await (await fetch('/api/fs/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,newPath:np})})).json(); if(!r.ok) alert('Rename failed'); loadFs(window._fsPath); }
 async function fsDel(p){ if(!confirm('Delete '+p+'?')) return; try{ await fetch('/api/fs/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }
 async function fsMkdir(){ const n=prompt('Folder name'); if(!n) return; const p=(window._fsPath||'/')+(window._fsPath==='/'?'':'/')+n; try{ await fetch('/api/fs/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}); loadFs(window._fsPath); }catch(e){} }

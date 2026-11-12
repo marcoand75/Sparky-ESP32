@@ -4,6 +4,7 @@
 #define HW_AMOLED_LCD_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 #include "../core/Canvas.h"
 
@@ -16,6 +17,8 @@ class AmoledLcd {
   uint8_t backlight() const { return level_; }
   int width() const { return SCREEN_W; }
   int height() const { return SCREEN_H; }
+  // Draw a JPEG (e.g. an MP3 cover) full-screen from a RAM buffer.
+  bool drawJpg(const uint8_t *data, size_t len);
 
  private:
   bool first_ = true;
