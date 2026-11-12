@@ -15,6 +15,7 @@
 #include "../brain/Sensors.h"
 #include "../brain/Metrics.h"
 #include "../ui/Settings.h"
+#include "../ui/NetActivity.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
 #include "../audio/Codec.h"
@@ -491,6 +492,8 @@ static void finalizeUpload(String name) {
 
 // ---- HTTP handlers -------------------------------------------------------------------
 static void handleRoot() {
+  NetActivity::wifi();
+
   if (!server) return;
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->send_P(200, "text/html", kHtmlPage);
@@ -503,6 +506,8 @@ static void handleChartJs() {
 }
 
 static void handleApiInfo() {
+  NetActivity::wifi();
+
   if (!sensors_) {
     sendJson(503, "{\"error\":\"no sensors\"}");
     return;
@@ -535,10 +540,15 @@ static void handleApiInfo() {
 }
 
 static void handleApiStats() {
+  NetActivity::wifi();
+  NetActivity::cpu();
+
   sendJson(200, Metrics::statsJson());
 }
 
 static void handleApiStatsExport() {
+  NetActivity::wifi();
+
   if (!server) return;
   String csv = Metrics::historyCsv();
   server->sendHeader("Content-Disposition", "attachment; filename=\"metrics.csv\"");
@@ -572,6 +582,9 @@ static const char *contentTypeFor(const String &name) {
 }
 
 static void handleFsList() {
+  NetActivity::wifi();
+  NetActivity::cpu();
+
   String sp = fsPath(server->arg("path"));
   if (!sp.length()) {
     sendJson(400, "{\"error\":\"bad path\"}");
@@ -765,10 +778,15 @@ static String settingsJson() {
 }
 
 static void handleApiSettingsGet() {
+  NetActivity::wifi();
+
   sendJson(200, settingsJson());
 }
 
 static void handleApiSettingsPost() {
+  NetActivity::wifi();
+  NetActivity::cpu();
+
   writeNvs(server->arg("plain"));
 }
 
@@ -876,16 +894,20 @@ static void handleAudioStatus() {
 static volatile bool gMusicPlaying = false;
 static volatile bool gMusicPaused = false;
 static volatile bool gMusicEnded = false;
+static volatile bool gMusicNew = false;   // a track is waiting to be decoded
 static volatile uint32_t gMusicPosSec = 0;  // decoded so far
 static volatile uint32_t gMusicDurSec = 0;  // estimate from the first frame / Xing header
 static char gMusicPath[80] = {0};
 static char gMusicName[40] = {0};
 static TaskHandle_t gMusicTask = nullptr;
 static mp3dec_t gDec;  // file scope: 6.7 KB kept off the task stack
-// A static stack and TCB: creating the task from the heap needed a 40 KB
-// contiguous block, and after a few play/stop cycles the heap no longer had one.
-static StackType_t gMusicStack[8192];  // 32 KB
-static StaticTask_t gMusicTcb;
+// The decoder task is created once, at boot, when the heap is still whole: a
+// 32 KB stack overflows (minimp3 scratch + the resampler) and creating a 40 KB
+// task after a few play/stop cycles failed because the heap had no block left.
+static const uint32_t MUSIC_STACK = 16384;  // 64 KB, in words: what minimp3 really needs
+
+static void musicTask(void *arg);
+static void musicTaskStart();
 static String gMusicCover;  // path of the extracted album cover ("" = none)
 
 // ---- the library: the MP3s of the SD card, shared by the web UI and the player ---
@@ -1066,13 +1088,26 @@ static uint32_t mp3DurationSec(const String &path) {
   return est;
 }
 
+static void musicTaskStart() {
+  if (gMusicTask) return;
+  if (xTaskCreatePinnedToCore(musicTask, "music", MUSIC_STACK, nullptr, 1, &gMusicTask, 1) != pdPASS) {
+    gMusicTask = nullptr;
+    Serial.printf("music: task create failed (heap %u, largest %u)\n", (unsigned)esp_get_free_heap_size(),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  } else {
+    Serial.println("music: decoder task ready");
+  }
+}
+
 static void musicTask(void *arg) {
   (void)arg;
   File f = SD_MMC.open(gMusicPath);
   if (!f || !player_) {
+    Serial.printf("music: cannot open %s\n", gMusicPath);
     gMusicPlaying = false;
     gMusicName[0] = 0;
     vTaskDelete(nullptr);
+    return;
   }
   // Album art: extracted here, off the HTTP handler. Reading a large ID3 tag
   // takes seconds on the one-bit SD bus, and it used to block the "Play"
@@ -1086,8 +1121,6 @@ static void musicTask(void *arg) {
       Serial.printf("music: cover %s\n", cover.c_str());
     }
   }
-  gMusicPosSec = 0;
-  gMusicDurSec = mp3DurationSec(gMusicPath);
   Serial.printf("music: duration ~%u s\n", (unsigned)gMusicDurSec);
   mp3dec_t &dec = gDec;
   mp3dec_init(&dec);
@@ -1201,6 +1234,7 @@ static void musicTask(void *arg) {
   gMusicPlaying = false;
   if (ended) gMusicEnded = true;
   gMusicName[0] = 0;
+  gMusicTask = nullptr;
   vTaskDelete(nullptr);
 }
 
@@ -1224,18 +1258,20 @@ static bool musicPlay(const String &path, int vol) {
   gMusicEnded = false;
   gMusicPosSec = 0;
   gMusicPlaying = true;
-  gMusicTask = xTaskCreateStatic(musicTask, "music", 8192, nullptr, 1, gMusicStack, &gMusicTcb);
+  if (!gMusicTask) musicTaskStart();  // created on the first play, while the heap can give 64 KB
   if (!gMusicTask) {
-    Serial.printf("music: task create failed (heap %u, largest %u)\n",
-                  (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     gMusicPlaying = false;
     return false;
   }
+  gMusicNew = true;  // wake the decoder
   Serial.printf("music: play %s\n", path.c_str());
   return true;
 }
 
 static void handleMusicList() {
+  NetActivity::wifi();
+  NetActivity::cpu();
+
   String path = server->arg("path");
   if (!path.length()) path = MUS_DIR;
   String out = "[";
@@ -1278,6 +1314,8 @@ static void handleMusicStop() {
 }
 
 static void handleMusicStatus() {
+  NetActivity::wifi();
+
   JsonDocument doc;
   doc["playing"] = gMusicPlaying;
   doc["paused"] = gMusicPaused;
@@ -1292,6 +1330,8 @@ static void handleMusicStatus() {
 
 // Audio diagnostics: PA state, codec volume, what is queued.
 static void handleAudioDiag() {
+  NetActivity::wifi();
+
   JsonDocument doc;
   doc["pa"] = codec_ ? codec_->paOn() : false;
   doc["vol"] = codec_ ? (int)codec_->volume() : 0;
@@ -1394,6 +1434,7 @@ static bool httpGetJson(const String &url, const String &path, const String &key
     wc = &plain;
   }
   wc->setTimeout(8000);
+  NetActivity::wifi();
   if (!wc->connect(host.c_str(), port)) {
     code = 0;
     return false;
@@ -1430,6 +1471,7 @@ static bool httpGetJson(const String &url, const String &path, const String &key
   // Google answers the model list with "Transfer-Encoding: chunked": every chunk
   // is prefixed by its size in hex, so the raw body is not valid JSON and
   // deserializeJson fails silently (an empty list came back). Undo the framing.
+  NetActivity::cpu();
   if (hdr >= 0 && resp.substring(0, hdr).indexOf("chunked") >= 0) {
     String dec;
     int i = 0;
@@ -1663,6 +1705,10 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
 
   Serial.printf("web: ready at http://%s/\n", WiFi.localIP().toString().c_str());
 }
+
+// Called at the very top of setup(): the 64 KB stack is taken while the heap is
+// still whole. Later the frame buffer and the face animations take the big blocks.
+void WebService::primeMusicTask() { musicTaskStart(); }
 
 void WebService::poll(Sensors *sensors, uint32_t nowMs) {
   (void)nowMs;

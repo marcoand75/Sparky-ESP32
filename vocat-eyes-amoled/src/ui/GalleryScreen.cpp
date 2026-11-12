@@ -43,8 +43,10 @@ void GalleryScreen::begin() { scan(); }
 
 void GalleryScreen::scan() {
   count_ = 0;
-  const char *dirs[2] = {"/voki/photos", "/photos"};
-  for (int d = 0; d < 2 && count_ < MAXF; d++) {
+  // Only the photo folders: scanning the root would walk the whole music library
+  // and the SD keeps a limited number of open file descriptors.
+  const char *dirs[3] = {"/voki/photos", "/voki", "/photos"};
+  for (int d = 0; d < 3 && count_ < MAXF; d++) {
     File dir = SD_MMC.open(dirs[d]);
     if (!dir) continue;
     for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
@@ -54,6 +56,8 @@ void GalleryScreen::scan() {
       if (cut >= 0) n = n.substring(cut + 1);
       if (!isPhoto(n.c_str())) continue;
       snprintf(names_[count_], sizeof(names_[count_]), "%s", n.c_str());
+      snprintf(paths_[count_], sizeof(paths_[count_]), "%s%s%s", dirs[d], strcmp(dirs[d], "/") ? "/" : "",
+               n.c_str());
       count_++;
       if (count_ >= MAXF) break;
     }
@@ -86,17 +90,11 @@ bool GalleryScreen::load(int index) {
     return false;
 #endif
   }
-  char path[96];
-  const char *dir = "/voki/photos";
-  snprintf(path, sizeof(path), "%s/%s", dir, names_[index]);
-  File f = SD_MMC.open(path);
-  if (!f) {
-    snprintf(path, sizeof(path), "/photos/%s", names_[index]);
-    f = SD_MMC.open(path);
-  }
+  if (index < 0 || index >= count_) return false;
+  File f = SD_MMC.open(paths_[index]);
   if (!f) return false;
   uint32_t len = f.size();
-  if (len == 0 || len > 2u * 1024 * 1024) {
+  if (len == 0 || len > 8u * 1024 * 1024) {
     f.close();
     return false;
   }
@@ -115,6 +113,7 @@ bool GalleryScreen::load(int index) {
   bool ok = rd == len && AmoledLcd::decodeThumb(jpg, rd, buf_, VIEW_W, 448, &imgW_, &imgH_);
   free(jpg);
   loaded_ = ok && imgW_ > 0 && imgH_ > 0;
+  Serial.printf("gallery: %s -> %dx%d (%s)\n", names_[index], imgW_, imgH_, loaded_ ? "ok" : "failed");
   return loaded_;
 }
 
@@ -189,6 +188,20 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
     }
   } else {
     dragging_ = false;
+  }
+
+  // Double tap on the same spot toggles the zoom.
+  if (s.gesture == G_TAP) {
+    if (lastTap_ != 0 && (uint32_t)(nowMs - lastTap_) <= 350 && fabsf(s.gestureX - tapX_) < 6.0f &&
+        fabsf(s.gestureY - tapY_) < 6.0f) {
+      zoom_ = (zoom_ > 1.01f) ? 1.0f : 2.5f;
+      clampPan();
+      lastTap_ = 0;
+    } else {
+      lastTap_ = nowMs;
+      tapX_ = s.gestureX;
+      tapY_ = s.gestureY;
+    }
   }
 
   if (slide_ && count_ > 1 && (uint32_t)(nowMs - lastAdvance_) >= 4000) next();

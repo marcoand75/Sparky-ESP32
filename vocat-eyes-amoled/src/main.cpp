@@ -40,6 +40,7 @@
 #include "ui/Launcher.h"
 #include "ui/MusicScreen.h"
 #include "ui/GalleryScreen.h"
+#include "ui/NetActivity.h"
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
@@ -398,6 +399,13 @@ static void openApp(Launcher::AppId id) {
   }
 }
 
+// Every frame goes out through here, so the two activity icons are on top of
+// whatever page is being drawn.
+static void pushFrame(Canvas &c) {
+  NetActivity::draw(c, millis());
+  lcd.push(c);
+}
+
 // The three touch buttons at the bottom of the glass: previous, confirm, next.
 // They are the way to drive every menu without touching the list itself.
 // `visible` is false on the home page: there the touch areas stay active but
@@ -652,7 +660,7 @@ void loop() {
       }
       if (!drewCover) {
         drawPlaybackScreen(canvas, WebService::nowPlaying(), now);
-        lcd.push(canvas);
+        pushFrame(canvas);
       }
       updateBacklight(s);
       return;
@@ -873,7 +881,7 @@ void loop() {
     face.update(now);
     settingsScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true);
-    lcd.push(canvas);
+    pushFrame(canvas);
     updateBacklight(s);
     talk.update(now);
     return;
@@ -882,7 +890,7 @@ void loop() {
     launcher.update(s, now);
     launcher.draw(canvas, now);
     drawTouchButtons(canvas, btn, true);
-    lcd.push(canvas);
+    pushFrame(canvas);
     updateBacklight(s);
     talk.update(now);
     return;
@@ -891,7 +899,7 @@ void loop() {
     assistantScreen.update(s, now);
     assistantScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true);
-    lcd.push(canvas);
+    pushFrame(canvas);
     updateBacklight(s);
     talk.update(now);
     return;
@@ -900,7 +908,7 @@ void loop() {
     musicScreen.update(s, now);
     musicScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true, true, WebService::musicIsPlaying());
-    lcd.push(canvas);
+    pushFrame(canvas);
     updateBacklight(s);
     talk.update(now);
     return;
@@ -909,7 +917,7 @@ void loop() {
     galleryScreen.update(s, now);
     galleryScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true);
-    lcd.push(canvas);
+    pushFrame(canvas);
     updateBacklight(s);
     talk.update(now);
     return;
@@ -918,7 +926,7 @@ void loop() {
     diagScreen.update(s, now);
     diagScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true);
-    lcd.push(canvas);
+    pushFrame(canvas);
     updateBacklight(s);
     talk.update(now);
     return;
@@ -928,7 +936,7 @@ void loop() {
     face.update(now);
     if (wifiSetup.active()) {
       wifiSetup.draw(canvas, now);
-      lcd.push(canvas);
+      pushFrame(canvas);
       updateBacklight(s);
       talk.update(now);  // a conversation keeps running behind the setup screen
       return;
@@ -967,7 +975,7 @@ void loop() {
     MicIcon::draw(canvas, talk.state(), now);
   }
   drawTouchButtons(canvas, btn, false);  // home: invisible, but the touch areas stay active
-  lcd.push(canvas);
+  pushFrame(canvas);
   updateBacklight(s);
 
   talk.update(now);  // conversation, wake word, pads; plays the chirps of the face

@@ -18,7 +18,7 @@ void header(Canvas &c, const char *title, const char *right) {
 
   const float th = Canvas::textHeight(UiTheme::TEXT_MD);
   const float ty = y + (UiTheme::HEADER_H - th) * 0.5f;
-  c.text(UiTheme::MARGIN + 4.5f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  c.text(UiTheme::MARGIN + 17.0f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   if (right && right[0]) {
     float w = Canvas::textWidth(right, UiTheme::TEXT_MD);
     c.text(UiTheme::W - UiTheme::MARGIN - w, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));

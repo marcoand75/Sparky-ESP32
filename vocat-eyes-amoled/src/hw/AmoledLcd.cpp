@@ -1,4 +1,5 @@
 #include "AmoledLcd.h"
+#include <PNGdec.h>
 
 #include <Arduino.h>
 
@@ -145,6 +146,57 @@ uint32_t AmoledLcd::push(const Canvas &c) {
 // ---- JPEG cover (MP3 album art) ------------------------------------------------------
 #include <JPEGDEC.h>
 static JPEGDEC *jpegDec = nullptr;
+
+// ---- PNG (PNGdec): the same thumbnail, decoded a line at a time ---------------
+PNG *gPng = nullptr;      // on the heap: the object is ~10 KB
+uint16_t gPngLine[1024];
+struct PngCtx {
+  uint16_t *dst;
+  int dstW, dstH, outW, outH, offX, offY, imgH;
+};
+
+int pngDrawLine(PNGDRAW *d) {
+  PngCtx *c = (PngCtx *)d->pUser;
+  if (!c || d->iWidth <= 0 || d->iWidth > 2048) return 0;
+  gPng->getLineAsRGB565(d, gPngLine, 0, 0);
+  int dy = (int)((int64_t)d->y * c->outH / c->imgH);
+  if (dy < 0) dy = 0;
+  if (dy >= c->outH) return 1;
+  for (int x = 0; x < d->iWidth; x++) {
+    int dx = (int)((int64_t)x * c->outW / d->iWidth);
+    if (dx < 0 || dx >= c->outW) continue;
+    c->dst[(size_t)(c->offY + dy) * c->dstW + c->offX + dx] = gPngLine[x];
+  }
+  return 1;
+}
+
+bool decodePng(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH, int *imgW, int *imgH) {
+  if (!gPng) {
+    gPng = new PNG();
+    if (!gPng) return false;
+  }
+  if (gPng->openRAM((uint8_t *)data, (int)len, pngDrawLine) != PNG_SUCCESS) return false;
+  int iw = gPng->getWidth(), ih = gPng->getHeight();
+  if (iw <= 0 || ih <= 0) {
+    gPng->close();
+    return false;
+  }
+  float sc = (float)dstW / (float)iw;
+  float sc2 = (float)dstH / (float)ih;
+  if (sc2 < sc) sc = sc2;
+  int outW = (int)((float)iw * sc);
+  int outH = (int)((float)ih * sc);
+  if (outW < 1) outW = 1;
+  if (outH < 1) outH = 1;
+  memset(dst, 0, (size_t)dstW * (size_t)dstH * 2);
+  PngCtx c = {dst, dstW, dstH, outW, outH, (dstW - outW) / 2, (dstH - outH) / 2, ih};
+  int rc = gPng->decode(&c, 0);
+  gPng->close();
+  if (rc != PNG_SUCCESS) return false;
+  if (imgW) *imgW = outW;
+  if (imgH) *imgH = outH;
+  return true;
+}
 static uint16_t *jpgFrame = nullptr;
 static int jpgOffX = 0, jpgOffY = 0;
 
@@ -195,6 +247,9 @@ bool AmoledLcd::drawJpg(const uint8_t *data, size_t len) {
 bool AmoledLcd::decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH, int *imgW,
                             int *imgH) {
   if (!data || !len || !dst || dstW <= 0 || dstH <= 0) return false;
+  // PNG first (magic 89 50 4E 47), everything else goes to the JPEG decoder.
+  if (len >= 8 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G')
+    return decodePng(data, len, dst, dstW, dstH, imgW, imgH);
   if (!jpegDec) jpegDec = new JPEGDEC();
   if (!jpgFrame) {
     jpgFrame = (uint16_t *)ps_malloc((size_t)SCREEN_W * SCREEN_H * 2);

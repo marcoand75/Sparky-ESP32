@@ -39,6 +39,7 @@ class GalleryScreen {
   int fitScale();
 
   char names_[MAXF][40];
+  char paths_[MAXF][96];
   int count_ = 0;
   int index_ = 0;
   int imgW_ = 0, imgH_ = 0;
@@ -51,6 +52,8 @@ class GalleryScreen {
   uint32_t lastAdvance_ = 0;
   bool dragging_ = false;
   float dragX_ = 0.0f, dragY_ = 0.0f;
+  uint32_t lastTap_ = 0;   // double tap: zoom
+  float tapX_ = 0.0f, tapY_ = 0.0f;
 };
 
 #endif
