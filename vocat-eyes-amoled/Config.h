@@ -91,14 +91,17 @@
 #define POKES_TO_ANNOY   3                  // taps on the eyes in a short time
 
 // ---- On-screen buttons (at bottom of screen) -------------------------------------
-#define BTN_BAR_HEIGHT    48                // height of button bar at bottom
-#define BTN_LEFT_X        40                // left button center X
-#define BTN_RIGHT_X       (LCD_WIDTH - 40)  // right button center X
-#define BTN_Y             (LCD_HEIGHT - BTN_BAR_HEIGHT / 2)
-#define BTN_RADIUS        20                // button touch radius
-// Three on-glass buttons: previous / confirm / next. They are the way to drive
-// every menu without touching the list itself.
-#define BTN_MID_X         (LCD_WIDTH / 2)   // confirm button center X
+// Three on-glass buttons: previous / confirm / next. Each one is a third of the
+// width; the bar is half as tall as it is wide. The visible icon is a square
+// centred in the button, but the whole third of the width is touchable.
+#define BTN_W             (LCD_WIDTH / 3)                     // 122 px
+#define BTN_BAR_HEIGHT    (BTN_W / 2)                         // 61 px
+#define BTN_ICON          (BTN_BAR_HEIGHT - 12)               // 49 px square icon
+#define BTN_LEFT_X        (LCD_WIDTH / 6)                     // 61
+#define BTN_MID_X         (LCD_WIDTH / 2)                     // 184
+#define BTN_RIGHT_X       (LCD_WIDTH - LCD_WIDTH / 6)         // 307
+#define BTN_Y             (LCD_HEIGHT - BTN_BAR_HEIGHT / 2)   // 417
+#define BTN_RADIUS        (BTN_ICON / 2)                      // kept for the drawing
 
 // ---- Physical side buttons (Waveshare ESP32-S3-Touch-AMOLED-1.8 V2) --------------
 // BOOT button  -> GPIO0, active LOW, external pull-up (also the download strap).

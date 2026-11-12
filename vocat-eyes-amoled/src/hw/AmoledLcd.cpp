@@ -43,7 +43,7 @@ uint32_t AmoledLcd::push(const Canvas &c) {
 }
 
 bool AmoledLcd::drawJpg(const uint8_t *, size_t) { return false; }
-bool AmoledLcd::decodeThumb(const uint8_t *, size_t, uint16_t *, int, int) { return false; }
+bool AmoledLcd::decodeThumb(const uint8_t *, size_t, uint16_t *, int, int, int *, int *) { return false; }
 
 #else
 // ---- The robot: Arduino_GFX drives the CO5300 through the QSPI bus -------------------
@@ -192,7 +192,8 @@ bool AmoledLcd::drawJpg(const uint8_t *data, size_t len) {
 // Decode the album art small enough to sit in a corner of a page. The decode is
 // the expensive part (tens of ms for a large cover), so the caller caches the
 // result and only asks again when the track changes.
-bool AmoledLcd::decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH) {
+bool AmoledLcd::decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH, int *imgW,
+                            int *imgH) {
   if (!data || !len || !dst || dstW <= 0 || dstH <= 0) return false;
   if (!jpegDec) jpegDec = new JPEGDEC();
   if (!jpgFrame) {
@@ -215,19 +216,32 @@ bool AmoledLcd::decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int 
   bool ok = jpegDec->decode(jpgOffX, jpgOffY, scale);
   jpegDec->close();
   if (!ok) return false;
-  // Nearest neighbour: the thumbnail is small, so a slow resampling would cost
-  // more than it gives.
-  for (int j = 0; j < dstH; j++) {
-    int sy = jpgOffY + (int)((int64_t)j * dh / dstH);
+  // Fit (contain): the aspect ratio of the picture is kept, letterboxed with black.
+  float sc = (float)dstW / (float)dw;
+  float sc2 = (float)dstH / (float)dh;
+  if (sc2 < sc) sc = sc2;
+  int outW = (int)((float)dw * sc);
+  int outH = (int)((float)dh * sc);
+  if (outW < 1) outW = 1;
+  if (outH < 1) outH = 1;
+  int offX = (dstW - outW) / 2;
+  int offY = (dstH - outH) / 2;
+  memset(dst, 0, (size_t)dstW * (size_t)dstH * 2);
+  // Nearest neighbour: the destination is small, so a slow resampling costs more
+  // than it gives.
+  for (int j = 0; j < outH; j++) {
+    int sy = jpgOffY + (int)((int64_t)j * dh / outH);
     if (sy < 0) sy = 0;
     if (sy >= SCREEN_H) sy = SCREEN_H - 1;
-    for (int i = 0; i < dstW; i++) {
-      int sx = jpgOffX + (int)((int64_t)i * dw / dstW);
+    for (int i = 0; i < outW; i++) {
+      int sx = jpgOffX + (int)((int64_t)i * dw / outW);
       if (sx < 0) sx = 0;
       if (sx >= SCREEN_W) sx = SCREEN_W - 1;
-      dst[j * dstW + i] = jpgFrame[sy * SCREEN_W + sx];
+      dst[(offY + j) * dstW + (offX + i)] = jpgFrame[sy * SCREEN_W + sx];
     }
   }
+  if (imgW) *imgW = outW;
+  if (imgH) *imgH = outH;
   return true;
 }
 #endif

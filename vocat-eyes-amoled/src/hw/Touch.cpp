@@ -135,14 +135,9 @@ TouchButton Touch::hitButton(int16_t x, int16_t y) {
   // The visible disc is BTN_RADIUS, but a fingertip is 8-10 mm wide: the hit
   // area is a square 6 px wider on each side. The centres are 80 px apart, so
   // the areas cannot overlap.
-  const int16_t R = BTN_RADIUS + 6;
-  int16_t dy = (int16_t)(y - BTN_Y);
-  if (dy < -R || dy > R) return BTN_NONE;
-  int16_t dx = (int16_t)(x - BTN_LEFT_X);
-  if (dx >= -R && dx <= R) return BTN_LEFT;
-  dx = (int16_t)(x - BTN_MID_X);
-  if (dx >= -R && dx <= R) return BTN_OK;
-  dx = (int16_t)(x - BTN_RIGHT_X);
-  if (dx >= -R && dx <= R) return BTN_RIGHT;
-  return BTN_NONE;
+  // The whole third of the width is the button, not only the icon.
+  if (y < LCD_HEIGHT - BTN_BAR_HEIGHT) return BTN_NONE;
+  if (x < LCD_WIDTH / 3) return BTN_LEFT;
+  if (x < (2 * LCD_WIDTH) / 3) return BTN_OK;
+  return BTN_RIGHT;
 }

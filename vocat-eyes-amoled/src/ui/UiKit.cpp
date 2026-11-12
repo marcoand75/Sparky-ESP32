@@ -111,6 +111,15 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
       c.fillTriangle(cx + r * 0.50f, cy + r * 0.68f, cx + r * 0.86f, cy + r * 0.30f, cx + r * 0.42f, cy + r * 0.24f, p);
       break;
     }
+    case ICON_PHOTO: {
+      // A frame, a sun and a hill.
+      c.fillRoundRect(cx - r * 0.9f, cy - r * 0.7f, r * 1.8f, r * 1.4f, r * 0.18f, Paint(color, alpha * 0.22f));
+      c.ring(cx, cy, r * 0.92f, r * 0.12f, p);
+      c.fillCircle(cx + r * 0.45f, cy - r * 0.30f, r * 0.16f, p);
+      c.fillTriangle(cx - r * 0.65f, cy + r * 0.55f, cx - r * 0.05f, cy - r * 0.25f, cx + r * 0.20f, cy + r * 0.55f,
+                     p);
+      break;
+    }
     default:
       c.fillCircle(cx, cy, r * 0.7f, p);
       break;

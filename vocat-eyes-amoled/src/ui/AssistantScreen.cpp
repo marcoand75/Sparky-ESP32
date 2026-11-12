@@ -51,11 +51,11 @@ void AssistantScreen::update(const SensorState &s, uint32_t nowMs) {
   if (s.gesture == G_TAP) {
     // Tap on a row selects it; tap again (or the right button) acts on it.
     const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
-    const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
+    const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
     for (int i = 0; i < ROW_COUNT; i++) {
       float y = top + i * pitch;
       if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::W - UiTheme::MARGIN && s.gestureY >= y &&
-          s.gestureY < y + UiTheme::ROW_H_LG) {
+          s.gestureY < y + UiTheme::ROW_H) {
         if (cursor_ == i) activate();
         else cursor_ = i;
         return;
@@ -87,24 +87,24 @@ void AssistantScreen::draw(Canvas &c, uint32_t nowMs) {
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
-  const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
+  const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
 
-  UiKit::listRow(c, x, top, w, UiTheme::ROW_H_LG, "Sessione", session, cursor_ == ROW_SESSION,
+  UiKit::listRow(c, x, top, w, UiTheme::ROW_H, "Sessione", session, cursor_ == ROW_SESSION,
                  UiKit::ICON_ASSISTANT, sessionColor);
-  UiKit::listRow(c, x, top + pitch, w, UiTheme::ROW_H_LG, "Voce", cfg_ ? cfg_->voiceName() : "-",
+  UiKit::listRow(c, x, top + pitch, w, UiTheme::ROW_H, "Voce", cfg_ ? cfg_->voiceName() : "-",
                  cursor_ == ROW_VOICE, UiKit::ICON_NONE, UiTheme::ACCENT);
 
   bool hasKey = gemini_ && gemini_->apiKey() && gemini_->apiKey()[0];
-  UiKit::listRow(c, x, top + pitch * 2, w, UiTheme::ROW_H_LG, "API key", hasKey ? "ok" : "manca",
+  UiKit::listRow(c, x, top + pitch * 2, w, UiTheme::ROW_H, "API key", hasKey ? "ok" : "manca",
                  cursor_ == ROW_KEY, UiKit::ICON_NONE, hasKey ? UiTheme::OK : UiTheme::WARN);
 
   const char *net = gemini_ ? gemini_->wifiInfo() : "n/d";
   bool netOk = gemini_ && gemini_->wifiConnected();
   snprintf(value, sizeof(value), "%.18s", net ? net : "-");
-  UiKit::listRow(c, x, top + pitch * 3, w, UiTheme::ROW_H_LG, "Wi-Fi", value, cursor_ == ROW_NET, UiKit::ICON_NONE,
+  UiKit::listRow(c, x, top + pitch * 3, w, UiTheme::ROW_H, "Wi-Fi", value, cursor_ == ROW_NET, UiKit::ICON_NONE,
                  netOk ? UiTheme::OK : UiTheme::WARN);
 
-  UiKit::listRow(c, x, top + pitch * 4, w, UiTheme::ROW_H_LG, "Modello", GEMINI_MODEL, cursor_ == ROW_MODEL,
+  UiKit::listRow(c, x, top + pitch * 4, w, UiTheme::ROW_H, "Modello", GEMINI_MODEL, cursor_ == ROW_MODEL,
                  UiKit::ICON_NONE, UiTheme::MUTED);
 
   UiKit::footer(c, "tap: avvia/ferma  -  hold: home");

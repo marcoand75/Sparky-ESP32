@@ -39,6 +39,7 @@
 #include "ui/UiKit.h"
 #include "ui/Launcher.h"
 #include "ui/MusicScreen.h"
+#include "ui/GalleryScreen.h"
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
@@ -66,6 +67,7 @@ Launcher launcher;
 AssistantScreen assistantScreen;
 DiagnosticsScreen diagScreen;
 MusicScreen musicScreen;
+GalleryScreen galleryScreen;
 
 static uint32_t gBootMs = 0;       // for the uptime line of the diagnostics screen
 static bool gLcdOk = false;        // the display answered at start
@@ -162,6 +164,8 @@ static void runCommand(char *line) {
     gemini.probe();
   } else if (!strcmp(line, "settings")) {
     settingsScreen.open();
+  } else if (!strcmp(line, "gallery")) {
+    galleryScreen.open();
   } else if (!strcmp(line, "music")) {
     musicScreen.open();  // the MP3 player
   } else if (!strcmp(line, "mtoggle")) {
@@ -371,6 +375,7 @@ static void closeAllApps() {
   assistantScreen.close();
   diagScreen.close();
   musicScreen.close();
+  galleryScreen.close();
   wifiSetup.cancel();
   brain.dismissInfo();
 }
@@ -387,6 +392,7 @@ static void openApp(Launcher::AppId id) {
     case Launcher::APP_SETTINGS: settingsScreen.open(); break;
     case Launcher::APP_ASSISTANT: assistantScreen.open(); break;
     case Launcher::APP_MUSIC: musicScreen.open(); break;
+    case Launcher::APP_GALLERY: galleryScreen.open(); break;
     case Launcher::APP_DIAGNOSTICS: diagScreen.open(); break;
     default: break;
   }
@@ -398,9 +404,11 @@ static void openApp(Launcher::AppId id) {
 // nothing is drawn, and the confirm button does not exist at all.
 static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool player = false, bool playing = false) {
   if (!visible) return;
-  const float r = (player ? BTN_RADIUS + 3 : BTN_RADIUS) / FU_PX;
-  const float t = r * 0.16f;   // ring thickness
-  const float d = r * 0.42f;   // arrow size
+  // A square icon centred in each third of the width; the touch area is the whole
+  // third (see Touch::hitButton), the drawing is only the icon.
+  const float half = BTN_ICON / (2.0f * FU_PX);
+  const float d = half * 0.55f;      // glyph size
+  const float rad = half * 0.24f;    // corner radius
 
   struct Btn {
     int16_t px;
@@ -414,24 +422,24 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
     bool on = (hot == btns[i].id);
     Rgb ink = on ? INK_CYAN : INK_WHITE;
 
-    c.fillCircle(x, y, r, Paint(INK_BLACK, 0.45f));
-    c.ring(x, y, r, t, Paint(ink, on ? 1.0f : 0.70f));
+    c.fillRoundRect(x - half, y - half, half * 2.0f, half * 2.0f, rad, Paint(on ? 0x123448 : 0x101722, 0.92f));
+    c.roundRect(x - half, y - half, half * 2.0f, half * 2.0f, rad, half * 0.11f, Paint(ink, on ? 1.0f : 0.55f));
 
     if (player) {
       // Transport: |<   play/pause   >|
       if (btns[i].id == BTN_LEFT) {
-        c.fillRect(x - d * 0.85f, y - d * 0.70f, r * 0.24f, d * 1.40f, Paint(ink, 0.95f));
-        c.fillTriangle(x + d * 0.55f, y - d * 0.70f, x + d * 0.55f, y + d * 0.70f, x - d * 0.45f, y,
+        c.fillRect(x - d * 0.75f, y - d * 0.70f, half * 0.26f, d * 1.40f, Paint(ink, 0.95f));
+        c.fillTriangle(x + d * 0.50f, y - d * 0.70f, x + d * 0.50f, y + d * 0.70f, x - d * 0.35f, y,
                        Paint(ink, 0.95f));
       } else if (btns[i].id == BTN_RIGHT) {
-        c.fillTriangle(x - d * 0.55f, y - d * 0.70f, x - d * 0.55f, y + d * 0.70f, x + d * 0.45f, y,
+        c.fillTriangle(x - d * 0.50f, y - d * 0.70f, x - d * 0.50f, y + d * 0.70f, x + d * 0.35f, y,
                        Paint(ink, 0.95f));
-        c.fillRect(x + d * 0.62f, y - d * 0.70f, r * 0.24f, d * 1.40f, Paint(ink, 0.95f));
+        c.fillRect(x + d * 0.50f, y - d * 0.70f, half * 0.26f, d * 1.40f, Paint(ink, 0.95f));
       } else if (playing) {
-        c.fillRect(x - d * 0.45f, y - d * 0.70f, r * 0.30f, d * 1.40f, Paint(ink, 0.95f));
-        c.fillRect(x + d * 0.15f, y - d * 0.70f, r * 0.30f, d * 1.40f, Paint(ink, 0.95f));
+        c.fillRect(x - d * 0.42f, y - d * 0.70f, half * 0.30f, d * 1.40f, Paint(ink, 0.95f));
+        c.fillRect(x + d * 0.12f, y - d * 0.70f, half * 0.30f, d * 1.40f, Paint(ink, 0.95f));
       } else {
-        c.fillTriangle(x - d * 0.55f, y - d * 0.75f, x - d * 0.55f, y + d * 0.75f, x + d * 0.75f, y,
+        c.fillTriangle(x - d * 0.45f, y - d * 0.75f, x - d * 0.45f, y + d * 0.75f, x + d * 0.75f, y,
                        Paint(ink, 0.95f));
       }
       continue;
@@ -442,9 +450,8 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
     } else if (btns[i].id == BTN_RIGHT) {
       c.fillTriangle(x - d, y - d, x - d, y + d, x + d, y, Paint(ink, on ? 1.0f : 0.85f));
     } else {
-      // confirm: a tick
-      c.thickLine(x - d * 0.80f, y + d * 0.05f, x - d * 0.15f, y + d * 0.70f, r * 0.24f, Paint(ink, 0.95f));
-      c.thickLine(x - d * 0.15f, y + d * 0.70f, x + d * 0.85f, y - d * 0.65f, r * 0.24f, Paint(ink, 0.95f));
+      c.thickLine(x - d * 0.80f, y + d * 0.05f, x - d * 0.15f, y + d * 0.70f, half * 0.24f, Paint(ink, 0.95f));
+      c.thickLine(x - d * 0.15f, y + d * 0.70f, x + d * 0.85f, y - d * 0.65f, half * 0.24f, Paint(ink, 0.95f));
     }
   }
 }
@@ -565,6 +572,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
 
   // ---- the on-glass applications -------------------------------------------------
   launcher.begin(&openApp);
+  musicScreen.begin(&settings);
+  galleryScreen.begin();
   assistantScreen.begin(&gemini, &settings);
   DiagnosticsScreen::Sources dsrc;
   dsrc.sensors = &sensors.state();
@@ -684,7 +693,7 @@ void loop() {
   }
 
   // Which screen is active?
-  enum Ctx { FACE, LAUNCHER, SETTINGS, WIFI, INFO, ASSISTANT, MUSIC, DIAG };
+  enum Ctx { FACE, LAUNCHER, SETTINGS, WIFI, INFO, ASSISTANT, MUSIC, GALLERY, DIAG };
   Ctx ctx = FACE;
   if (wifiSetup.active())
     ctx = WIFI;
@@ -694,6 +703,8 @@ void loop() {
     ctx = ASSISTANT;
   else if (musicScreen.active())
     ctx = MUSIC;
+  else if (galleryScreen.active())
+    ctx = GALLERY;
   else if (diagScreen.active())
     ctx = DIAG;
   else if (launcher.active())
@@ -749,6 +760,15 @@ void loop() {
       else if (backHome) {
         musicScreen.close();
         Metrics::log("button", "long press: close player");
+      }
+      break;
+    case GALLERY:
+      // The side buttons zoom, a long press is home.
+      if (bootShort) galleryScreen.zoomBy(-1);
+      else if (pwrShort) galleryScreen.zoomBy(1);
+      else if (backHome) {
+        galleryScreen.close();
+        Metrics::log("button", "long press: close gallery");
       }
       break;
     case DIAG:
@@ -819,6 +839,7 @@ void loop() {
       else if (ctx == SETTINGS) settingsScreen.moveCursor(-1);
       else if (ctx == ASSISTANT) assistantScreen.move(-1);
       else if (ctx == MUSIC) musicScreen.prev();
+      else if (ctx == GALLERY) galleryScreen.prev();
       else if (ctx == DIAG) diagScreen.move(-1);
       else if (talk.active()) talk.stop();
     } else if (btn == BTN_RIGHT) {
@@ -826,6 +847,7 @@ void loop() {
       else if (ctx == SETTINGS) settingsScreen.moveCursor(1);
       else if (ctx == ASSISTANT) assistantScreen.move(1);
       else if (ctx == MUSIC) musicScreen.next();
+      else if (ctx == GALLERY) galleryScreen.next();
       else if (ctx == DIAG) diagScreen.move(1);
       else if (!brain.autonomous()) brain.setAutonomous(true);
       else talk.start("right button");
@@ -834,6 +856,7 @@ void loop() {
       else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
       else if (ctx == ASSISTANT) assistantScreen.activate();
       else if (ctx == MUSIC) musicScreen.toggle();
+      else if (ctx == GALLERY) galleryScreen.toggle();
       else if (ctx == INFO) brain.dismissInfo();
       else if (ctx == DIAG) diagScreen.move(1);  // read-only page: nothing to confirm
       else if (ctx == WIFI) { /* the keyboard is touch-driven */ }
@@ -877,6 +900,15 @@ void loop() {
     musicScreen.update(s, now);
     musicScreen.draw(canvas, now);
     drawTouchButtons(canvas, btn, true, true, WebService::musicIsPlaying());
+    lcd.push(canvas);
+    updateBacklight(s);
+    talk.update(now);
+    return;
+  }
+  if (galleryScreen.active()) {
+    galleryScreen.update(s, now);
+    galleryScreen.draw(canvas, now);
+    drawTouchButtons(canvas, btn, true);
     lcd.push(canvas);
     updateBacklight(s);
     talk.update(now);

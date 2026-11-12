@@ -97,6 +97,8 @@ class Canvas {
   // ---- shapes (face units) -----------------------------------------------------
   void fillRect(float x, float y, float w, float h, const Paint &p);
   void fillRoundRect(float x, float y, float w, float h, float r, const Paint &p);
+  // Outline of the same rounded rectangle.
+  void roundRect(float x, float y, float w, float h, float r, float thickness, const Paint &p);
   void rect(float x, float y, float w, float h, float thickness, const Paint &p);
   void fillCircle(float cx, float cy, float r, const Paint &p);
   void fillEllipse(float cx, float cy, float rx, float ry, const Paint &p);
@@ -139,6 +141,9 @@ class Canvas {
   // Copies an RGB565 block (an album cover thumbnail) into the frame,
   // nearest-neighbour, clipped to the panel.
   void blit565(float x, float y, float w, float h, const uint16_t *src, int srcW, int srcH);
+  // Same, but the source is a sub-rectangle (crop / pan / zoom).
+  void blit565Region(float dx, float dy, float dw, float dh, const uint16_t *src, int srcStride, int srcX,
+                     int srcY, int srcW, int srcH);
   // One glyph of a 5 x 5 bitmap (bit 24 = top left), dots of `dotPx` pixels.
   void glyph5Px(int x, int y, uint32_t bits, int dotPx, Rgb color, float alpha = 1.0f);
   // Slides the rows y0..y1 sideways (what leaves on one side is lost).

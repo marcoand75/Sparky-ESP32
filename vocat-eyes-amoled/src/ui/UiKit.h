@@ -21,6 +21,7 @@ enum Icon : uint8_t {
   ICON_ANDROID,
   ICON_MUSIC,
   ICON_SHUFFLE,
+  ICON_PHOTO,
 };
 
 // Black page + a card-coloured surface from the top of the screen to the bottom.

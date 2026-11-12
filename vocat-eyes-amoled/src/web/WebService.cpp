@@ -882,6 +882,10 @@ static char gMusicPath[80] = {0};
 static char gMusicName[40] = {0};
 static TaskHandle_t gMusicTask = nullptr;
 static mp3dec_t gDec;  // file scope: 6.7 KB kept off the task stack
+// A static stack and TCB: creating the task from the heap needed a 40 KB
+// contiguous block, and after a few play/stop cycles the heap no longer had one.
+static StackType_t gMusicStack[8192];  // 32 KB
+static StaticTask_t gMusicTcb;
 static String gMusicCover;  // path of the extracted album cover ("" = none)
 
 // ---- the library: the MP3s of the SD card, shared by the web UI and the player ---
@@ -1192,6 +1196,7 @@ static void musicTask(void *arg) {
                 (unsigned long long)k);
   // gMusicPlaying is still true only when the file ran out: a stop() clears it
   // first, so this is how the player tells "track over" from "user stopped".
+  Serial.printf("music: stack left %u bytes\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
   bool ended = gMusicPlaying;
   gMusicPlaying = false;
   if (ended) gMusicEnded = true;
@@ -1219,7 +1224,8 @@ static bool musicPlay(const String &path, int vol) {
   gMusicEnded = false;
   gMusicPosSec = 0;
   gMusicPlaying = true;
-  if (xTaskCreatePinnedToCore(musicTask, "music", 57344, nullptr, 1, &gMusicTask, 1) != pdPASS) {
+  gMusicTask = xTaskCreateStatic(musicTask, "music", 8192, nullptr, 1, gMusicStack, &gMusicTcb);
+  if (!gMusicTask) {
     Serial.printf("music: task create failed (heap %u, largest %u)\n",
                   (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     gMusicPlaying = false;

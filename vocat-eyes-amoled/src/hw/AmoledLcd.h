@@ -21,7 +21,9 @@ class AmoledLcd {
   bool drawJpg(const uint8_t *data, size_t len);
   // Decode a JPEG down to a small RGB565 block (an album cover thumbnail).
   // Static: the decoder and its scratch buffer are shared by the whole firmware.
-  static bool decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH);
+  // `imgW/imgH` (optional) receive the size the picture occupies inside dst.
+  static bool decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH, int *imgW = nullptr,
+                          int *imgH = nullptr);
   // Force the next push() to refresh every tile (clear a drawn cover).
   void invalidate() { first_ = true; }
 

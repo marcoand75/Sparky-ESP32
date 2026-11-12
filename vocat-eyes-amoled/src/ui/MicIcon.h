@@ -17,7 +17,7 @@ namespace MicIcon {
 // units, and the bar row is the row of the buttons.
 const float X = Canvas::fromPxX(SCREEN_W * 0.5f);  // 64 units = 184 px
 const float Y = Canvas::fromPxY(BTN_Y);            // 102.6 units = 424 px
-const float HIT_R = 12.0f;  // generous: a fingertip is wide
+const float HIT_R = 26.0f;  // as wide as the on-glass buttons
 
 bool hit(float x, float y);
 void draw(Canvas &c, Talk::State state, uint32_t nowMs);

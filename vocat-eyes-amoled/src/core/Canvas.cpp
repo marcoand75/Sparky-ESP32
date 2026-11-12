@@ -354,6 +354,26 @@ void Canvas::rect(float x, float y, float w, float h, float t, const Paint &p) {
   pathFill(p);
 }
 
+void Canvas::roundRect(float x, float y, float w, float h, float r, float t, const Paint &p) {
+  if (r * 2.0f > w) r = w * 0.5f;
+  if (r * 2.0f > h) r = h * 0.5f;
+  if (r <= 0.01f) {
+    fillRect(x, y, w, t, p);
+    fillRect(x, y + h - t, w, t, p);
+    fillRect(x, y, t, h, p);
+    fillRect(x + w - t, y, t, h, p);
+    return;
+  }
+  fillRect(x + r, y, w - 2.0f * r, t, p);
+  fillRect(x + r, y + h - t, w - 2.0f * r, t, p);
+  fillRect(x, y + r, t, h - 2.0f * r, p);
+  fillRect(x + w - t, y + r, t, h - 2.0f * r, p);
+  arc(x + r, y + r, r, 3.14159265f, 4.712389f, t, p);
+  arc(x + w - r, y + r, r, 4.712389f, 6.283185f, t, p);
+  arc(x + w - r, y + h - r, r, 0.0f, 1.5707963f, t, p);
+  arc(x + r, y + h - r, r, 1.5707963f, 3.14159265f, t, p);
+}
+
 void Canvas::fillRoundRect(float x, float y, float w, float h, float r, const Paint &p) {
   if (w <= 0.0f || h <= 0.0f) return;
   float m = (w < h ? w : h) * 0.5f;
@@ -523,6 +543,31 @@ void Canvas::arc(float cx, float cy, float r, float a0, float a1, float t, const
 }
 
 // ---- pixels -------------------------------------------------------------------------
+void Canvas::blit565Region(float dx, float dy, float dw, float dh, const uint16_t *src, int srcStride,
+                           int srcX, int srcY, int srcW, int srcH) {
+  if (!fb_ || !src || srcW <= 0 || srcH <= 0 || dw <= 0.0f || dh <= 0.0f) return;
+  int x0 = (int)floorf(toPxX(dx) + 0.5f);
+  int y0 = (int)floorf(toPxY(dy) + 0.5f);
+  int dwPx = (int)(dw * FU_PX + 0.5f);
+  int dhPx = (int)(dh * FU_PX + 0.5f);
+  int xa = x0 < 0 ? 0 : x0, xb = x0 + dwPx - 1;
+  int ya = y0 < 0 ? 0 : y0, yb = y0 + dhPx - 1;
+  if (xb > SCREEN_W - 1) xb = SCREEN_W - 1;
+  if (yb > SCREEN_H - 1) yb = SCREEN_H - 1;
+  for (int py = ya; py <= yb; py++) {
+    int sy = srcY + (int)((int64_t)(py - y0) * srcH / dhPx);
+    if (sy < srcY) sy = srcY;
+    if (sy >= srcY + srcH) sy = srcY + srcH - 1;
+    for (int px = xa; px <= xb; px++) {
+      int sx = srcX + (int)((int64_t)(px - x0) * srcW / dwPx);
+      if (sx < srcX) sx = srcX;
+      if (sx >= srcX + srcW) sx = srcX + srcW - 1;
+      fb_[py * SCREEN_W + px] = src[sy * srcStride + sx];
+    }
+    markRow(py, xa, xb);
+  }
+}
+
 void Canvas::blit565(float x, float y, float w, float h, const uint16_t *src, int srcW, int srcH) {
   if (!fb_ || !src || srcW <= 0 || srcH <= 0) return;
   int x0 = (int)floorf(toPxX(x) + 0.5f);

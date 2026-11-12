@@ -30,10 +30,10 @@ constexpr Rgb ERR = 0xFF4030;
 // ---- page geometry (face units) -----------------------------------------------------
 constexpr float W = 128.0f;
 constexpr float TOP = -42.0f;    // first usable row of pixels
-constexpr float BOTTOM = 108.0f;  // last usable row of pixels
+constexpr float BOTTOM = 66.0f;   // last usable row: the button bar starts below
 constexpr float MARGIN = 6.0f;
 constexpr float HEADER_H = 16.0f;
-constexpr float FOOTER_Y = 101.0f;
+constexpr float FOOTER_Y = 60.0f;
 
 // ---- list rows ----------------------------------------------------------------------
 // ROW_H is the smallest comfortable target: 15.5 FU = 44.6 px. ROW_H_LG is used by

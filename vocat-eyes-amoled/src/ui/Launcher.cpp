@@ -17,6 +17,7 @@ static const Launcher::Entry kRegistry[] = {
     {Launcher::APP_SETTINGS, "Impostazioni", UiKit::ICON_SETTINGS, true},
     {Launcher::APP_ASSISTANT, "Assistente AI", UiKit::ICON_ASSISTANT, true},
     {Launcher::APP_MUSIC, "MP3 player", UiKit::ICON_MUSIC, true},
+    {Launcher::APP_GALLERY, "Foto", UiKit::ICON_PHOTO, true},
     {Launcher::APP_DIAGNOSTICS, "Verifica globale", UiKit::ICON_CHECK, true},
 };
 static const int kRegistryCount = (int)(sizeof(kRegistry) / sizeof(kRegistry[0]));
@@ -84,7 +85,7 @@ int Launcher::rowAt(float x, float y) const {
 void Launcher::ensureCursorVisible() {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
-  const float room = (UiTheme::FOOTER_Y - 6.0f) - top;
+  const float room = (UiTheme::BOTTOM - 2.0f) - top;
   int perPage = (int)(room / pitch);
   if (perPage < 1) perPage = 1;
   if (cursor_ < scroll_) scroll_ = cursor_;
@@ -143,7 +144,7 @@ void Launcher::draw(Canvas &c, uint32_t nowMs) {
     int row = seen - scroll_;
     if (row < 0) continue;
     float y = top + row * pitch;
-    if (y > UiTheme::FOOTER_Y - UiTheme::ROW_H_LG) break;
+    if (y > UiTheme::BOTTOM - UiTheme::ROW_H_LG) break;
     bool selected = (seen == cursor_);
     UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, kRegistry[i].title, nullptr, selected, kRegistry[i].icon);
   }

@@ -227,7 +227,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
 
   // Keep the cursor on screen: the list scrolls by whole rows.
   int first = 0;
-  while (first < cursor_ && (kTop + (cursor_ - first) * kPitch + UiTheme::ROW_H) > UiTheme::FOOTER_Y - 6.0f) first++;
+  while (first < cursor_ && (kTop + (cursor_ - first) * kPitch + UiTheme::ROW_H) > UiTheme::BOTTOM - 2.0f) first++;
   scroll_ = first;
 
   const float x = UiTheme::MARGIN;
@@ -235,7 +235,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
 
   for (int i = scroll_; i < kRowCount; i++) {
     float y = kTop + (i - scroll_) * kPitch;
-    if (y > UiTheme::FOOTER_Y - 4.0f) break;
+    if (y > UiTheme::BOTTOM - 2.0f) break;
     if (kRows[i].item < 0) {
       // Category title: no card, small caps, an accent tick on the left.
       c.fillRoundRect(x + 1.0f, y + 2.0f, 1.4f, UiTheme::ROW_H - 4.0f, 0.7f, Paint(UiTheme::ACCENT, 0.7f));
