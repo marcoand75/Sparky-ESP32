@@ -903,7 +903,10 @@ static TaskHandle_t gMusicTask = nullptr;
 // The decoder task is created once, at boot, when the heap is still whole: a
 // 32 KB stack overflows (minimp3 scratch + the resampler) and creating a 40 KB
 // task after a few play/stop cycles failed because the heap had no block left.
-static const uint32_t MUSIC_STACK = 16384;  // 64 KB, in words: what minimp3 really needs
+// ESP-IDF takes the stack size in BYTES (not in words like vanilla FreeRTOS):
+// 16384 was 16 KB and minimp3 (15 KB of scratch + the call chain) overflowed it.
+// 48 KB fits the largest free internal block and leaves the decoder comfortable.
+static const uint32_t MUSIC_STACK = 49152;
 
 static void musicTask(void *arg);
 static void musicTaskStart();
@@ -1026,6 +1029,32 @@ static bool extractCover(const String &mp3Path, const String &jpgPath) {
 // Duration of an MP3 from its first frame header: the Xing/Info frame count when
 // present, otherwise bitrate * size. Only used to draw a progress bar, so an
 // estimate is fine.
+// Size announced by an MPEG audio frame header. minimp3 copies the whole frame
+// into a 1951-byte scratch (maindata): a frame that claims more than that makes
+// the memcpy write past the scratch, hit the stack canary and reboot the device.
+// Returns -1 for an unusable header.
+static int frameSizeAt(const uint8_t *b, int avail) {
+  if (avail < 4 || b[0] != 0xFF || (b[1] & 0xE0) != 0xE0) return -1;
+  int ver = (b[1] >> 3) & 3;    // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+  int layer = (b[1] >> 1) & 3;  // 3 = I, 2 = II, 1 = III
+  int brIdx = (b[2] >> 4) & 0xF;
+  int srIdx = (b[2] >> 2) & 3;
+  int pad = (b[2] >> 1) & 1;
+  if (ver == 1 || layer == 0 || brIdx == 0 || brIdx == 15 || srIdx == 3) return -1;
+  static const int br1[15] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
+  static const int br2[15] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
+  static const int sr1[3] = {44100, 48000, 32000};
+  static const int sr2[3] = {22050, 24000, 16000};
+  static const int sr25[3] = {11025, 12000, 8000};
+  int br = (ver == 3) ? br1[brIdx] : br2[brIdx];
+  int sr = (ver == 3) ? sr1[srIdx] : (ver == 2 ? sr2[srIdx] : sr25[srIdx]);
+  if (br <= 0 || sr <= 0) return -1;
+  if (layer == 3) return (12 * br * 1000 / sr + pad) * 4;  // Layer I
+  if (layer == 2) return 144 * br * 1000 / sr + pad;       // Layer II
+  if (ver == 3) return 144 * br * 1000 / sr + pad;         // MPEG1 Layer III
+  return 72 * br * 1000 / sr + pad;                        // MPEG2/2.5 Layer III
+}
+
 static uint32_t mp3DurationSec(const String &path) {
   File f = SD_MMC.open(path);
   if (!f) return 0;
@@ -1167,6 +1196,26 @@ static void musicTask(void *arg) {
                       (unsigned)bufLen, inBuf[0], inBuf[1], inBuf[2], inBuf[3]);
       }
     }
+    // Validate the header BEFORE the decoder sees it. A bogus frame size is what
+    // overflowed the decoder scratch; skipping the byte is the safe answer.
+    int fsz = frameSizeAt(inBuf + bufPos, (int)(bufLen - bufPos));
+    if (fsz <= 0 || fsz > 1440) {
+      bufPos++;
+      resync++;
+      if ((bufPos & 0x3ff) == 0) vTaskDelay(1);
+      continue;
+    }
+    if ((size_t)fsz > bufLen - bufPos) {
+      // the frame spans the read boundary: keep the tail and read more
+      memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
+      bufLen -= bufPos;
+      bufPos = 0;
+      size_t n = f.read(inBuf + bufLen, sizeof(inBuf) - bufLen);
+      if (n == 0) break;
+      bufLen += n;
+      continue;
+    }
+
     mp3dec_frame_info_t info;
     int samples = mp3dec_decode_frame(&dec, inBuf + bufPos, (int)(bufLen - bufPos), pcm, &info);
     // A frame can be consumed with zero samples: the Xing/Info header frame, a

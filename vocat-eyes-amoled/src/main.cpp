@@ -165,6 +165,11 @@ static void runCommand(char *line) {
     gemini.probe();
   } else if (!strcmp(line, "settings")) {
     settingsScreen.open();
+  } else if (!strcmp(line, "mstat")) {
+    uint32_t pos = 0, dur = 0;
+    WebService::musicProgress(pos, dur);
+    Serial.printf("mstat: playing=%d paused=%d %u/%u s '%s'\n", (int)WebService::musicIsPlaying(),
+                  (int)WebService::musicIsPaused(), (unsigned)pos, (unsigned)dur, WebService::nowPlaying());
   } else if (!strcmp(line, "gallery")) {
     galleryScreen.open();
   } else if (!strcmp(line, "music")) {
