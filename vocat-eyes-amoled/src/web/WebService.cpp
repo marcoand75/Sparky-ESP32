@@ -1212,6 +1212,8 @@ static void nvsSet(const char *ns, const char *key, const String &v) {
 }
 
 // Minimal HTTPS GET returning the body (after the header block) and status code.
+// The URL may carry an explicit port ("http://host:1234/v1"): it is honoured,
+// otherwise a local LM Studio / Ollama style server is silently unreachable.
 static bool httpGetJson(const String &url, const String &path, const String &key, String &body, int &code,
                         bool keyInQuery = false) {
   int p = url.indexOf("://");
@@ -1219,10 +1221,17 @@ static bool httpGetJson(const String &url, const String &path, const String &key
   bool https = url.substring(0, p) == "https";
   String rest = url.substring(p + 3);
   String host = rest, base = "";
+  int port = https ? 443 : 80;
   int sl = rest.indexOf('/');
   if (sl >= 0) {
     host = rest.substring(0, sl);
     base = rest.substring(sl);
+  }
+  int colon = host.indexOf(':');
+  if (colon >= 0) {
+    int pp = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+    if (pp > 0 && pp <= 65535) port = pp;
   }
   while (base.endsWith("/")) base.remove(base.length() - 1);
   String full = base + path;
@@ -1230,11 +1239,20 @@ static bool httpGetJson(const String &url, const String &path, const String &key
     String sep = full.indexOf('?') >= 0 ? "&" : "?";
     full += sep + "key=" + key;
   }
-  WiFiClientSecure *wc = new WiFiClientSecure();
-  if (https) wc->setInsecure();
+  // A plain http:// URL (LM Studio, Ollama, a local gateway) must not go through
+  // TLS: NetworkClientSecure always starts a handshake, which is why those servers
+  // answered "code 0" even though the port was open.
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  Client *wc;
+  if (https) {
+    secure.setInsecure();
+    wc = &secure;
+  } else {
+    wc = &plain;
+  }
   wc->setTimeout(8000);
-  if (!wc->connect(host.c_str(), https ? 443 : 80)) {
-    delete wc;
+  if (!wc->connect(host.c_str(), port)) {
     code = 0;
     return false;
   }
@@ -1249,13 +1267,43 @@ static bool httpGetJson(const String &url, const String &path, const String &key
         "application/json\r\nConnection: close\r\n\r\n",
         full.c_str(), host.c_str(), key.c_str());
   unsigned long t0 = millis();
-  while (!wc->available() && millis() - t0 < 8000) delay(5);
-  String resp = wc->readString();
-  delete wc;
+  while (!wc->available() && millis() - t0 < 20000) delay(5);
+  // Read until the peer closes. readString() alone stops on the socket timeout,
+  // which truncates a ~25 KB TLS body and leaves unparseable JSON.
+  String resp;
+  uint8_t buf[512];
+  while (millis() - t0 < 30000) {
+    int n = wc->readBytes(buf, sizeof(buf));
+    if (n > 0) {
+      resp.concat((const char *)buf, n);
+      continue;
+    }
+    if (!wc->connected()) break;
+    delay(2);
+  }
   int sp = resp.indexOf(' ');
   code = sp >= 0 ? resp.substring(sp + 1).toInt() : 0;
   int hdr = resp.indexOf("\r\n\r\n");
-  body = hdr >= 0 ? resp.substring(hdr + 4) : resp;
+  String raw = hdr >= 0 ? resp.substring(hdr + 4) : resp;
+  // Google answers the model list with "Transfer-Encoding: chunked": every chunk
+  // is prefixed by its size in hex, so the raw body is not valid JSON and
+  // deserializeJson fails silently (an empty list came back). Undo the framing.
+  if (hdr >= 0 && resp.substring(0, hdr).indexOf("chunked") >= 0) {
+    String dec;
+    int i = 0;
+    while (i < (int)raw.length()) {
+      int e = raw.indexOf("\r\n", i);
+      if (e < 0) break;
+      long n = strtol(raw.substring(i, e).c_str(), nullptr, 16);
+      if (n <= 0) break;
+      int s = e + 2;
+      if (s + n > (int)raw.length()) n = raw.length() - s;
+      dec += raw.substring(s, s + n);
+      i = s + n + 2;
+    }
+    if (dec.length()) raw = dec;
+  }
+  body = raw;
   return code == 200;
 }
 
@@ -1328,22 +1376,39 @@ static void handleAssistantModels() {
   if (!key.length() && url.indexOf("googleapis") >= 0) key = GEMINI_API_KEY;
   String body;
   int code = 0;
-  if (!url.length() || !httpGetJson(url, "/models", key, body, code)) {
+  // Google wants the key in the query string (an Authorization header gives 401),
+  // an OpenAI-compatible server wants it as a Bearer token.
+  bool google = url.indexOf("googleapis") >= 0;
+  if (!url.length() || !httpGetJson(url, "/models", key, body, code, google)) {
+    Serial.printf("assistant models: request failed (code %d)\n", code);
     sendJson(200, "[]");
     return;
   }
+  Serial.printf("assistant models: code %d, body %u bytes\n", code, (unsigned)body.length());
   JsonDocument d;
   if (deserializeJson(d, body)) {
+    Serial.printf("assistant models: json parse failed: %.60s\n", body.c_str());
     sendJson(200, "[]");
     return;
   }
   String out = "[";
-  JsonArray arr = d["data"].as<JsonArray>();
   bool first = true;
-  for (JsonObject m : arr) {
+  // OpenAI-compatible servers return {"data":[{"id":...}]}, Google returns
+  // {"models":[{"name":"models/gemini-...","supportedGenerationMethods":[...]}]}.
+  JsonArray arr = d["data"].is<JsonArray>() ? d["data"].as<JsonArray>() : JsonArray();
+  JsonArray garr = d["models"].is<JsonArray>() ? d["models"].as<JsonArray>() : JsonArray();
+  auto addName = [&](const String &n) {
+    if (!n.length()) return;
     if (!first) out += ",";
-    out += "\"" + String(m["id"] | "") + "\"";
+    out += "\"" + n + "\"";
     first = false;
+  };
+  for (JsonObject m : arr) addName(String(m["id"] | ""));
+  for (JsonObject m : garr) {
+    String n = String(m["name"] | "");
+    // Google prefixes every id with "models/"; the UI shows bare names.
+    if (n.startsWith("models/")) n = n.substring(7);
+    addName(n);
   }
   out += "]";
   sendJson(200, out);
