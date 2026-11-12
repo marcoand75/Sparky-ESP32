@@ -900,7 +900,6 @@ static volatile uint32_t gMusicDurSec = 0;  // estimate from the first frame / X
 static char gMusicPath[80] = {0};
 static char gMusicName[40] = {0};
 static TaskHandle_t gMusicTask = nullptr;
-static mp3dec_t gDec;  // file scope: 6.7 KB kept off the task stack
 // The decoder task is created once, at boot, when the heap is still whole: a
 // 32 KB stack overflows (minimp3 scratch + the resampler) and creating a 40 KB
 // task after a few play/stop cycles failed because the heap had no block left.
@@ -1101,6 +1100,8 @@ static void musicTaskStart() {
 
 static void musicTask(void *arg) {
   (void)arg;
+  gMusicPosSec = 0;
+  gMusicDurSec = mp3DurationSec(gMusicPath);  // before opening: one handle at a time
   File f = SD_MMC.open(gMusicPath);
   if (!f || !player_) {
     Serial.printf("music: cannot open %s\n", gMusicPath);
@@ -1122,7 +1123,7 @@ static void musicTask(void *arg) {
     }
   }
   Serial.printf("music: duration ~%u s\n", (unsigned)gMusicDurSec);
-  mp3dec_t &dec = gDec;
+  mp3dec_t dec;
   mp3dec_init(&dec);
   // Skip an ID3v2 tag at the start (the low-level decoder expects raw frames).
   {
