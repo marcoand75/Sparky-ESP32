@@ -27,6 +27,10 @@ bool readBlock(uint8_t reg, uint8_t *buf, uint8_t n) {
 }  // namespace
 
 void Touch::begin() {
+  // The PMU/IMU/RTC reads just before this leave the bus busy for a moment: a
+  // read straight away makes the I2C driver spin (interrupt watchdog). The old
+  // boot, slower because of the CSV writes, gave the bus time by accident.
+  delay(40);
   pinMode(PIN_TOUCH_INT, INPUT_PULLUP);
   // I2C is already up (hwBoardInit owns Wire.begin()).
 

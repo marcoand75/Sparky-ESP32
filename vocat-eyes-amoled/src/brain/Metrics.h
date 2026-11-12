@@ -8,6 +8,10 @@
 
 namespace Metrics {
 
+// The CSV on SD costs an open/write/close every few seconds, which competes
+// with the MP3 reads. It is off by default; the counters in RAM always work.
+void setEnabled(bool on);
+bool enabled();
 // Call once after the SD/LittleFS are mounted.
 void begin();
 // Flush buffered lines periodically; call from the main loop.

@@ -16,6 +16,7 @@
 #include "../brain/Metrics.h"
 #include "../ui/Settings.h"
 #include "../ui/NetActivity.h"
+#include "../brain/Perf.h"
 #include "../hw/AmoledLcd.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
@@ -1243,7 +1244,9 @@ static void musicTask(void *arg) {
       continue;
     }
     if (bufPos >= bufLen) {
+      uint32_t _ts = micros();
       bufLen = f.read(inBuf, sizeof(inBuf));
+      Perf::add(Perf::S_SDREAD, micros() - _ts);
       bufPos = 0;
       if (bufLen == 0) break;
       if (firstRead) {
@@ -1273,7 +1276,9 @@ static void musicTask(void *arg) {
     }
 
     mp3dec_frame_info_t info;
+    uint32_t _td = micros();
     int samples = mp3dec_decode_frame(&dec, inBuf + bufPos, (int)(bufLen - bufPos), pcm, &info);
+    Perf::add(Perf::S_DECODE, micros() - _td);
     // A frame can be consumed with zero samples: the Xing/Info header frame, a
     // broken frame, or a partial frame at the end of the buffer. The whole frame
     // must still be skipped, otherwise the next call re-reads its bytes one at a

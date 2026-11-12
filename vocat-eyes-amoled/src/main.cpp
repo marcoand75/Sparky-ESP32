@@ -23,6 +23,7 @@
 #include "hw/BoardInit.h"
 #include "brain/Sensors.h"
 #include "brain/Brain.h"
+#include "brain/Perf.h"
 #include "brain/InfoScreen.h"
 #include "brain/Metrics.h"
 #include "audio/Codec.h"
@@ -178,6 +179,13 @@ static void runCommand(char *line) {
     musicScreen.toggle();  // play / pause
   } else if (!strcmp(line, "mnext")) {
     musicScreen.next();
+  } else if (!strcmp(line, "csv")) {
+    Metrics::setEnabled(!Metrics::enabled());
+    Serial.printf("csv logging: %s\n", Metrics::enabled() ? "on" : "off");
+  } else if (!strcmp(line, "perf")) {
+    char line2[192];
+    Perf::report(line2, sizeof(line2));
+    Serial.println(line2);
   } else if (!strcmp(line, "launcher")) {
     launcher.open();  // same as a long press on a side button
   } else if (!strcmp(line, "home")) {
@@ -407,8 +415,11 @@ static void openApp(Launcher::AppId id) {
 // Every frame goes out through here, so the two activity icons are on top of
 // whatever page is being drawn.
 static void pushFrame(Canvas &c) {
+  uint32_t t = micros();
   NetActivity::draw(c, millis());
   lcd.push(c);
+  Perf::add(Perf::S_PUSH, micros() - t);
+  Perf::tick(millis());
 }
 
 // The three touch buttons at the bottom of the glass: previous, confirm, next.
@@ -601,6 +612,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   dsrc.bootMs = gBootMs;
   diagScreen.begin(dsrc);
 
+  Perf::begin();
   nextFrame = millis();
   Serial.println("robot ready (type 'list')");
 }
@@ -615,8 +627,10 @@ void loop() {
     WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player);
     webServiceStarted = true;
   }
+  uint32_t _pw = micros();
   WebService::poll(&sensors, millis());
   WebService::pollPlayback(player);
+  Perf::add(Perf::S_WEB, micros() - _pw);
   bool webPlaying = WebService::isPlaying();
   static bool wasWebPlaying = false;
   if (webPlaying != wasWebPlaying) {
@@ -628,10 +642,16 @@ void loop() {
 
   uint32_t now = millis();
   if ((int32_t)(now - nextFrame) < 0) return;
+  static uint32_t lastFrameUs = 0;
+  uint32_t frameUs = micros();
+  if (lastFrameUs) Perf::frame(frameUs - lastFrameUs);
+  lastFrameUs = frameUs;
   nextFrame += FRAME_MS;
   if ((int32_t)(now - nextFrame) > 200) nextFrame = now;  // fell behind, resync
 
+  uint32_t _ps = micros();
   sensors.update(now);
+  Perf::add(Perf::S_SENSORS, micros() - _ps);
   const SensorState &s = sensors.state();
   // The web page started an MP3: the on-glass player takes over. It opens once per
   // start, so closing it does not bring it back while the song goes on.
@@ -956,7 +976,9 @@ void loop() {
     quiet.gesture = G_NONE;
     brain.update(quiet, now);
   } else {
+    uint32_t _pb = micros();
     brain.update(s, now);
+    Perf::add(Perf::S_BRAIN, micros() - _pb);
   }
   face.update(now);
   static int lastLoggedExpr = -1;
@@ -976,7 +998,9 @@ void loop() {
     InfoScreen::InfoData d = infoData(now);
     InfoScreen::draw(canvas, s, (now - infoSince) * 0.001f, d);
   } else {
+    uint32_t _pf = micros();
     face.render(canvas);
+    Perf::add(Perf::S_FACE, micros() - _pf);
     MicIcon::draw(canvas, talk.state(), now);
   }
   drawTouchButtons(canvas, btn, false);  // home: invisible, but the touch areas stay active

@@ -44,6 +44,7 @@ Ev recent_[NRECENT];
 int recentHead_ = 0, recentN_ = 0;
 
 bool useSd_ = false;
+bool enabled_ = true;    // changed at runtime with 'csv'
 uint32_t startMs_ = 0;
 uint32_t lastFlush_ = 0;
 uint32_t totalLines_ = 0;
@@ -113,6 +114,7 @@ void record(const char *type, const char *detail, float val) {
   recentHead_ = (recentHead_ + 1) % NRECENT;
   if (recentN_ < NRECENT) recentN_++;
 
+  if (!enabled_) return;  // keep the counters, skip the SD queue
   int next = (head_ + 1) & (MAXBUF - 1);
   if (next != tail_) {
     Ev &e = buf_[head_];
@@ -198,6 +200,7 @@ void begin() {
 }
 
 void loop(uint32_t nowMs) {
+  if (!enabled_) return;  // nothing to flush: the CSV is off
   int used = (head_ - tail_) & (MAXBUF - 1);
   if (used == 0) return;
   // Flush every 5 s, or sooner when the buffer is nearly full.
@@ -206,6 +209,9 @@ void loop(uint32_t nowMs) {
   flush();
   dirty_ = false;
 }
+
+void setEnabled(bool on) { enabled_ = on; }
+bool enabled() { return enabled_; }
 
 void log(const char *type, const char *detail, float value) { record(type, detail, value); }
 
