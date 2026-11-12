@@ -182,6 +182,25 @@ static void runCommand(char *line) {
   } else if (!strcmp(line, "csv")) {
     Metrics::setEnabled(!Metrics::enabled());
     Serial.printf("csv logging: %s\n", Metrics::enabled() ? "on" : "off");
+  } else if (!strcmp(line, "tasks")) {
+    UBaseType_t n = uxTaskGetNumberOfTasks();
+    TaskStatus_t *st = (TaskStatus_t *)malloc(n * sizeof(TaskStatus_t));
+    if (!st) {
+      Serial.println("tasks: no memory");
+    } else {
+      uint32_t total = 0;
+      UBaseType_t got = uxTaskGetSystemState(st, n, &total);
+      Serial.printf("tasks: %u (run time %u us)\n", (unsigned)got, (unsigned)total);
+      for (UBaseType_t i = 0; i < got; i++) {
+        char state = st[i].eCurrentState == eRunning   ? 'R'
+                     : st[i].eCurrentState == eBlocked  ? 'B'
+                                                        : 'S';
+        Serial.printf("  %-16s prio %2u %c stack %5u cpu %3u%%\n", st[i].pcTaskName,
+                      (unsigned)st[i].uxCurrentPriority, state, (unsigned)st[i].usStackHighWaterMark,
+                      total ? (unsigned)((st[i].ulRunTimeCounter * 100) / total) : 0);
+      }
+      free(st);
+    }
   } else if (!strcmp(line, "perf")) {
     char line2[192];
     Perf::report(line2, sizeof(line2));
@@ -612,6 +631,10 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   dsrc.bootMs = gBootMs;
   diagScreen.begin(dsrc);
 
+  // The CSV writes during boot keep the timing the I2C sequence is used to;
+  // from here on it follows the setting (off by default) so a tap does not
+  // queue an SD write that stalls the glass.
+  Metrics::setEnabled(false);  // off by default: a tap must not queue an SD write
   Perf::begin();
   nextFrame = millis();
   Serial.println("robot ready (type 'list')");
@@ -904,7 +927,9 @@ void loop() {
   }
   if (settingsScreen.active()) {
     face.update(now);
+    uint32_t _pd = micros();
     settingsScreen.draw(canvas, now);
+    Perf::add(Perf::S_DRAW, micros() - _pd);
     drawTouchButtons(canvas, btn, true);
     pushFrame(canvas);
     updateBacklight(s);
@@ -913,7 +938,9 @@ void loop() {
   }
   if (launcher.active()) {
     launcher.update(s, now);
+    uint32_t _pd = micros();
     launcher.draw(canvas, now);
+    Perf::add(Perf::S_DRAW, micros() - _pd);
     drawTouchButtons(canvas, btn, true);
     pushFrame(canvas);
     updateBacklight(s);
@@ -922,7 +949,9 @@ void loop() {
   }
   if (assistantScreen.active()) {
     assistantScreen.update(s, now);
+    uint32_t _pd = micros();
     assistantScreen.draw(canvas, now);
+    Perf::add(Perf::S_DRAW, micros() - _pd);
     drawTouchButtons(canvas, btn, true);
     pushFrame(canvas);
     updateBacklight(s);
@@ -931,7 +960,9 @@ void loop() {
   }
   if (musicScreen.active()) {
     musicScreen.update(s, now);
+    uint32_t _pd = micros();
     musicScreen.draw(canvas, now);
+    Perf::add(Perf::S_DRAW, micros() - _pd);
     drawTouchButtons(canvas, btn, true, true, WebService::musicIsPlaying());
     pushFrame(canvas);
     nextFrame = now + 66;  // 15 fps: a push alone costs 27 ms and the decoder needs the CPU
@@ -941,7 +972,9 @@ void loop() {
   }
   if (galleryScreen.active()) {
     galleryScreen.update(s, now);
+    uint32_t _pd = micros();
     galleryScreen.draw(canvas, now);
+    Perf::add(Perf::S_DRAW, micros() - _pd);
     drawTouchButtons(canvas, btn, true);
     pushFrame(canvas);
     nextFrame = now + 50;  // 20 fps: the photo is decoded on the glass
@@ -951,7 +984,9 @@ void loop() {
   }
   if (diagScreen.active()) {
     diagScreen.update(s, now);
+    uint32_t _pd = micros();
     diagScreen.draw(canvas, now);
+    Perf::add(Perf::S_DRAW, micros() - _pd);
     drawTouchButtons(canvas, btn, true);
     pushFrame(canvas);
     updateBacklight(s);

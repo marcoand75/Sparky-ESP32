@@ -1818,19 +1818,19 @@ void WebService::pollPlayback(Player &player) {
 
 // ---- the on-glass player: same library, same decoder, same speaker ------------
 int WebService::musicCount() {
-  if (millis() - gMusStamp > 2000) musScan();
+  if (millis() - gMusStamp > 10000) musScan();
   return gMusCount;
 }
 const char *WebService::musicNameAt(int i) {
-  if (millis() - gMusStamp > 2000) musScan();
+  if (millis() - gMusStamp > 10000) musScan();
   return (i >= 0 && i < gMusCount) ? gMusNames[i].c_str() : "";
 }
 const char *WebService::musicPathAt(int i) {
-  if (millis() - gMusStamp > 2000) musScan();
+  if (millis() - gMusStamp > 10000) musScan();
   return (i >= 0 && i < gMusCount) ? gMusPaths[i].c_str() : "";
 }
 bool WebService::musicPlayIndex(int i, int vol) {
-  if (millis() - gMusStamp > 2000) musScan();
+  if (millis() - gMusStamp > 10000) musScan();
   if (i < 0 || i >= gMusCount) return false;
   return musicPlay(gMusPaths[i], vol);
 }

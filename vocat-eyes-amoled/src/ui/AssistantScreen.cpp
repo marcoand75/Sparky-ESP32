@@ -13,10 +13,12 @@
 void AssistantScreen::open() {
   open_ = true;
   cursor_ = 0;
+  drawn_ = false;
 }
 
 void AssistantScreen::move(int d) {
   cursor_ = (cursor_ + d + ROW_COUNT) % ROW_COUNT;
+  drawn_ = false;
 }
 
 void AssistantScreen::activate() {
@@ -67,6 +69,12 @@ void AssistantScreen::update(const SensorState &s, uint32_t nowMs) {
 // ---------------------------------------------------------------------------------
 void AssistantScreen::draw(Canvas &c, uint32_t nowMs) {
   (void)nowMs;
+  bool playing = gemini_ && gemini_->active();
+  int st = playing ? (gemini_->connected() ? 2 : 1) : 0;
+  if (drawn_ && dCursor_ == cursor_ && dState_ == st) return;  // nothing moved
+  drawn_ = true;
+  dCursor_ = cursor_;
+  dState_ = st;
   UiKit::beginPage(c);
   UiKit::header(c, "ASSISTENTE");
 

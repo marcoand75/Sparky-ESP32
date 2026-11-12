@@ -119,8 +119,9 @@ bool hwPmuBegin() {
   
   // Enable ADC for battery monitoring (reg 0x30-0x36 are ADC results)
   // AXP2101 ADC enable register - enable battery voltage/current ADCs
-  i2cWriteReg(AXP2101_ADDR, 0x80, 0xFF);  // ADC enable 1 - all channels
-  i2cWriteReg(AXP2101_ADDR, 0x81, 0xFF);  // ADC enable 2 - all channels
+  // Nothing is written: on this board the PMU does not answer and the NAK leaves
+  // the I2C controller in a state where the touch read that follows hangs (the
+  // intermittent boot loop). The fuel gauge is simply not available.
   
   pmuInitialized_ = true;
   Serial.println("AXP2101 PMU initialized");

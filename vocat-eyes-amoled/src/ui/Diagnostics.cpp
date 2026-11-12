@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------------
 void DiagnosticsScreen::open() {
   open_ = true;
+  dSecond_ = -1;
   cursor_ = 0;
   scroll_ = 0;
   rebuild(millis());
@@ -173,7 +174,10 @@ void DiagnosticsScreen::ensureCursorVisible() {
 
 // ---------------------------------------------------------------------------------
 void DiagnosticsScreen::draw(Canvas &c, uint32_t nowMs) {
-  (void)nowMs;
+  // The values are rebuilt once a second: the page only needs one draw per second.
+  int sec = (int)(nowMs / 1000);
+  if (dSecond_ == sec) return;
+  dSecond_ = sec;
   UiKit::beginPage(c);
 
   char counter[16];

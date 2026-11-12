@@ -18,6 +18,7 @@ enum Slot : uint8_t {
   S_UI,           // the screen's own update()
   S_PUSH,         // lcd.push()
   S_DECODE,       // one minimp3 frame (music task)
+  S_DRAW,         // drawing the active screen
   S_SDREAD,       // one SD read inside the decoder
   S_COUNT
 };

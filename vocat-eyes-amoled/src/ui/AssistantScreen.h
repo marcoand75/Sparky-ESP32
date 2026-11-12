@@ -38,6 +38,9 @@ class AssistantScreen {
   bool open_ = false;
   int cursor_ = 0;
   uint32_t lastSwipeMs_ = 0;
+  bool drawn_ = false;
+  int dCursor_ = -1;
+  int dState_ = -1;
 };
 
 #endif

@@ -37,6 +37,7 @@ int Launcher::visibleCount() const {
 
 void Launcher::open() {
   open_ = true;
+  drawn_ = false;
   openedAt_ = millis();
   hot_ = -1;
   // Start from the top every time: the launcher is short and the user expects to
@@ -51,6 +52,7 @@ void Launcher::move(int d) {
   if (n <= 0) return;
   cursor_ = (cursor_ + d + n) % n;
   hot_ = cursor_;
+  drawn_ = false;
   ensureCursorVisible();
 }
 
@@ -117,6 +119,7 @@ void Launcher::update(const SensorState &s, uint32_t nowMs) {
     if (i >= 0) {
       cursor_ = i;
       ensureCursorVisible();
+      drawn_ = false;
       activate();
     }
   }
@@ -125,9 +128,16 @@ void Launcher::update(const SensorState &s, uint32_t nowMs) {
 // ---------------------------------------------------------------------------------
 void Launcher::draw(Canvas &c, uint32_t nowMs) {
   (void)nowMs;
+  // The page is static except for the cursor: drawing it 20 times a second is
+  // wasted work (32 ms of the 48 ms frame). Redraw only when something moves.
+  int total = visibleCount();
+  if (drawn_ && dCursor_ == cursor_ && dCount_ == total) return;
+  drawn_ = true;
+  dCursor_ = cursor_;
+  dCount_ = total;
   UiKit::beginPage(c);
 
-  int total = visibleCount();
+  
   char counter[12];
   snprintf(counter, sizeof(counter), "%d/%d", total ? cursor_ + 1 : 0, total);
   UiKit::header(c, "APP", counter);

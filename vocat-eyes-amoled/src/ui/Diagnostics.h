@@ -65,6 +65,7 @@ class DiagnosticsScreen {
   bool open_ = false;
   bool touchSeen_ = false;
   uint32_t lastBuildMs_ = 0;
+  int dSecond_ = -1;
   uint32_t lastSwipeMs_ = 0;
 };
 

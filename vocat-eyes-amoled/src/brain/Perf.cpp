@@ -5,7 +5,7 @@
 
 namespace {
 
-const char *const NAMES[Perf::S_COUNT] = {"sensors", "brain", "face", "web", "ui", "push", "decode", "sdread"};
+const char *const NAMES[Perf::S_COUNT] = {"sensors", "brain", "face", "web", "ui", "push", "decode", "draw", "sdread"};
 
 uint32_t acc_[Perf::S_COUNT];
 uint32_t max_[Perf::S_COUNT];

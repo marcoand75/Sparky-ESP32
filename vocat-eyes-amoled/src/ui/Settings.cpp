@@ -100,6 +100,7 @@ int rowY(int row) { return (int)(kTop + row * kPitch); }
 
 void SettingsScreen::open() {
   open_ = true;
+  drawn_ = false;
   hot_ = -1;
   flashItem_ = -1;
   lastTouchMs_ = millis();
@@ -222,6 +223,13 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
 void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
   c.clear();
   if (!cfg_) return;
+  bool flash = (flashItem_ >= 0 && (int32_t)(flashUntil_ - nowMs) > 0);
+  // Static list: redraw only when the cursor, the page or a value flash changes.
+  if (drawn_ && dCursor_ == cursor_ && dPage_ == page_ && dFlash_ == flash) return;
+  drawn_ = true;
+  dCursor_ = cursor_;
+  dPage_ = page_;
+  dFlash_ = flash;
   UiKit::beginPage(c);
   UiKit::header(c, "IMPOSTAZIONI");
 

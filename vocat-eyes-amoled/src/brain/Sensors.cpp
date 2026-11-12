@@ -38,7 +38,8 @@ void Sensors::begin() {
 
 void Sensors::poll() {
   // Battery
-  BatteryState bs = battery.read();
+  // No PMU on this board: five I2C transactions per frame for a 'none'.
+  BatteryState bs;
   state_.battery.valid = bs.valid;
   state_.battery.charging = bs.charging;
   state_.battery.percent = bs.percent;

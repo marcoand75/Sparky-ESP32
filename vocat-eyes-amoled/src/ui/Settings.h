@@ -70,6 +70,9 @@ class SettingsScreen {
   ChangeFn onChange_ = nullptr;
   bool open_ = false, wifiOk_ = false;
   int page_ = 0, hot_ = -1, scroll_ = 0;
+  bool drawn_ = false;
+  int dCursor_ = -1, dPage_ = -1;
+  bool dFlash_ = false;
   int cursor_ = 0;  // selected row (physical-button navigation)
   uint32_t lastTouchMs_ = 0, flashUntil_ = 0, lastSwipeMs_ = 0;
   int flashItem_ = -1;
