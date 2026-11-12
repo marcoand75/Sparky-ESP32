@@ -45,8 +45,8 @@ void GalleryScreen::scan() {
   count_ = 0;
   // Only the photo folders: scanning the root would walk the whole music library
   // and the SD keeps a limited number of open file descriptors.
-  const char *dirs[3] = {"/voki/photos", "/voki", "/photos"};
-  for (int d = 0; d < 3 && count_ < MAXF; d++) {
+  const char *dirs[5] = {"/voki/photos", "/voki", "/photos", "/DCIM", "/Pictures"};
+  for (int d = 0; d < 5 && count_ < MAXF; d++) {
     File dir = SD_MMC.open(dirs[d]);
     if (!dir) continue;
     for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
@@ -79,6 +79,7 @@ void GalleryScreen::open() {
 bool GalleryScreen::load(int index) {
   if (index < 0 || index >= count_) return false;
   loaded_ = false;
+  failed_ = false;
   imgW_ = imgH_ = 0;
   zoom_ = 1.0f;
   panX_ = panY_ = 0.0f;
@@ -96,6 +97,7 @@ bool GalleryScreen::load(int index) {
   uint32_t len = f.size();
   if (len == 0 || len > 8u * 1024 * 1024) {
     f.close();
+    failed_ = true;
     return false;
   }
   uint8_t *jpg = (uint8_t *)ps_malloc(len);
@@ -113,6 +115,7 @@ bool GalleryScreen::load(int index) {
   bool ok = rd == len && AmoledLcd::decodeThumb(jpg, rd, buf_, VIEW_W, 448, &imgW_, &imgH_);
   free(jpg);
   loaded_ = ok && imgW_ > 0 && imgH_ > 0;
+  failed_ = !loaded_;
   Serial.printf("gallery: %s -> %dx%d (%s)\n", names_[index], imgW_, imgH_, loaded_ ? "ok" : "failed");
   return loaded_;
 }
@@ -227,8 +230,8 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
     c.blit565Region(0.0f, VIEW_TOP_FU, UiTheme::W, VIEW_H_FU, buf_, VIEW_W, srcX, srcY, srcW, srcH);
   } else {
     UiKit::icon(c, UiKit::ICON_ANDROID, UiTheme::W * 0.5f, 10.0f, 12.0f, UiTheme::MUTED, 0.6f);
-    c.textCentered(UiTheme::W * 0.5f, 26.0f, count_ ? "lettura..." : "nessuna foto", UiTheme::TEXT_MD,
-                   Paint(UiTheme::MUTED));
+    c.textCentered(UiTheme::W * 0.5f, 26.0f, count_ ? (failed_ ? "immagine non valida" : "lettura...") : "nessuna foto",
+                     UiTheme::TEXT_MD, Paint(failed_ ? UiTheme::WARN : UiTheme::MUTED));
     if (count_ == 0) c.textCentered(UiTheme::W * 0.5f, 34.0f, "/voki/photos", UiTheme::TEXT_MD,
                                     Paint(UiTheme::MUTED, 0.8f));
   }

@@ -13,11 +13,11 @@
 // which maps AppId to a screen the first time a new id appears).
 // =====================================================================================
 static const Launcher::Entry kRegistry[] = {
+    {Launcher::APP_MUSIC, "MP3 player", UiKit::ICON_MUSIC, true},
+    {Launcher::APP_GALLERY, "Foto", UiKit::ICON_PHOTO, true},
     {Launcher::APP_INFO, "Informazioni", UiKit::ICON_INFO, true},
     {Launcher::APP_SETTINGS, "Impostazioni", UiKit::ICON_SETTINGS, true},
     {Launcher::APP_ASSISTANT, "Assistente AI", UiKit::ICON_ASSISTANT, true},
-    {Launcher::APP_MUSIC, "MP3 player", UiKit::ICON_MUSIC, true},
-    {Launcher::APP_GALLERY, "Foto", UiKit::ICON_PHOTO, true},
     {Launcher::APP_DIAGNOSTICS, "Verifica globale", UiKit::ICON_CHECK, true},
 };
 static const int kRegistryCount = (int)(sizeof(kRegistry) / sizeof(kRegistry[0]));

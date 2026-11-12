@@ -49,6 +49,7 @@ class GalleryScreen {
   bool open_ = false;
   bool slide_ = false;
   bool loaded_ = false;
+  bool failed_ = false;
   uint32_t lastAdvance_ = 0;
   bool dragging_ = false;
   float dragX_ = 0.0f, dragY_ = 0.0f;

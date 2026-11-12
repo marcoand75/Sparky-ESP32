@@ -905,8 +905,9 @@ static TaskHandle_t gMusicTask = nullptr;
 // task after a few play/stop cycles failed because the heap had no block left.
 // ESP-IDF takes the stack size in BYTES (not in words like vanilla FreeRTOS):
 // 16384 was 16 KB and minimp3 (15 KB of scratch + the call chain) overflowed it.
-// 48 KB fits the largest free internal block and leaves the decoder comfortable.
-static const uint32_t MUSIC_STACK = 49152;
+// 44 KB leaves the decoder comfortable and still fits the largest free block,
+// which hovers around 49 KB once the face and the display have taken their share.
+static const uint32_t MUSIC_STACK = 45056;
 
 static void musicTask(void *arg);
 static void musicTaskStart();
@@ -1670,41 +1671,57 @@ static void migrateToSd() {
   SD_MMC.mkdir("/voki");
   SD_MMC.mkdir(AUD_DIR);
   SD_MMC.mkdir(MUS_DIR);
+
+  // Collect the names first: removing or renaming while the directory is open
+  // leaves a file handle behind, and the FAT runs out of descriptors after a few
+  // boots ("vfs_fat: open: no free file descriptors").
+  String names[32];
+  int n = 0;
   File dir = LittleFS.open("/audio");
   if (dir) {
     for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-      String n = f.name();
-      int s = n.lastIndexOf('/');
-      if (s >= 0) n = n.substring(s + 1);
-      if (n == "_upload.tmp" || n == "") continue;
-      String dst = String(AUD_DIR) + "/" + n;
-      if (!SD_MMC.exists(dst)) {
-        File src = LittleFS.open(String("/audio/") + n, "r");
-        File out = SD_MMC.open(dst, "w");
-        if (src && out) {
-          uint8_t b[512];
-          size_t r;
-          while ((r = src.read(b, sizeof(b))) > 0) out.write(b, r);
-        }
-        if (src) src.close();
-        if (out) out.close();
-      }
-      LittleFS.remove(String("/audio/") + n);
+      String nm = f.name();
+      int s = nm.lastIndexOf('/');
+      if (s >= 0) nm = nm.substring(s + 1);
+      if (!nm.length() || nm == "_upload.tmp") continue;
+      if (n < 32) names[n++] = nm;
     }
     dir.close();
   }
+  for (int i = 0; i < n; i++) {
+    String dst = String(AUD_DIR) + "/" + names[i];
+    if (!SD_MMC.exists(dst)) {
+      File src = LittleFS.open(String("/audio/") + names[i], "r");
+      File out = SD_MMC.open(dst, "w");
+      if (src && out) {
+        uint8_t b[512];
+        size_t r;
+        while ((r = src.read(b, sizeof(b))) > 0) out.write(b, r);
+      }
+      if (src) src.close();
+      if (out) out.close();
+    }
+    LittleFS.remove(String("/audio/") + names[i]);
+  }
+
+  String old[32];
+  int m = 0;
   File md = SD_MMC.open("/musics");
   if (md) {
     for (File f = md.openNextFile(); f; f = md.openNextFile()) {
       if (f.isDirectory()) continue;
-      String n = f.name();
-      int s = n.lastIndexOf('/');
-      if (s >= 0) n = n.substring(s + 1);
-      String dst = String(MUS_DIR) + "/" + n;
-      if (!SD_MMC.exists(dst)) SD_MMC.rename(String("/musics/") + n, dst);
+      String nm = f.name();
+      int s = nm.lastIndexOf('/');
+      if (s >= 0) nm = nm.substring(s + 1);
+      if (m < 32) old[m++] = nm;
     }
     md.close();
   }
+  for (int i = 0; i < m; i++) {
+    String dst = String(MUS_DIR) + "/" + old[i];
+    if (!SD_MMC.exists(dst)) SD_MMC.rename(String("/musics/") + old[i], dst);
+  }
+
   Serial.printf("migrate: audio/music moved to %s / %s\n", AUD_DIR, MUS_DIR);
 }
 
