@@ -35,7 +35,7 @@ void fmtTime(uint32_t sec, char *out, int n) {
 }  // namespace
 
 // ---------------------------------------------------------------------------------
-int MusicScreen::currentIndex() {
+int MusicScreen::currentIndex() const {
   int n = WebService::musicCount();
   const char *playing = WebService::nowPlaying();
   if (!playing || !playing[0]) return -1;
@@ -85,7 +85,7 @@ void MusicScreen::openAt(int index) {
 
 void MusicScreen::play(int index) {
   if (index < 0 || index >= WebService::musicCount()) return;
-  int vol = cfg_ ? (int)cfg_->volume : -1;
+  int vol = cfg_ ? (int)cfg_->mp3Volume : -1;
   if (WebService::musicPlayIndex(index, vol)) {
     index_ = index;
     gThumbOf[0] = 0;  // force the cover of the new song
@@ -219,10 +219,17 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
     return;
   }
   size_t rd = 0;
+  uint32_t mark = millis();
   while (rd < len) {
-    size_t n = f.read(buf + rd, len - rd);
+    size_t want = len - rd;
+    if (want > 8192) want = 8192;  // the SD is one-bit: read in slices and breathe
+    size_t n = f.read(buf + rd, want);
     if (n == 0) break;
     rd += n;
+    if ((uint32_t)(millis() - mark) >= 6) {
+      mark = millis();
+      yield();
+    }
   }
   f.close();
   if (rd != len) {
@@ -243,22 +250,57 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
   o.close();
 }
 
+// ---------------------------------------------------------------------------------
+// Title of a song: the ID3 tag when there is one, the file name without the
+// extension otherwise.
+void MusicScreen::titleAt(int index, char *out, int n) const {
+  const char *name = (index >= 0) ? WebService::musicNameAt(index) : "";
+  if (!name || !name[0]) {
+    snprintf(out, n, "nessun brano");
+    return;
+  }
+  // The tag belongs to the song that is loaded (the one playing): for another
+  // selection there is nothing better than the file name.
+  const char *t = (index == currentIndex()) ? WebService::musicTitle() : "";
+  if (t && t[0]) {
+    snprintf(out, n, "%s", t);
+    return;
+  }
+  int dot = (int)strlen(name) - 1;
+  while (dot > 0 && name[dot] != '.') dot--;
+  if (dot > 0) {
+    int k = dot < n - 1 ? dot : n - 1;
+    memcpy(out, name, k);
+    out[k] = 0;
+  } else {
+    snprintf(out, n, "%s", name);
+  }
+}
+
 void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   int count = WebService::musicCount();
   bool playing = WebService::musicIsPlaying();
   bool paused = WebService::musicIsPaused();
-  int vol = cfg_ ? cfg_->volume : 0;
+  int vol = cfg_ ? cfg_->mp3Volume : 0;
+
+  // Title first: the full redraw also depends on it (the tag arrives from the
+  // decoder task a moment after the song starts).
+  char title[48];
+  titleAt(index_, title, sizeof(title));
 
   // The page is split in two: the furniture is drawn once (or when something
   // changes), the progress every frame. Redrawing all of it at 7 fps is what
   // made the glass feel late.
   bool full = !drawn_ || dIndex_ != index_ || dCount_ != count || dPlay_ != playing || dPause_ != paused ||
-              dVol_ != vol || dShuffle_ != shuffle_;
+              dVol_ != vol || dShuffle_ != shuffle_ || strcmp(dTitle_, title) != 0;
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
   const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
-  const float py = 16.0f;                                   // progress bar
-  const float vy = 27.0f;                                   // volume
+  const float titleY = headerEnd + 2.0f;                     // the song title, at the top
+  const float cov = 28.0f;
+  const float cy0 = titleY + 18.0f;   // the cover, under the title
+  const float py = cy0 + cov + 2.0f;  // progress bar, under the cover
+  const float vy = py + 13.0f;        // volume, clear of the times
 
   if (full) {
     UiKit::beginPage(c);
@@ -270,8 +312,26 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
 
     ensureLoaded(nowMs);
 
-    // ---- cover or icon
-    const float cov = 34.0f, cy0 = headerEnd + 2.0f;
+    // ---- title at the top, two lines if it is long (ID3 tag or file name)
+    char l1[24], l2[24];
+    int len = (int)strlen(title);
+    if (len <= 19) {
+      snprintf(l1, sizeof(l1), "%.19s", title);
+      l2[0] = 0;
+    } else {
+      int cut = -1;
+      for (int k = 19; k > 8; k--)
+        if (title[k] == ' ') { cut = k; break; }
+      if (cut < 0) cut = 19;
+      snprintf(l1, sizeof(l1), "%.*s", cut, title);
+      const char *rest = title + cut;
+      while (*rest == ' ') rest++;
+      snprintf(l2, sizeof(l2), "%.19s", rest);
+    }
+    c.text(x, titleY, l1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+    if (l2[0]) c.text(x, titleY + 8.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+
+    // ---- cover
     if (gThumbValid) {
       c.fillRoundRect(x - 1.0f, cy0 - 1.0f, cov + 2.0f, cov + 2.0f, 3.0f, Paint(UiTheme::LINE));
       c.blit565(x, cy0, cov, cov, gThumb, THUMB, THUMB);
@@ -280,52 +340,29 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
       UiKit::icon(c, UiKit::ICON_MUSIC, x + cov * 0.5f, cy0 + cov * 0.5f, cov * 0.30f, UiTheme::ACCENT, 0.9f);
     }
 
-    // ---- title (two lines) and state
-    const char *name = index_ >= 0 ? WebService::musicNameAt(index_) : "";
-    if (!name || !name[0]) name = "nessun brano";
-    char l1[24], l2[24];
-    int len = (int)strlen(name);
-    if (len <= 18) {
-      snprintf(l1, sizeof(l1), "%.18s", name);
-      l2[0] = 0;
-    } else {
-      int cut = -1;
-      for (int k = 18; k > 8; k--)
-        if (name[k] == ' ') { cut = k; break; }
-      if (cut < 0) cut = 18;
-      snprintf(l1, sizeof(l1), "%.*s", cut, name);
-      const char *rest = name + cut;
-      while (*rest == ' ') rest++;
-      snprintf(l2, sizeof(l2), "%.18s", rest);
-    }
+    // ---- state and mode chip, next to the cover
     const float tx = x + cov + 4.0f;
-    c.text(tx, cy0 + 1.0f, l1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
-    if (l2[0]) c.text(tx, cy0 + 9.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
     const char *state = playing ? (paused ? "pausa" : "play") : "stop";
-    c.text(tx, cy0 + 18.0f, state, UiTheme::TEXT_MD,
+    c.text(tx, cy0 + 2.0f, state, UiTheme::TEXT_MD,
            Paint(playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED));
-
-    // ---- mode chip
-    c.fillRoundRect(tx, cy0 + 26.0f, 56.0f, 12.0f, 3.0f, Paint(UiTheme::ROW));
-    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 32.0f, 3.4f,
+    c.fillRoundRect(tx, cy0 + 13.0f, 56.0f, 12.0f, 3.0f, Paint(UiTheme::ROW));
+    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 19.0f, 3.4f,
                 shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
-    c.text(tx + 13.0f, cy0 + 28.5f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
+    c.text(tx + 13.0f, cy0 + 15.5f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
            Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
 
-    // ---- volume
+    // ---- volume (its own, not the face one)
     c.text(x, vy, "VOL", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
     UiKit::bar(c, x + 14.0f, vy + 0.8f, w - 36.0f, 4.5f, vol / 100.0f, UiTheme::OK);
     char vt[8];
     snprintf(vt, sizeof(vt), "%d%%", vol);
     c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));
 
-    // ---- what comes next
-    int nextIdx = pickNext(+1);
-    char nextName[24];
-    snprintf(nextName, sizeof(nextName), "%.23s", nextIdx >= 0 ? WebService::musicNameAt(nextIdx) : "-");
-    c.text(x, 42.0f, "dopo", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-    c.text(x + 16.0f, 42.0f, nextName, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-    UiKit::footer(c, "laterali: volume - hold: home");
+    // ---- the keys, on two lines
+    c.fillRect(x, 47.0f, w, 0.4f, Paint(UiTheme::LINE));
+    c.textCentered(UiTheme::W * 0.5f, 50.0f, "centro: play   laterali: volume", UiTheme::TEXT_MD,
+                   Paint(UiTheme::MUTED, 0.9f));
+    c.textCentered(UiTheme::W * 0.5f, 57.0f, "hold: home", UiTheme::TEXT_MD, Paint(UiTheme::MUTED, 0.9f));
 
     drawn_ = true;
     dIndex_ = index_;
@@ -334,6 +371,7 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     dPlay_ = playing;
     dPause_ = paused;
     dShuffle_ = shuffle_;
+    snprintf(dTitle_, sizeof(dTitle_), "%s", title);
   }
 
   // ---- progress: every frame, nothing else

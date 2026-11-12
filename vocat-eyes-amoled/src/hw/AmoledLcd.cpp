@@ -211,6 +211,13 @@ static int jpegDraw(JPEGDRAW *pDraw) {
       jpgFrame[yy * SCREEN_W + xx] = pDraw->pPixels[j * pDraw->iWidth + i];
     }
   }
+  // A big photo is thousands of blocks: without a yield the decode freezes the
+  // audio and the network for the whole time. One every 16 blocks is invisible.
+  static int blk = 0;
+  if (++blk >= 16) {
+    blk = 0;
+    yield();
+  }
   return 1;
 }
 

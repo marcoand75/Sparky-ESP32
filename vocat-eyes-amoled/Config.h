@@ -177,4 +177,10 @@
 
 #define SERIAL_BAUD      115200
 
+// ---- Web server -----------------------------------------------------------------
+// How often the HTTP server is polled, at most. It runs in the loop task, so a
+// poll per loop turn (the loop can spin much faster than a frame) would starve
+// the glass and the audio decoder. 10 ms is plenty for a browser.
+#define WEB_POLL_MS      10
+
 #endif

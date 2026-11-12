@@ -11,7 +11,7 @@
 #include "../core/Canvas.h"
 
 struct Settings {
-  uint8_t volume = 60;      // 0..100
+  uint8_t volume = 60;      // 0..100 - the face and its sounds (codec DAC)
   uint8_t brightness = 100; // 20..100 %
   uint8_t voice = 0;        // index in Settings::VOICES
   bool wakeWord = true;     // listens for "Hi ESP"
@@ -20,6 +20,10 @@ struct Settings {
   uint8_t talkEnd = 1;      // index in Settings::TALK_END_S
   bool imuEnabled = false;  // react to tilt / shake (default off for testing)
   bool audioEnabled = true; // react to sounds / voice (default on)
+  // Two different volumes: the face has its own, the MP3 player has another one,
+  // so listening to music does not change how loud the robot talks.
+  uint8_t mp3Volume = 60;   // 0..100 - the MP3 player, persisted
+  bool csvLog = false;      // write /metrics/events.csv on the SD (off by default)
 
   static const char *const VOICES[];
   static const int VOICE_COUNT;
@@ -35,7 +39,7 @@ struct Settings {
 class SettingsScreen {
  public:
   enum Item : uint8_t {
-    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, ITEM_COUNT
+    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, ITEM_COUNT
   };
   // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);
@@ -55,6 +59,7 @@ class SettingsScreen {
   void setWifiState(bool ok) { wifiOk_ = ok; }
   void update(const SensorState &s, uint32_t nowMs);
   void draw(Canvas &c, uint32_t nowMs);
+  void invalidate() { drawn_ = false; }  // a value changed elsewhere (web)
 
  private:
   static const int PER_PAGE = 5;

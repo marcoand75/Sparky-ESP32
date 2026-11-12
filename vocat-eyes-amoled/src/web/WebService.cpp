@@ -1,3 +1,8 @@
+// The web server library waits up to 5 s for a line, a POST, an ACK and a close:
+// those values are baked into the prebuilt library, so they are not changed here.
+// What keeps the device responsive is the shape of the traffic: one connection at a
+// time, one request per frame, and "Connection: close" so no socket stays idle.
+
 #include "WebService.h"
 
 #include <Arduino.h>
@@ -29,10 +34,22 @@
 
 static WebServer *server = nullptr;
 static Sensors *sensors_ = nullptr;
+
+// One connection at a time, on purpose. The library accepts up to four clients
+// (four sockets, four sets of buffers) and serves one request at a time anyway:
+// the others only cost memory. With a backlog of one the browser's second socket
+// is refused and retried after the first answer, so the footprint stays flat.
+class SingleClientServer : public WebServer {
+ public:
+  explicit SingleClientServer(int port) : WebServer(port) {
+    _server = NetworkServer((uint16_t)port, 1);
+  }
+};
 static GeminiLive *gemini_ = nullptr;
 static Codec *codec_ = nullptr;
 static Player *player_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
+static WebService::LevelsApplyFn levelsApply_ = nullptr;
 
 // Defined at the bottom of this file (large PROGMEM page).
 extern const char kHtmlPage[];
@@ -53,7 +70,10 @@ static const char *MUS_DIR = "/voki/music";
 
 static void sendJson(int code, const String &body) {
   if (!server) return;
+  // No Nagle: a 100-byte answer must not wait for the ACK of the previous one.
+  server->client().setNoDelay(true);
   server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->sendHeader("Connection", "close");  // one socket per request, no keep-alive
   server->send(code, "application/json", body);
 }
 
@@ -71,6 +91,8 @@ static Settings readSettings() {
   s.talkEnd = p.getUChar("talkend", s.talkEnd) % Settings::TALK_END_COUNT;
   s.imuEnabled = p.getBool("imu", s.imuEnabled);
   s.audioEnabled = p.getBool("aud", s.audioEnabled);
+  s.mp3Volume = p.getUChar("mp3vol", s.mp3Volume);
+  s.csvLog = p.getBool("csv", s.csvLog);
   p.end();
   return s;
 }
@@ -103,6 +125,8 @@ static void writeNvs(const String &body) {
     p.putUChar("talkend", (uint8_t)constrain(doc["talkEnd"].as<int>(), 0, Settings::TALK_END_COUNT - 1));
   if (doc["imuEnabled"].is<bool>()) p.putBool("imu", doc["imuEnabled"].as<bool>());
   if (doc["audioEnabled"].is<bool>()) p.putBool("aud", doc["audioEnabled"].as<bool>());
+  if (doc["mp3Volume"].is<int>()) p.putUChar("mp3vol", (uint8_t)constrain(doc["mp3Volume"].as<int>(), 0, 100));
+  if (doc["csvLog"].is<bool>()) p.putBool("csv", doc["csvLog"].as<bool>());
   p.end();
   if (apply_) {
     Settings cur = readSettings();
@@ -143,14 +167,16 @@ static String resolveClip(const String &name) {
   return "";
 }
 
-static void stopPlayback() {
+static void stopPlayback(bool restoreVolume = true) {
   if (playFile_) playFile_.close();
   playing_ = false;
   playingName_[0] = 0;
+  // The clip had its own volume: give the codec back to the face.
+  if (restoreVolume && codec_) codec_->setVolume(readSettings().volume);
 }
 
 static bool startPlayback(const String &name) {
-  stopPlayback();
+  stopPlayback(false);  // the caller has already set the clip volume
   String p = resolveClip(name);
   if (!p.length()) return false;
   playFile_ = SD_MMC.open(p, "r");
@@ -498,12 +524,14 @@ static void handleRoot() {
 
   if (!server) return;
   server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->sendHeader("Connection", "close");  // one socket per request, no keep-alive
   server->send_P(200, "text/html", kHtmlPage);
 }
 
 static void handleChartJs() {
   if (!server) return;
   server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->sendHeader("Connection", "close");
   server->send_P(200, "text/javascript", kChartJs);
 }
 
@@ -519,17 +547,20 @@ static void handleApiInfo() {
   doc["device"] = "voki-esp32s3";
   doc["fw"] = "1.0.0";
   doc["uptime"] = (uint32_t)(millis() / 1000);
-  doc["heap"] = ESP.getFreeHeap();
-  doc["heapMin"] = ESP.getMinFreeHeap();
-  doc["psram"] = ESP.getFreePsram();
+  // Bytes are useless on a page: the heap goes out in KB and the card in MB,
+  // which is what the labels say (the old fields divided by 1024 but were labelled
+  // "B", and the SD was in KB labelled "MB").
+  doc["heapKb"] = (uint32_t)(ESP.getFreeHeap() / 1024);
+  doc["heapMinKb"] = (uint32_t)(ESP.getMinFreeHeap() / 1024);
+  doc["psramKb"] = (uint32_t)(ESP.getFreePsram() / 1024);
   doc["rtcValid"] = s.rtcValid;
   doc["time"] = String((int)s.clock.hour) + ":" + (s.clock.minute < 10 ? "0" : "") + String((int)s.clock.minute);
   doc["netOk"] = WiFi.status() == WL_CONNECTED;
   doc["ip"] = WiFi.localIP().toString();
   doc["rssi"] = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
   doc["ssid"] = WiFi.SSID();
-  doc["sdTotal"] = (uint32_t)(SD_MMC.totalBytes() / 1024);
-  doc["sdUsed"] = (uint32_t)(SD_MMC.usedBytes() / 1024);
+  doc["sdTotalMb"] = (uint32_t)(SD_MMC.totalBytes() / (1024ULL * 1024ULL));
+  doc["sdUsedMb"] = (uint32_t)(SD_MMC.usedBytes() / (1024ULL * 1024ULL));
   doc["batteryValid"] = s.battery.valid;
   doc["batteryPct"] = s.battery.percent;
   doc["batteryMv"] = s.battery.millivolts;
@@ -686,11 +717,19 @@ static void handleFsDownload() {
     return;
   }
   server->chunkResponseBegin(contentTypeFor(sp));
-  uint8_t buf[512];
+  server->client().setNoDelay(true);  // no Nagle: 512 bytes would cost one RTT each
+  // 4 KB at a time, with a yield every few chunks: the SD is one-bit and slow, and
+  // the robot must keep breathing (audio and touch) while a photo goes over the air.
+  uint8_t buf[4096];
+  uint32_t mark = millis();
   while (f.available()) {
     size_t n = f.read(buf, sizeof(buf));
     if (!n) break;
     server->chunkWrite((const char *)buf, n);
+    if ((uint32_t)(millis() - mark) >= 8) {
+      mark = millis();
+      yield();
+    }
   }
   f.close();
   server->chunkResponseEnd();
@@ -774,6 +813,8 @@ static String settingsJson() {
   doc["talkEnd"] = (int)s.talkEnd;
   doc["imuEnabled"] = s.imuEnabled;
   doc["audioEnabled"] = s.audioEnabled;
+  doc["mp3Volume"] = s.mp3Volume;
+  doc["csvLog"] = s.csvLog;
   String out;
   serializeJson(doc, out);
   return out;
@@ -790,6 +831,39 @@ static void handleApiSettingsPost() {
   NetActivity::cpu();
 
   writeNvs(server->arg("plain"));
+}
+
+// Fast path for the levels only (face volume, brightness, MP3 volume): a small
+// NVS write and an immediate apply, without reading and re-applying everything.
+// The sliders of the top bar use this on every change.
+static void handleApiLevels() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain"))) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  bool any = false;
+  Preferences p;
+  if (!p.begin("cfg", false)) {
+    sendJson(500, "{\"ok\":false,\"error\":\"NVS unavailable\"}");
+    return;
+  }
+  if (doc["volume"].is<int>()) {
+    p.putUChar("vol", (uint8_t)constrain(doc["volume"].as<int>(), 0, 100));
+    any = true;
+  }
+  if (doc["brightness"].is<int>()) {
+    p.putUChar("bright", (uint8_t)constrain(doc["brightness"].as<int>(), 20, 100));
+    any = true;
+  }
+  if (doc["mp3Volume"].is<int>()) {
+    p.putUChar("mp3vol", (uint8_t)constrain(doc["mp3Volume"].as<int>(), 0, 100));
+    any = true;
+  }
+  p.end();
+  if (levelsApply_) levelsApply_(readSettings());
+  sendJson(any ? 200 : 400, any ? "{\"ok\":true}" : "{\"ok\":false}");
 }
 
 static void handleApiAudioList() {
@@ -820,12 +894,18 @@ static void handleApiAudioPlay() {
     sendJson(400, "{\"ok\":false,\"error\":\"name required\"}");
     return;
   }
-  if (doc["volume"].is<int>()) {  // optional per-playback speaker volume 0..100
-    int v = constrain(doc["volume"].as<int>(), 0, 100);
-    if (codec_) codec_->setVolume((uint8_t)v);
-    Metrics::log("play", "volume", (float)v);
+  String name(doc["name"].as<const char *>());
+  // Resolve first: a missing clip must not leave the codec at the clip volume.
+  if (!resolveClip(name).length()) {
+    sendJson(404, "{\"ok\":false,\"error\":\"not found\"}");
+    return;
   }
-  bool ok = startPlayback(String(doc["name"].as<const char *>()));
+  // The clip has its own level: 50% when the request does not say, otherwise what
+  // the request says (it is not the face volume).
+  int v = doc["volume"].is<int>() ? constrain(doc["volume"].as<int>(), 0, 100) : 50;
+  if (codec_) codec_->setVolume((uint8_t)v);
+  Metrics::log("play", "volume", (float)v);
+  bool ok = startPlayback(name);
   sendJson(ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
 }
 
@@ -901,6 +981,7 @@ static volatile uint32_t gMusicPosSec = 0;  // decoded so far
 static volatile uint32_t gMusicDurSec = 0;  // estimate from the first frame / Xing header
 static char gMusicPath[80] = {0};
 static char gMusicName[40] = {0};
+static char gMusicTitle[64] = {0};  // ID3v2 TIT2, "" when the file has none
 static TaskHandle_t gMusicTask = nullptr;
 // The decoder task is created once, at boot, when the heap is still whole: a
 // 32 KB stack overflows (minimp3 scratch + the resampler) and creating a 40 KB
@@ -964,6 +1045,8 @@ static void stopMusicTask() {
   for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task exit
   gMusicName[0] = 0;
   gMusicTask = nullptr;
+  // The MP3 had its own volume: the face gets the codec back.
+  if (codec_) codec_->setVolume(readSettings().volume);
 }
 
 // Extract the ID3v2 APIC cover from an SD MP3 to <base>.jpg.
@@ -989,10 +1072,17 @@ static bool extractCover(const String &mp3Path, const String &jpgPath) {
     return false;
   }
   size_t rd = 0;
+  uint32_t mark = millis();
   while (rd < tagEnd) {
-    size_t n = fi.read(tag + rd, tagEnd - rd);
+    size_t want = tagEnd - rd;
+    if (want > 8192) want = 8192;  // slices: the decoder keeps playing while we read
+    size_t n = fi.read(tag + rd, want);
     if (n == 0) break;
     rd += n;
+    if ((uint32_t)(millis() - mark) >= 6) {
+      mark = millis();
+      yield();
+    }
   }
   fi.close();
   if (rd < tagEnd) tagEnd = rd;
@@ -1027,6 +1117,79 @@ static bool extractCover(const String &mp3Path, const String &jpgPath) {
   }
   free(tag);
   return ok;
+}
+
+// Title of an MP3 (ID3v2 TIT2/TT2), "" when the tag has none. Only the first 8 KB
+// of the tag are read: the text frames sit at the start and the SD is one-bit.
+// Text is reduced to printable ASCII (the glass font has nothing else).
+static void readId3Title(const String &path, char *out, size_t outN) {
+  out[0] = 0;
+  File f = SD_MMC.open(path);
+  if (!f) return;
+  uint8_t hdr[10];
+  if (f.read(hdr, 10) != 10 || memcmp(hdr, "ID3", 3)) {
+    f.close();
+    return;
+  }
+  uint32_t tag = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
+  uint32_t want = tag < 8192 ? tag : 8192;
+  uint8_t *buf = (uint8_t *)malloc(want);
+  if (!buf) {
+    f.close();
+    return;
+  }
+  size_t rd = f.read(buf, want);
+  f.close();
+  bool v22 = (hdr[3] == 2);
+  uint32_t p = 0;
+  while (p + (v22 ? 6u : 10u) <= rd) {
+    uint32_t fsz, hlen;
+    const char *id = (const char *)(buf + p);
+    if (v22) {
+      fsz = ((uint32_t)buf[p + 3] << 16) | ((uint32_t)buf[p + 4] << 8) | buf[p + 5];
+      hlen = 6;
+    } else {
+      fsz = (hdr[3] == 4) ? (((buf[p + 4] & 0x7f) << 21) | ((buf[p + 5] & 0x7f) << 14) |
+                           ((buf[p + 6] & 0x7f) << 7) | (buf[p + 7] & 0x7f))
+                          : (((uint32_t)buf[p + 4] << 24) | ((uint32_t)buf[p + 5] << 16) |
+                             ((uint32_t)buf[p + 6] << 8) | buf[p + 7]);
+      hlen = 10;
+    }
+    if (fsz == 0 || p + hlen + fsz > rd) break;
+    bool title = v22 ? !memcmp(id, "TT2", 3) : !memcmp(id, "TIT2", 4);
+    if (title) {
+      uint8_t enc = buf[p + hlen];
+      const uint8_t *t = buf + p + hlen + 1;
+      uint32_t n = fsz - 1;
+      uint32_t i = 0;
+      bool le = true;
+      if (enc == 1 && n >= 2) {
+        if (t[0] == 0xFF && t[1] == 0xFE) { le = true; i = 2; }
+        else if (t[0] == 0xFE && t[1] == 0xFF) { le = false; i = 2; }
+      } else if (enc == 2) {
+        le = false;
+      }
+      uint32_t o = 0;
+      if (enc == 1 || enc == 2) {
+        for (; i + 1 < n && o + 1 < outN; i += 2) {
+          uint8_t lo = le ? t[i] : t[i + 1];
+          if (lo == 0) break;
+          out[o++] = (lo >= 32 && lo < 127) ? (char)lo : ' ';
+        }
+      } else {
+        for (; i < n && o + 1 < outN; i++) {
+          uint8_t c = t[i];
+          if (c == 0) break;
+          out[o++] = (c >= 32 && c < 127) ? (char)c : ' ';
+        }
+      }
+      while (o > 0 && out[o - 1] == ' ') o--;
+      out[o] = 0;
+      break;
+    }
+    p += hlen + fsz;
+  }
+  free(buf);
 }
 
 // Duration of an MP3 from its first frame header: the Xing/Info frame count when
@@ -1137,6 +1300,8 @@ static void musicTask(void *arg) {
   (void)arg;
   gMusicPosSec = 0;
   gMusicDurSec = mp3DurationSec(gMusicPath);  // before opening: one handle at a time
+  gMusicTitle[0] = 0;
+  readId3Title(gMusicPath, gMusicTitle, sizeof(gMusicTitle));  // 8 KB, one time per song
   File f = SD_MMC.open(gMusicPath);
   if (!f || !player_) {
     Serial.printf("music: cannot open %s\n", gMusicPath);
@@ -1311,7 +1476,15 @@ static bool musicPlay(const String &path, int vol) {
   int s = path.lastIndexOf('/');
   strncpy(gMusicName, path.c_str() + (s >= 0 ? s + 1 : 0), sizeof(gMusicName) - 1);
   gMusicName[sizeof(gMusicName) - 1] = 0;
-  if (vol >= 0 && codec_) codec_->setVolume((uint8_t)constrain(vol, 0, 100));
+  gMusicTitle[0] = 0;
+  // The MP3 volume is its own: it is stored (so the web page and the glass agree)
+  // and it never touches the face volume.
+  Settings cfg = readSettings();
+  if (vol >= 0) {
+    cfg.mp3Volume = (uint8_t)constrain(vol, 0, 100);
+    cfg.save();
+  }
+  if (codec_) codec_->setVolume(cfg.mp3Volume);
   // The album art is extracted inside the music task, not here: reading a
   // ~200 KB ID3 tag over the one-bit SD bus takes seconds, and doing it in the
   // HTTP handler made "Play" look like a hang. gMusicCover starts empty and
@@ -1376,6 +1549,92 @@ static void handleMusicStop() {
   sendJson(200, "{\"ok\":true}");
 }
 
+// The MP3 volume: stored, and applied to the codec right away when a song is
+// playing (the web slider must be heard while it moves).
+static void handleMusicVolume() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["volume"].is<int>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"volume required\"}");
+    return;
+  }
+  int v = constrain(doc["volume"].as<int>(), 0, 100);
+  WebService::setMusicVolume((uint8_t)v);
+  sendJson(200, "{\"ok\":true,\"volume\":" + String(v) + "}");
+}
+
+// ---- photos: the same idea as the music library, for the gallery -------------------
+// The gallery scans these folders, in this order, and stops at the first one with
+// pictures (see GalleryScreen::scan): the API must agree with the glass.
+static const char *const PHOTO_DIRS[] = {"/voki/photos", "/voki", "/photos", "/DCIM", "/Pictures"};
+static const int PHOTO_DIR_N = 5;
+
+static bool isPhotoName(const char *n) {
+  size_t len = strlen(n);
+  if (len < 5) return false;
+  const char *dot = strrchr(n, '.');
+  if (!dot) return false;
+  char e[8] = {0};
+  for (int i = 0; i < 5 && dot[i]; i++) e[i] = (char)(dot[i] | 0x20);
+  return !strcmp(e, ".jpg") || !strcmp(e, ".jpeg") || !strcmp(e, ".png");
+}
+
+// List of the pictures the glass would show, with the path the API wants.
+static void handleApiPhotos() {
+  NetActivity::wifi();
+  NetActivity::cpu();
+  String out = "[";
+  bool first = true;
+  for (int d = 0; d < PHOTO_DIR_N && first; d++) {
+    File dir = SD_MMC.open(PHOTO_DIRS[d]);
+    if (!dir) continue;
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      if (f.isDirectory()) continue;
+      String n = f.name();
+      int cut = n.lastIndexOf('/');
+      if (cut >= 0) n = n.substring(cut + 1);
+      if (!isPhotoName(n.c_str())) continue;
+      String p = String(PHOTO_DIRS[d]) + "/" + n;
+      if (!first) out += ",";
+      out += "{\"path\":\"" + p + "\",\"name\":\"" + n + "\"}";
+      first = false;
+    }
+    dir.close();
+  }
+  out += "]";
+  sendJson(200, out);
+}
+
+// Open the gallery on one picture, full screen: POST /api/photos/show {path}
+static void handleApiPhotoShow() {
+  NetActivity::wifi();
+  String path = server->arg("path");
+  if (server->arg("plain").length()) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, server->arg("plain")) && doc["path"].is<const char *>())
+      path = doc["path"].as<const char *>();
+  }
+  if (!path.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"path required\"}");
+    return;
+  }
+  if (path.indexOf("..") >= 0) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad path\"}");
+    return;
+  }
+  bool ok = false;
+  for (int d = 0; d < PHOTO_DIR_N; d++) {
+    String pre = String(PHOTO_DIRS[d]) + "/";
+    if (path.startsWith(pre) && isPhotoName(path.c_str())) ok = true;
+  }
+  if (!ok) {
+    sendJson(400, "{\"ok\":false,\"error\":\"not a photo in the gallery folders\"}");
+    return;
+  }
+  WebService::showPhoto(path);
+  sendJson(200, "{\"ok\":true,\"path\":\"" + path + "\"}");
+}
+
 static void handleMusicStatus() {
   NetActivity::wifi();
 
@@ -1386,6 +1645,8 @@ static void handleMusicStatus() {
   doc["dur"] = (uint32_t)gMusicDurSec;
   doc["cover"] = gMusicCover;
   doc["music"] = gMusicName;
+  doc["volume"] = readSettings().mp3Volume;  // the stored MP3 volume
+  doc["title"] = gMusicTitle;                // ID3 title, "" when there is none
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -1738,13 +1999,14 @@ static void migrateToSd() {
 }
 
 void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec,
-                       Player *player) {
+                       Player *player, LevelsApplyFn levels) {
   sensors_ = sensors;
   apply_ = apply;
+  levelsApply_ = levels;
   gemini_ = gemini;
   codec_ = codec;
   player_ = player;
-  server = new WebServer(80);
+  server = new SingleClientServer(80);
 
   if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
   migrateToSd();
@@ -1768,6 +2030,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/assistant/stop", HTTP_POST, handleAssistantStop);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
   server->on("/api/settings", HTTP_POST, handleApiSettingsPost);
+  server->on("/api/levels", HTTP_POST, handleApiLevels);
   server->on("/api/audio/list", handleApiAudioList);
   server->on("/api/audio/play", HTTP_POST, handleApiAudioPlay);
   server->on("/api/audio/delete", HTTP_POST, handleApiAudioDelete);
@@ -1776,7 +2039,12 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/music/list", handleMusicList);
   server->on("/api/music/play", HTTP_POST, handleMusicPlay);
   server->on("/api/music/stop", HTTP_POST, handleMusicStop);
+  server->on("/api/music/volume", HTTP_POST, handleMusicVolume);
   server->on("/api/music/status", handleMusicStatus);
+  server->on("/api/photos", handleApiPhotos);
+  server->on("/api/photos/list", handleApiPhotos);
+  server->on("/api/photos/show", HTTP_POST, handleApiPhotoShow);
+  server->on("/api/photos/show", HTTP_GET, handleApiPhotoShow);
   server->on("/api/diag", handleAudioDiag);
   server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
   server->onNotFound(handleRoot);
@@ -1810,6 +2078,7 @@ void WebService::pollPlayback(Player &player) {
     playing_ = false;
     playFile_.close();
     playingName_[0] = 0;
+    if (codec_) codec_->setVolume(readSettings().volume);  // back to the face
     Serial.println("playback: done");
     return;
   }
@@ -1833,6 +2102,36 @@ bool WebService::musicPlayIndex(int i, int vol) {
   if (millis() - gMusStamp > 10000) musScan();
   if (i < 0 || i >= gMusCount) return false;
   return musicPlay(gMusPaths[i], vol);
+}
+const char *WebService::musicTitle() { return gMusicTitle; }
+void WebService::setMusicVolume(uint8_t v) {
+  if (v > 100) v = 100;
+  Settings s = readSettings();
+  s.mp3Volume = v;
+  s.save();
+  if (gMusicPlaying && codec_) codec_->setVolume(v);
+  Serial.printf("music: volume %u\n", (unsigned)v);
+}
+uint8_t WebService::musicVolume() { return readSettings().mp3Volume; }
+// A photo requested from the web waits a few seconds: the loop picks it up on the
+// next frame, and a request that arrives while the device is busy is not lost.
+static char gShowPhoto[96] = {0};
+static uint32_t gShowPhotoMs = 0;
+void WebService::showPhoto(const String &path) {
+  strncpy(gShowPhoto, path.c_str(), sizeof(gShowPhoto) - 1);
+  gShowPhoto[sizeof(gShowPhoto) - 1] = 0;
+  gShowPhotoMs = millis();
+  Serial.printf("photos: show %s\n", gShowPhoto);
+}
+bool WebService::pendingPhoto(char *out, int n) {
+  if (!gShowPhoto[0] || !n) return false;
+  if (gShowPhotoMs != 0 && (uint32_t)(millis() - gShowPhotoMs) > 5000) {
+    gShowPhoto[0] = 0;
+    return false;
+  }
+  snprintf(out, n, "%s", gShowPhoto);
+  gShowPhoto[0] = 0;
+  return true;
 }
 bool WebService::musicIsPlaying() { return gMusicPlaying; }
 bool WebService::isMusic() { return gMusicPlaying; }
@@ -1880,15 +2179,17 @@ const char kHtmlPage[] = R"rawliteral(
 body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e8edf5;margin:0;padding:16px;line-height:1.5}
 h1{font-size:22px;margin:0 0 8px}
 h2{font-size:16px;margin:18px 0 8px;color:#9fd0ff}
-nav{display:flex;gap:8px;margin:8px 0 16px;position:sticky;top:52px;z-index:19;background:rgba(15,17,21,0.95);backdrop-filter:blur(6px);padding:8px 0;overflow-x:auto}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;background:rgba(15,17,21,0.95);backdrop-filter:blur(6px);padding:10px 0;z-index:20}
-header h1{margin:0}
+nav{display:flex;gap:8px;margin:8px 0 16px;padding:8px 0;overflow-x:auto}
+header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,0.97);backdrop-filter:blur(6px);padding:8px 0 10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+header h1{margin:0;font-size:20px}.hrow{display:flex;align-items:center;gap:8px;flex:0 0 100%;flex-wrap:wrap}.ctl{display:flex;align-items:center;gap:6px;flex:1 1 30%;min-width:150px}.ctl span{font-size:12px;color:#9fb0c8;white-space:nowrap}.ctl input[type=range]{flex:1 1 auto;min-width:56px;width:auto}.ctl b{font-size:12px;color:#9fd0ff;min-width:36px;text-align:right;font-weight:600}#mp3BarNow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%}
 .pill{font-size:12px;color:#9df0c0;background:#173a2a;border:1px solid #2e6b4f;padding:4px 10px;border-radius:999px;white-space:nowrap}
 nav button{flex:0 0 auto}
 button{cursor:pointer;border:none;border-radius:9px;padding:9px 14px;font-size:14px;background:#2a3242;color:#e8edf5}
 button.active{background:#3a7bd5;color:#fff}
 button:active{transform:translateY(1px)}
 .card{background:#171b23;border:1px solid #232a36;border-radius:14px;padding:14px;max-width:520px}
+.card.wide{max-width:980px}
+.card.wide form{max-width:520px}
 label{display:block;margin:12px 0 4px;font-size:13px;color:#9fb0c8}
 input[type=range]{width:100%}
 select,input[type=text]{width:100%;padding:8px;border-radius:8px;background:#0f131a;color:#e8edf5;border:1px solid #2a3242}
@@ -1909,6 +2210,27 @@ input:checked+.slider:before{transform:translateX(20px)}
 .item .btns button{padding:6px 10px;font-size:12px;background:#2a3242}
 .item .btns button.play{background:#245a3a}
 .item .btns button.del{background:#5a2430}
+/* The MP3 library: as many columns as the screen fits, one line per song. */
+#mp3List{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;margin-top:10px}
+#mp3List .item{padding:5px 8px;border-bottom:1px solid #1e2530;background:#131720;border-radius:8px;gap:6px}
+#mp3List .item .nm{font-size:13px}
+#mp3List .item .btns button{padding:4px 9px;font-size:12px}
+/* The clips list: compact, as many columns as the screen fits. */
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px;margin-top:10px}
+#list .item{padding:5px 8px;border-bottom:1px solid #1e2530;background:#131720;border-radius:8px;gap:6px}
+#list .item .nm{font-size:13px}
+#list .item .btns button{padding:4px 9px;font-size:12px}
+/* Stats: a dashboard of KPI cards and panels, not a stack of boxes. */
+.dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start}
+.dash .wide{grid-column:1/-1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;grid-column:1/-1}
+.kpi{background:#171b23;border:1px solid #232a36;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.kpi b{font-size:20px;color:#9fd0ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi span{font-size:11px;color:#8fa0b8;text-transform:uppercase;letter-spacing:.04em}
+.panel{background:#171b23;border:1px solid #232a36;border-radius:14px;padding:12px;min-width:0}
+.panel h2{margin:0 0 8px;font-size:14px;color:#9fd0ff}
+#recent{max-height:300px;overflow:auto}
+#recent .item{padding:5px 0}
 .muted{color:#8fa0b8;font-size:12px}
 code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-break:break-all}
 .barRow{display:flex;align-items:center;gap:8px;margin:4px 0}
@@ -1917,11 +2239,18 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 .barLbl{position:absolute;left:8px;top:2px;font-size:12px;color:#e8edf5}
 .barVal{flex:0 0 42px;text-align:right;font-size:12px;color:#9fb0c8}
 .chartBox{position:relative;height:220px;margin:8px 0}
-.playerbar{position:sticky;top:96px;z-index:18;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#131720;border:1px solid #232a36;border-radius:10px;padding:8px 10px;margin:8px 0}
+
 </style>
 </head>
 <body>
-<header><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span></header>
+<header>
+  <div class="hrow"><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span>
+    <span id="mp3BarNow" class="muted">No track</span>
+    <button onclick="mp3Stop()">Stop</button></div>
+  <div class="hrow">
+    <div class="ctl"><span>Vol MP3</span><input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" oninput="levelsInput('mp3Volume',this.value)"><b id="mp3VolVal">60%</b></div>
+  </div>
+</header>
 <nav>
   <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
   <button id="tab-info" onclick="showTab('info')">Info</button>
@@ -1933,20 +2262,9 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-api" onclick="showTab('api')">API</button>
   <button id="tab-chat" onclick="showTab('chat')">Chat</button>
 </nav>
-<div class="playerbar">
-  <span id="mp3BarNow" class="muted">No track</span>
-  <button onclick="mp3Stop()">Stop</button>
-  <span class="muted">Vol</span>
-  <input id="mp3Vol" type="range" min="0" max="100" step="5" value="60" style="width:90px" oninput="document.getElementById('mp3VolVal').textContent=this.value+'%'">
-  <span id="mp3VolVal" class="muted">60%</span>
-</div>
 
 <section id="settings">
   <div class="card">
-    <label>Volume <span id="volVal">60%</span></label>
-    <input id="vol" type="range" min="0" max="100" step="5" value="60">
-    <label>Brightness <span id="bVal">100%</span></label>
-    <input id="b" type="range" min="20" max="100" step="5" value="100">
     <label>Voice</label>
     <select id="voice"></select>
     <label>Conversation end after</label>
@@ -1956,13 +2274,14 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div class="row"><span>Autonomous</span><label class="switch"><input id="auto" type="checkbox"><span class="slider"></span></label></div>
     <div class="row"><span>React to motion (IMU)</span><label class="switch"><input id="imu" type="checkbox"><span class="slider"></span></label></div>
     <div class="row"><span>React to sound</span><label class="switch"><input id="aud" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Log CSV on SD (events)</span><label class="switch"><input id="csvLog" type="checkbox"><span class="slider"></span></label></div>
     <div style="margin-top:14px"><button onclick="save()">Save settings</button></div>
     <p class="muted">Changes are applied immediately and persist in flash.</p>
   </div>
 </section>
 
 <section id="tools" hidden>
-  <div class="card">
+  <div class="card wide">
     <h2>Audio clips</h2>
     <form id="up" onsubmit="return upload(event)">
       <label>File (WAV 16-bit PCM, or MP3, or raw s16le 16 kHz mono)</label>
@@ -1989,15 +2308,36 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 </section>
 
 <section id="stats" hidden>
-  <div class="card">
-    <h2>Event statistics</h2>
-    <div class="row"><span>Events logged</span><span id="stLines">-</span></div>
-    <div class="chartBox"><canvas id="chTypes"></canvas></div>
-    <h2>Top faces</h2>
-    <div class="chartBox"><canvas id="chFaces"></canvas></div>
-    <h2>Recent events</h2>
-    <div id="recent"></div>
-    <div style="margin-top:12px"><a href="/api/stats/export"><button type="button">Download full history (CSV)</button></a></div>
+  <div class="dash">
+    <div class="kpis">
+      <div class="kpi"><b id="kEvents">-</b><span>eventi</span></div>
+      <div class="kpi"><b id="kUp">-</b><span>uptime</span></div>
+      <div class="kpi"><b id="kHeap">-</b><span>heap libero</span></div>
+      <div class="kpi"><b id="kRssi">-</b><span>wi-fi</span></div>
+      <div class="kpi"><b id="kSd">-</b><span>storage</span></div>
+      <div class="kpi"><b id="kTop">-</b><span>volto top</span></div>
+    </div>
+    <div class="panel">
+      <h2>Attività per minuto</h2>
+      <div class="chartBox"><canvas id="chTime"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Tipi di evento</h2>
+      <div class="chartBox"><canvas id="chTypes"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Eventi per tipo</h2>
+      <div class="chartBox"><canvas id="chTypesBar"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Volti più frequenti</h2>
+      <div class="chartBox"><canvas id="chFaces"></canvas></div>
+    </div>
+    <div class="panel wide">
+      <h2>Ultimi eventi</h2>
+      <div id="recent"></div>
+      <div style="margin-top:12px"><a href="/api/stats/export"><button type="button">Scarica storico CSV</button></a></div>
+    </div>
   </div>
 </section>
 
@@ -2059,9 +2399,8 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 <section id="mp3" hidden>
   <div class="card">
     <h2>MP3 Player (SD card)</h2>
-    <div class="row"><span>Folder</span><span class="btns"><input id="mp3Path" type="text" value="/Music" style="width:130px"><button onclick="loadMp3()">Load</button></span></div>
+    <div class="row"><span>Folder</span><span class="btns"><input id="mp3Path" type="text" value="/Music" style="width:130px"><button onclick="loadMp3()">Load</button><button onclick="mp3Stop()">Stop</button></span></div>
     <div id="mp3List"></div>
-    <div style="margin-top:10px"><button onclick="mp3Stop()">Stop</button></div>
     <p class="muted">Streams the MP3 from the SD card to the device speaker (decoded on-device, 16 kHz mono).</p>
   </div>
 </section>
@@ -2077,6 +2416,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div class="row"><span><code>GET /api/stats/export</code></span><span class="muted">Full metrics CSV</span></div>
     <div class="row"><span><code>GET /api/settings</code></span><span class="muted">Current settings</span></div>
     <div class="row"><span><code>POST /api/settings</code></span><span class="muted">Save settings (JSON) and apply live</span></div>
+    <div class="row"><span><code>POST /api/levels</code></span><span class="muted">Fast: volume, brightness, mp3Volume only (immediate)</span></div>
     <div class="row"><span><code>GET /api/audio/list</code></span><span class="muted">Uploaded clips</span></div>
     <div class="row"><span><code>POST /api/audio</code></span><span class="muted">Upload (multipart, ?name=)</span></div>
     <div class="row"><span><code>GET /api/audio/cover</code></span><span class="muted">Cover art (?name=)</span></div>
@@ -2115,7 +2455,7 @@ function showTab(t){
   ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
   ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='tools') loadList();
-  if(t==='mp3') loadMp3();
+  if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
   if(t==='files') loadFs(window._fsPath||'/voki');
@@ -2139,21 +2479,39 @@ async function load(){
     document.getElementById('auto').checked=!!d.autonomous;
     document.getElementById('imu').checked=!!d.imuEnabled;
     document.getElementById('aud').checked=!!d.audioEnabled;
+    document.getElementById('csvLog').checked=!!d.csvLog;
   }catch(e){console.log(e);}
 }
-document.getElementById('vol').oninput=e=>document.getElementById('volVal').textContent=e.target.value+'%';
-document.getElementById('b').oninput=e=>document.getElementById('bVal').textContent=e.target.value+'%';
+// The three levels of the top bar: one small request, applied at once on the
+// device (no full settings round trip). A short debounce keeps the flash from
+// being written on every pixel of the slider.
+const _lv={};
+function levelsInput(k,v){
+  const lb=document.getElementById(k==='volume'?'volVal':(k==='brightness'?'bVal':'mp3VolVal'));
+  if(lb) lb.textContent=v+'%';
+  clearTimeout(_lv[k]);
+  _lv[k]=setTimeout(async()=>{ const b={}; b[k]=+v;
+    try{ await fetch('/api/levels',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}); }catch(e){} },120);
+}
+// The player line: the track that is playing and the stored MP3 volume. The
+// slider is not touched while the user is dragging it.
+async function refreshPlayer(){ try{ const d=await (await fetch('/api/music/status')).json();
+  const now=document.getElementById('mp3BarNow'); if(now) now.textContent=(d&&d.music)?d.music:'No track';
+  const el=document.getElementById('mp3Vol');
+  if(d&&typeof d.volume==='number'&&el&&document.activeElement!==el){ el.value=d.volume;
+    const lb=document.getElementById('mp3VolVal'); if(lb) lb.textContent=d.volume+'%'; }
+}catch(e){} }
+setInterval(refreshPlayer,2000);
 async function save(){
   const body={
-    volume:+document.getElementById('vol').value,
-    brightness:+document.getElementById('b').value,
     voice:document.getElementById('voice').value,
     wakeWord:document.getElementById('wake').checked,
     sounds:document.getElementById('sounds').checked,
     autonomous:document.getElementById('auto').checked,
     talkEnd:+document.getElementById('talkEnd').value,
     imuEnabled:document.getElementById('imu').checked,
-    audioEnabled:document.getElementById('aud').checked
+    audioEnabled:document.getElementById('aud').checked,
+    csvLog:document.getElementById('csvLog').checked
   };
   try{await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});flash();}catch(e){}
 }
@@ -2175,41 +2533,51 @@ async function loadList(){
 async function play(n){const v=+((document.getElementById('playVol')||{}).value||60);try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,volume:v})});flash();}catch(e){}}
 async function del(n){const base=n.replace(/\.[^.]+$/,'');if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:base})});loadList();}catch(e){}}
 let chTypes=null, chFaces=null;
+let chTypes=null, chFaces=null, chTime=null, chBar=null;
+function fmtUp(s){ s=+s||0; if(s>=3600) return Math.floor(s/3600)+'h '+String(Math.floor(s%3600/60)).padStart(2,'0')+'m'; if(s>=60) return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; return s+'s'; }
 async function loadStats(){
-  try{
-    const d=await (await fetch('/api/stats')).json();
-    const sl=document.getElementById('stLines'); if(sl) sl.textContent=d.lines;
+  let d; try{ d=await (await fetch('/api/stats')).json(); }catch(e){ return; }
+  const top=(d.top||[]).slice(0,10);
+  const t0=(d.top||[])[0];
+  const kp=(id,v)=>{ const e=document.getElementById(id); if(e) e.textContent=v; };
+  kp('kEvents', d.lines); kp('kUp', fmtUp(d.uptime)); kp('kHeap', (d.heap/1024).toFixed(0)+' KB');
+  kp('kRssi', d.rssi? d.rssi+' dBm':'-'); kp('kSd', d.sd?'SD':'LFS'); kp('kTop', t0?t0.name+' ('+t0.count+')':'-');
+  // Activity: the in-memory ring (last 60 events) bucketed per minute for the last 10.
+  const B=10, bins=new Array(B).fill(0), now=+d.uptime||0;
+  (d.recent||[]).forEach(e=>{ const age=now-(+e.up||0); if(age>=0 && age<B*60){ const i=B-1-Math.floor(age/60); if(i>=0&&i<B) bins[i]++; } });
+  const labels=bins.map((_,i)=> i===B-1?'now':'-'+(B-1-i)+'m');
+  if(window.Chart){
+    if(chTime) chTime.destroy();
+    chTime=new Chart(document.getElementById('chTime'),{type:'bar',data:{labels,datasets:[{data:bins,backgroundColor:'#3a7bd5',borderRadius:4}]},options:{plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{display:false}},y:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'},beginAtZero:true}},maintainAspectRatio:false}});
     const types=(d.types||[]).filter(t=>t.count>0);
-    if(window.Chart){
-      if(chTypes) chTypes.destroy();
-      const tc=document.getElementById('chTypes');
-      if(tc) chTypes=new Chart(tc,{type:'doughnut',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:['#3a7bd5','#245a3a','#d58a3a','#b5483a','#7a5ad5','#3ab5a0','#d53a8a','#5a7a3a','#3a5ad5','#d5c33a','#8a3a3a','#3ad5c3'],borderWidth:0}]},options:{plugins:{legend:{position:'right',labels:{color:'#e8edf5'}}},maintainAspectRatio:false}});
-      if(chFaces) chFaces.destroy();
-      const top=(d.top||[]).slice(0,10);
-      const fc=document.getElementById('chFaces');
-      if(fc) chFaces=new Chart(fc,{type:'bar',data:{labels:top.map(t=>t.name),datasets:[{data:top.map(t=>t.count),backgroundColor:'#3a7bd5',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
-    }
-    const rc=document.getElementById('recent'); if(!rc) return;
-    rc.innerHTML='';
-    (d.recent||[]).forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm">'+e.up+'s '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
-  }catch(e){}
+    if(chTypes) chTypes.destroy();
+    chTypes=new Chart(document.getElementById('chTypes'),{type:'doughnut',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:['#3a7bd5','#245a3a','#d58a3a','#b5483a','#7a5ad5','#3ab5a0','#d53a8a','#5a7a3a','#3a5ad5','#d5c33a','#8a3a3a','#3ad5c3'],borderWidth:0}]},options:{plugins:{legend:{position:'right',labels:{color:'#e8edf5'}}},maintainAspectRatio:false}});
+    if(chBar) chBar.destroy();
+    chBar=new Chart(document.getElementById('chTypesBar'),{type:'bar',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:'#3ab5a0',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
+    if(chFaces) chFaces.destroy();
+    chFaces=new Chart(document.getElementById('chFaces'),{type:'bar',data:{labels:top.map(t=>t.name),datasets:[{data:top.map(t=>t.count),backgroundColor:'#3a7bd5',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
+  }
+  const rc=document.getElementById('recent'); if(!rc) return;
+  rc.innerHTML='';
+  (d.recent||[]).forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm"><b>'+e.up+'s</b> '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
 }
 async function loadInfo(){
   const el=document.getElementById('infoBody'); if(!el) return;
   try{
     const d=await (await fetch('/api/info')).json();
     let events='-'; try { const s=await (await fetch('/api/stats')).json(); events=s.lines; } catch(e){}
+    const kb=v=>v>=1024?(v/1024).toFixed(1)+' MB':v+' KB';
     const rows=[
-      ['Uptime', d.uptime+' s'],
+      ['Uptime', fmtUp(d.uptime)],
       ['Events logged', events],
-      ['Free heap', d.heap+' B'],
-      ['Min free heap', d.heapMin+' B'],
-      ['PSRAM free', d.psram+' B'],
+      ['Free heap', kb(d.heapKb)],
+      ['Min free heap', kb(d.heapMinKb)],
+      ['PSRAM free', kb(d.psramKb)],
       ['Wi-Fi', (d.ssid||'-')+' '+(d.rssi||0)+' dBm'],
       ['IP', d.ip||'-'],
       ['Time', (d.rtcValid?d.time:'--:--')],
       ['Battery', (d.batteryValid? d.batteryPct+'%'+(d.charging?' +':''):'n/a')],
-      ['SD card', d.sdTotal? (d.sdTotal+' MB total, '+d.sdUsed+' MB used') : 'not mounted'],
+      ['SD card', d.sdTotalMb? (d.sdTotalMb+' MB total, '+d.sdUsedMb+' MB used') : 'not mounted'],
       ['IMU', d.imuValid?'ok':'n/a'],
       ['Mic level', (d.micLevel||0).toFixed(3)]
     ];
@@ -2259,7 +2627,9 @@ async function loadMp3(){
   }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
 async function mp3Play(p){ const v=+((document.getElementById('mp3Vol')||{}).value||60); try{ await fetch('/api/music/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,volume:v})}); const el=document.getElementById('mp3BarNow'); if(el) el.textContent=p.split('/').pop(); }catch(e){} }
-async function mp3Stop(){ try{ await fetch('/api/music/stop',{method:'POST'}); const el=document.getElementById('mp3BarNow'); if(el) el.textContent='No track'; }catch(e){} }
+// The MP3 volume lives on the device: the slider shows what is stored and every
+// change is sent there, so the glass and the web page always agree.
+async function mp3VolLoad(){ await refreshPlayer(); }
 async function loadFs(path){
   window._fsPath = path || '/';
   const lbl=document.getElementById('fsPathLbl'); if(lbl) lbl.textContent=window._fsPath;
@@ -2324,6 +2694,7 @@ function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) r
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
 async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); }catch(e){} }
 setInterval(refreshHdr,5000); refreshHdr();
+mp3VolLoad();
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
 else showTab('info');

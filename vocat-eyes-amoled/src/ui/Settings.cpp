@@ -42,6 +42,8 @@ void Settings::load() {
   talkEnd = p.getUChar("talkend", talkEnd) % TALK_END_COUNT;
   imuEnabled = p.getBool("imu", imuEnabled);
   audioEnabled = p.getBool("aud", audioEnabled);
+  mp3Volume = p.getUChar("mp3vol", mp3Volume);
+  csvLog = p.getBool("csv", csvLog);
   p.end();
 }
 
@@ -57,6 +59,8 @@ void Settings::save() const {
   p.putUChar("talkend", talkEnd);
   p.putBool("imu", imuEnabled);
   p.putBool("aud", audioEnabled);
+  p.putUChar("mp3vol", mp3Volume);
+  p.putBool("csv", csvLog);
   p.end();
   Serial.println("settings: saved");
 }
@@ -75,7 +79,7 @@ struct RowDef {
 
 const RowDef kRows[] = {
     {-1, "Audio"},
-    {SettingsScreen::VOLUME, "Volume"},
+    {SettingsScreen::VOLUME, "Volume (volto)"},
     {SettingsScreen::BRIGHTNESS, "Bright"},
     {SettingsScreen::SOUNDS, "Sounds"},
     {SettingsScreen::TALK_END, "Talk end"},
@@ -87,6 +91,8 @@ const RowDef kRows[] = {
     {SettingsScreen::IMU, "IMU"},
     {-1, "Rete"},
     {SettingsScreen::WIFI, "Wi-Fi"},
+    {-1, "Sistema"},
+    {SettingsScreen::CSV, "CSV log (SD)"},
 };
 const int kRowCount = (int)(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -161,6 +167,7 @@ void SettingsScreen::change(int item, int dir) {
     case IMU: c.imuEnabled = !c.imuEnabled; break;
     case AUDIO: c.audioEnabled = !c.audioEnabled; break;
     case TALK_END: c.talkEnd = (uint8_t)((c.talkEnd + Settings::TALK_END_COUNT + dir) % Settings::TALK_END_COUNT); break;
+    case CSV: c.csvLog = !c.csvLog; break;
     default: break;
   }
   flashItem_ = item;
@@ -216,6 +223,7 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case IMU: snprintf(out, n, "%s", c.imuEnabled ? "yes" : "no"); break;
     case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "yes" : "no"); break;
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
+    case CSV: snprintf(out, n, "%s", c.csvLog ? "yes" : "no"); break;
     default: out[0] = 0; break;
   }
 }
@@ -270,7 +278,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
 // Colour of a value: cyan when it flashes, green/orange for yes/no, sky otherwise.
 Rgb SettingsScreen::valueColor(int item, const char *v) const {
   if (item == flashItem_ && (int32_t)(flashUntil_ - millis()) > 0) return UiTheme::ACCENT;
-  if (item == WAKE || item == SOUNDS || item == AUTONOMOUS || item == IMU || item == AUDIO)
+  if (item == WAKE || item == SOUNDS || item == AUTONOMOUS || item == IMU || item == AUDIO || item == CSV)
     return strcmp(v, "yes") ? UiTheme::MUTED : UiTheme::OK;
   if (item == WIFI) return wifiOk_ ? UiTheme::OK : UiTheme::WARN;
   return UiTheme::TEXT;

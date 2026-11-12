@@ -30,11 +30,15 @@ struct Settings;
 namespace WebService {
 
 typedef void (*SettingsApplyFn)(const Settings &s);
+// Fast path for the levels only (volume, brightness, MP3 volume): it is called
+// on every change of those sliders, so it must not rebuild the whole settings.
+typedef void (*LevelsApplyFn)(const Settings &s);
 
 // Start HTTP + WebSocket on port 80. `apply` is called after settings change from
-// the web UI so the running firmware picks them up (null = NVS only).
+// the web UI so the running firmware picks them up (null = NVS only). `levels` is
+// the fast path for /api/levels (the sliders of the top bar).
 void begin(Sensors *sensors, SettingsApplyFn apply = nullptr, GeminiLive *gemini = nullptr,
-           Codec *codec = nullptr, Player *player = nullptr);
+           Codec *codec = nullptr, Player *player = nullptr, LevelsApplyFn levels = nullptr);
 void poll(Sensors *sensors, uint32_t nowMs);
 // Creates the decoder task early, while the heap can still give it 64 KB.
 void primeMusicTask();
@@ -54,12 +58,24 @@ void stopAll();
 int musicCount();                   // playable .mp3 files, rescanned at most every 2 s
 const char *musicNameAt(int i);     // file name ("" when out of range)
 const char *musicPathAt(int i);     // full path on the SD card
-bool musicPlayIndex(int i, int vol);  // vol < 0 = keep the current volume
+bool musicPlayIndex(int i, int vol);  // vol < 0 = keep the stored MP3 volume
 bool musicIsPlaying();
 bool isMusic();                      // an MP3 (not an uploaded clip) is playing
 bool musicIsPaused();
 void musicPause(bool on);
 void musicStop();
+// The dedicated MP3 volume (0..100): persisted, applied to the codec right away
+// when a song is playing. The face volume (Settings::volume) is a different one.
+void setMusicVolume(uint8_t v);
+uint8_t musicVolume();
+// Title of the loaded song (ID3 TIT2) or "" (the caller falls back to the file name).
+const char *musicTitle();
+// ---- photos ------------------------------------------------------------------------
+// Ask the glass to open the gallery on one picture, full screen (POST /api/photos/show).
+void showPhoto(const String &path);
+// Picks up a photo requested by the web ("" when there is none). The caller opens
+// the gallery; the request expires after a few seconds.
+bool pendingPhoto(char *out, int n);
 void musicProgress(uint32_t &posSec, uint32_t &durSec);
 bool musicEnded();                  // true once after a track ended by itself
 

@@ -14,6 +14,7 @@ class GalleryScreen {
  public:
   void begin();
   void open();
+  void openAt(const char *path);  // open on one picture (the web asks for it)
   void close() { open_ = false; }
   bool active() const { return open_; }
 
@@ -32,14 +33,21 @@ class GalleryScreen {
 
  private:
   static const int MAXF = 64;
+  // The preview: half of the view, an 80 KB RGB565 copy of the photo kept on the SD.
+  static const int PVIEW_W = 184;
+  static const int PVIEW_H = 163;
 
   void scan();
   bool load(int index);
+  bool readPreview(const char *path);
+  void writePreview(const char *path);
+  void thumbPath(int index, char *out, int n) const;
   void clampPan();
   int fitScale();
 
   char names_[MAXF][40];
   char paths_[MAXF][96];
+  char fail_[24] = {0};  // why the photo could not be shown
   int count_ = 0;
   int index_ = 0;
   int imgW_ = 0, imgH_ = 0;
@@ -53,8 +61,13 @@ class GalleryScreen {
   uint32_t lastAdvance_ = 0;
   bool dragging_ = false;
   float dragX_ = 0.0f, dragY_ = 0.0f;
+  bool drawn_ = false;        // the page does not move: no redraw, no push
+  int dIndex_ = -1, dCount_ = -1, dFailed_ = -1;
+  float dZoom_ = -1.0f, dPanX_ = 0.0f, dPanY_ = 0.0f;
   uint32_t lastTap_ = 0;   // double tap: zoom
   float tapX_ = 0.0f, tapY_ = 0.0f;
+  bool tapPending_ = false;  // a single tap waits: it may be the first of a pair
+  uint32_t tapAt_ = 0;
 };
 
 #endif

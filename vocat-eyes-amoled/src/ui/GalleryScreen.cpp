@@ -76,50 +76,178 @@ void GalleryScreen::open() {
   lastAdvance_ = millis();
 }
 
+// A decoded photo costs a full JPEG read (up to 8 MB on a one-bit bus, seconds)
+// and a decode. The preview is what the glass shows: a small RGB565 copy written
+// next to the photo the first time, so the next visits are a 80 KB read.
+bool GalleryScreen::readPreview(const char *path) {
+  File f = SD_MMC.open(path);
+  if (!f) return false;
+  uint8_t hdr[8];
+  bool ok = f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH2", 4);
+  int w = ok ? (hdr[4] | (hdr[5] << 8)) : 0;
+  int h = ok ? (hdr[6] | (hdr[7] << 8)) : 0;
+  if (!ok || w != PVIEW_W || h != PVIEW_H) {
+    f.close();
+    return false;
+  }
+  size_t need = (size_t)PVIEW_W * PVIEW_H * 2;
+  uint8_t *dst = (uint8_t *)buf_;
+  size_t rd = 0;
+  uint32_t mark = millis();
+  while (rd < need) {
+    size_t want = need - rd;
+    if (want > 8192) want = 8192;
+    size_t n = f.read(dst + rd, want);
+    if (!n) break;
+    rd += n;
+    if ((uint32_t)(millis() - mark) >= 6) {
+      mark = millis();
+      yield();
+    }
+  }
+  f.close();
+  if (rd != need) return false;
+  imgW_ = PVIEW_W;
+  imgH_ = PVIEW_H;
+  return true;
+}
+
+void GalleryScreen::writePreview(const char *path) {
+  File f = SD_MMC.open(path, "w");
+  if (!f) return;
+  uint8_t hdr[8] = {'V', 'T', 'H', '2', (uint8_t)(PVIEW_W & 0xff), (uint8_t)(PVIEW_W >> 8),
+                    (uint8_t)(PVIEW_H & 0xff), (uint8_t)(PVIEW_H >> 8)};
+  if (f.write(hdr, 8) != 8) {
+    f.close();
+    return;
+  }
+  uint8_t line[PVIEW_W * 2 * 8];
+  for (int y0 = 0; y0 < PVIEW_H; y0 += 8) {
+    int rows = PVIEW_H - y0 < 8 ? PVIEW_H - y0 : 8;
+    for (int r = 0; r < rows; r++) {
+      const uint16_t *src = buf_ + (size_t)(y0 + r) * 2 * VIEW_W;  // the 2x2 step
+      for (int x = 0; x < PVIEW_W; x++) {
+        uint16_t p = src[x * 2];
+        line[(r * PVIEW_W + x) * 2] = (uint8_t)(p & 0xff);
+        line[(r * PVIEW_W + x) * 2 + 1] = (uint8_t)(p >> 8);
+      }
+    }
+    if (f.write(line, (size_t)rows * PVIEW_W * 2) != (size_t)rows * PVIEW_W * 2) break;
+    yield();
+  }
+  f.close();
+}
+
+void GalleryScreen::thumbPath(int index, char *out, int n) const {
+  const char *p = (index >= 0 && index < count_) ? paths_[index] : "";
+  int dot = (int)strlen(p) - 1;
+  while (dot > 0 && p[dot] != '.') dot--;
+  if (dot <= 0)
+    snprintf(out, n, "%s.vth", p);
+  else
+    snprintf(out, n, "%.*s.vth", dot, p);
+}
+
+void GalleryScreen::openAt(const char *path) {
+  if (count_ == 0) scan();
+  int found = -1;
+  if (path && path[0]) {
+    for (int i = 0; i < count_; i++)
+      if (!strcmp(paths_[i], path)) {
+        found = i;
+        break;
+      }
+  }
+  open_ = true;
+  index_ = found >= 0 ? found : 0;
+  slide_ = false;
+  loaded_ = false;
+  failed_ = false;
+  load(index_);
+  lastAdvance_ = millis();
+}
+
 bool GalleryScreen::load(int index) {
   if (index < 0 || index >= count_) return false;
   loaded_ = false;
   failed_ = false;
+  drawn_ = false;  // the next draw rebuilds the page
+  fail_[0] = 0;
   imgW_ = imgH_ = 0;
   zoom_ = 1.0f;
   panX_ = panY_ = 0.0f;
   if (!buf_) {
 #ifndef EMULATOR
     buf_ = (uint16_t *)ps_malloc((size_t)VIEW_W * 448 * 2);
-    if (!buf_) return false;
+    if (!buf_) {
+      failed_ = true;
+      snprintf(fail_, sizeof(fail_), "memoria");
+      return false;
+    }
 #else
     return false;
 #endif
   }
-  if (index < 0 || index >= count_) return false;
+
+  char prev[96];
+  thumbPath(index, prev, sizeof(prev));
+  if (readPreview(prev)) {
+    loaded_ = true;
+    Serial.printf("gallery: %s -> preview %dx%d\n", names_[index], imgW_, imgH_);
+    return true;
+  }
+
   File f = SD_MMC.open(paths_[index]);
-  if (!f) return false;
+  if (!f) {
+    failed_ = true;
+    snprintf(fail_, sizeof(fail_), "non trovo il file");
+    return false;
+  }
   uint32_t len = f.size();
   if (len == 0 || len > 8u * 1024 * 1024) {
     f.close();
     failed_ = true;
+    snprintf(fail_, sizeof(fail_), "file troppo grande");
     return false;
   }
   uint8_t *jpg = (uint8_t *)ps_malloc(len);
   if (!jpg) {
     f.close();
+    failed_ = true;
+    snprintf(fail_, sizeof(fail_), "memoria");
     return false;
   }
   size_t rd = 0;
+  uint32_t mark = millis();
   while (rd < len) {
-    size_t n = f.read(jpg + rd, len - rd);
-    if (n == 0) break;
+    size_t want = len - rd;
+    if (want > 16384) want = 16384;  // the SD is one-bit: short reads, and yield
+    size_t n = f.read(jpg + rd, want);
+    if (!n) break;
     rd += n;
+    if ((uint32_t)(millis() - mark) >= 6) {
+      mark = millis();
+      yield();
+    }
   }
   f.close();
-  bool ok = rd == len && AmoledLcd::decodeThumb(jpg, rd, buf_, VIEW_W, 448, &imgW_, &imgH_);
+  int dw = 0, dh = 0;
+  bool ok = rd == len && AmoledLcd::decodeThumb(jpg, rd, buf_, VIEW_W, VIEW_H, &dw, &dh);
   free(jpg);
-  loaded_ = ok && imgW_ > 0 && imgH_ > 0;
+  loaded_ = ok && dw > 0 && dh > 0;
   failed_ = !loaded_;
-  Serial.printf("gallery: %s -> %dx%d (%s)\n", names_[index], imgW_, imgH_, loaded_ ? "ok" : "failed");
+  if (loaded_) {
+    // The preview is the whole view at half scale (letterbox included): the next
+    // visit is a 2x step on the glass, not a per-pixel divide.
+    imgW_ = PVIEW_W;
+    imgH_ = PVIEW_H;
+    writePreview(prev);
+  } else {
+    snprintf(fail_, sizeof(fail_), "formato non supportato");
+  }
+  Serial.printf("gallery: %s -> %dx%d (%s)\n", names_[index], imgW_, imgH_, loaded_ ? "ok" : fail_);
   return loaded_;
 }
-
 int GalleryScreen::fitScale() {
   if (imgW_ <= 0 || imgH_ <= 0) return 1;
   float a = (float)VIEW_W / (float)imgW_;
@@ -176,8 +304,9 @@ void GalleryScreen::toggle() { slide_ = !slide_; }
 void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_) return;
 
-  // Drag to move the picture (only when it is bigger than the glass).
-  if (s.touching) {
+  // Drag to move the picture (only when it is bigger than the glass): on a fitted
+  // photo the finger is free for the swipe.
+  if (s.touching && zoom_ > 1.01f) {
     if (!dragging_) {
       dragging_ = true;
       dragX_ = s.touchX;
@@ -193,18 +322,24 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
     dragging_ = false;
   }
 
-  // Double tap on the same spot toggles the zoom.
+  // A tap on the photo: the first of a double tap zooms, a single one goes to the
+  // next picture. The single tap waits 300 ms, so the two never fight.
   if (s.gesture == G_TAP) {
-    if (lastTap_ != 0 && (uint32_t)(nowMs - lastTap_) <= 350 && fabsf(s.gestureX - tapX_) < 6.0f &&
-        fabsf(s.gestureY - tapY_) < 6.0f) {
+    if (tapPending_ && (uint32_t)(nowMs - tapAt_) <= 300 && fabsf(s.gestureX - tapX_) < 8.0f &&
+        fabsf(s.gestureY - tapY_) < 8.0f) {
+      tapPending_ = false;
       zoom_ = (zoom_ > 1.01f) ? 1.0f : 2.5f;
       clampPan();
-      lastTap_ = 0;
     } else {
-      lastTap_ = nowMs;
+      tapPending_ = true;
+      tapAt_ = nowMs;
       tapX_ = s.gestureX;
       tapY_ = s.gestureY;
     }
+  }
+  if (tapPending_ && (uint32_t)(nowMs - tapAt_) > 300) {
+    tapPending_ = false;
+    next();
   }
 
   if (slide_ && count_ > 1 && (uint32_t)(nowMs - lastAdvance_) >= 4000) next();
@@ -213,6 +348,19 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
 // ---------------------------------------------------------------------------------
 void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   (void)nowMs;
+  // A photo that does not move is not redrawn: the canvas keeps the pixels and the
+  // QSPI push has no dirty rows to send. Without this the glass cleared and blitted
+  // 120k pixels 20 times a second for nothing (draw 35 ms, push 27 ms, 13 fps).
+  bool changed = !drawn_ || dIndex_ != index_ || dCount_ != count_ || dFailed_ != (int)failed_ ||
+                 dZoom_ != zoom_ || dPanX_ != panX_ || dPanY_ != panY_;
+  if (!changed) return;
+  drawn_ = true;
+  dIndex_ = index_;
+  dCount_ = count_;
+  dFailed_ = (int)failed_;
+  dZoom_ = zoom_;
+  dPanX_ = panX_;
+  dPanY_ = panY_;
   UiKit::beginPage(c);
 
   if (loaded_) {
@@ -230,8 +378,8 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
     c.blit565Region(0.0f, VIEW_TOP_FU, UiTheme::W, VIEW_H_FU, buf_, VIEW_W, srcX, srcY, srcW, srcH);
   } else {
     UiKit::icon(c, UiKit::ICON_ANDROID, UiTheme::W * 0.5f, 10.0f, 12.0f, UiTheme::MUTED, 0.6f);
-    c.textCentered(UiTheme::W * 0.5f, 26.0f, count_ ? (failed_ ? "immagine non valida" : "lettura...") : "nessuna foto",
-                     UiTheme::TEXT_MD, Paint(failed_ ? UiTheme::WARN : UiTheme::MUTED));
+    const char *msg = count_ ? (failed_ ? (fail_[0] ? fail_ : "immagine non valida") : "lettura...") : "nessuna foto";
+    c.textCentered(UiTheme::W * 0.5f, 26.0f, msg, UiTheme::TEXT_MD, Paint(failed_ ? UiTheme::WARN : UiTheme::MUTED));
     if (count_ == 0) c.textCentered(UiTheme::W * 0.5f, 34.0f, "/voki/photos", UiTheme::TEXT_MD,
                                     Paint(UiTheme::MUTED, 0.8f));
   }

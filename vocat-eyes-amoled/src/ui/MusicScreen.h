@@ -28,6 +28,7 @@ class MusicScreen {
 
   void update(const SensorState &s, uint32_t nowMs);
   void draw(Canvas &c, uint32_t nowMs);
+  void invalidate() { drawn_ = false; }  // the volume changed elsewhere (web)
 
   // On-glass buttons.
   void prev();
@@ -43,7 +44,10 @@ class MusicScreen {
   void skip(int step);
   void clearEndedFlag();
   void ensureLoaded(uint32_t nowMs);  // reads the cached thumbnail, once per song
-  int currentIndex();   // index of the song that is playing, -1 if none
+  // Title of a song: the ID3 tag when there is one, the file name (without the
+  // extension) otherwise. The tag is read once, when the song is loaded.
+  void titleAt(int index, char *out, int n) const;
+  int currentIndex() const;  // index of the song that is playing, -1 if none
   int pickNext(int step);
 
   Settings *cfg_ = nullptr;
@@ -58,6 +62,7 @@ class MusicScreen {
   bool drawn_ = false;
   int dIndex_ = -1, dCount_ = -1, dVol_ = -1;
   bool dPlay_ = false, dPause_ = false, dShuffle_ = false;
+  char dTitle_[48] = {0};  // the title on the glass, to know when it changes
 };
 
 #endif

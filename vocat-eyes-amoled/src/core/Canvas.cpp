@@ -554,6 +554,36 @@ void Canvas::blit565Region(float dx, float dy, float dw, float dh, const uint16_
   int ya = y0 < 0 ? 0 : y0, yb = y0 + dhPx - 1;
   if (xb > SCREEN_W - 1) xb = SCREEN_W - 1;
   if (yb > SCREEN_H - 1) yb = SCREEN_H - 1;
+  // Fast paths. The general case does a 64-bit multiply and divide per pixel: a
+  // full-screen photo (120k pixels) costs ~80 ms, which is the whole frame budget.
+  // A straight copy or an integer step (the photo preview is exactly half the view)
+  // is a shift, and the glass stays fluid.
+  if (srcX == 0 && srcY == 0 && srcStride == srcW && srcW == dwPx && srcH == dhPx && xa == x0) {
+    for (int py = ya; py <= yb; py++) {
+      int sy = py - y0;
+      if (sy < 0 || sy >= srcH) continue;
+      memcpy(&fb_[py * SCREEN_W + xa], &src[sy * srcStride], (size_t)(xb - xa + 1) * 2);
+      markRow(py, xa, xb);
+    }
+    return;
+  }
+  if (srcX == 0 && srcY == 0 && dwPx % srcW == 0 && dhPx % srcH == 0) {
+    const int fx = dwPx / srcW, fy = dhPx / srcH;
+    const int n = xb - xa + 1;
+    for (int py = ya; py <= yb; py++) {
+      int sy = (py - y0) / fy;
+      if (sy >= srcH) sy = srcH - 1;
+      const uint16_t *srow = &src[sy * srcStride];
+      uint16_t *drow = &fb_[py * SCREEN_W + xa];
+      if (fx == 1 && xa == x0) {
+        memcpy(drow, srow, (size_t)n * 2);
+      } else {
+        for (int i = 0; i < n; i++) drow[i] = srow[(i + (xa - x0)) / fx];
+      }
+      markRow(py, xa, xb);
+    }
+    return;
+  }
   for (int py = ya; py <= yb; py++) {
     int sy = srcY + (int)((int64_t)(py - y0) * srcH / dhPx);
     if (sy < srcY) sy = srcY;

@@ -360,7 +360,8 @@ static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt
 static void applySetting(SettingsScreen::Item item) {
   switch (item) {
     case SettingsScreen::VOLUME:
-      codec.setVolume(settings.volume);
+      // The face volume: it must not stomp on the MP3 volume while a song plays.
+      if (!WebService::isMusic()) codec.setVolume(settings.volume);
       player.chirp(CH_BLIP);  // to hear the new level
       break;
     case SettingsScreen::VOICE: gemini.setVoice(settings.voiceName()); break;
@@ -374,15 +375,20 @@ static void applySetting(SettingsScreen::Item item) {
     case SettingsScreen::IMU: brain.setImuEnabled(settings.imuEnabled); break;
     case SettingsScreen::AUDIO: brain.setAudioEnabled(settings.audioEnabled); break;
     case SettingsScreen::TALK_END: gemini.setIdleEndMs(settings.talkEndMs()); break;
+    case SettingsScreen::CSV:
+      Metrics::setEnabled(settings.csvLog);
+      Serial.printf("settings: csv %s\n", settings.csvLog ? "on" : "off");
+      break;
     default: break;  // brightness: updateBacklight reads it every frame
   }
 }
 
 // The player's volume: a short press on a side button, while the player is open.
+// It is the MP3 volume, not the face one: they are two different things.
 static void musicVolume(int delta) {
-  settings.volume = (uint8_t)constrain((int)settings.volume + delta, 0, 100);
-  applySetting(SettingsScreen::VOLUME);
-  settings.save();
+  settings.mp3Volume = (uint8_t)constrain((int)settings.mp3Volume + delta, 0, 100);
+  WebService::setMusicVolume(settings.mp3Volume);
+  player.chirp(CH_BLIP);  // to hear the new level
 }
 
 // Apply settings coming from the web UI (Settings are already in NVS at this point).
@@ -396,7 +402,25 @@ static void applyWebSettings(const Settings &s) {
   applySetting(SettingsScreen::IMU);
   applySetting(SettingsScreen::AUDIO);
   applySetting(SettingsScreen::TALK_END);
+  applySetting(SettingsScreen::CSV);
+  // The MP3 has its own volume: if a song is playing, that is the one on the codec.
+  if (WebService::isMusic()) codec.setVolume(settings.mp3Volume);
   Serial.println("web: settings applied");
+}
+
+// Fast path for the levels (the three sliders of the top bar): only the volume,
+// the brightness and the MP3 volume. It must be quick, so it does not re-read and
+// re-apply the whole settings set.
+static void applyLevels(const Settings &s) {
+  settings.volume = s.volume;
+  settings.brightness = s.brightness;
+  settings.mp3Volume = s.mp3Volume;
+  // The codec follows the source that is playing: the MP3 has its own level.
+  if (WebService::isMusic()) codec.setVolume(settings.mp3Volume);
+  else codec.setVolume(settings.volume);
+  // The two screens cache their furniture: let them redraw the changed value.
+  settingsScreen.invalidate();
+  musicScreen.invalidate();
 }
 
 // The launcher only knows ids: this is where an id becomes a screen. Adding a menu
@@ -631,10 +655,11 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   dsrc.bootMs = gBootMs;
   diagScreen.begin(dsrc);
 
-  // The CSV writes during boot keep the timing the I2C sequence is used to;
-  // from here on it follows the setting (off by default) so a tap does not
-  // queue an SD write that stalls the glass.
-  Metrics::setEnabled(false);  // off by default: a tap must not queue an SD write
+  // The CSV stays on during the slow boot (the I2C timing is used to it) and then
+  // follows the setting: off by default, so a tap does not queue an SD write that
+  // stalls the glass. The switch is in Settings (and on the web).
+  Metrics::setEnabled(settings.csvLog);
+  Serial.printf("metrics: csv %s\n", settings.csvLog ? "on" : "off");
   Perf::begin();
   nextFrame = millis();
   Serial.println("robot ready (type 'list')");
@@ -647,13 +672,12 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player);
+    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels);
     webServiceStarted = true;
   }
-  uint32_t _pw = micros();
-  WebService::poll(&sensors, millis());
+  // The clip keeps streaming on every loop turn (the ring must stay fed); the web
+  // server itself is served once per frame, after the device work, below.
   WebService::pollPlayback(player);
-  Perf::add(Perf::S_WEB, micros() - _pw);
   bool webPlaying = WebService::isPlaying();
   static bool wasWebPlaying = false;
   if (webPlaying != wasWebPlaying) {
@@ -663,6 +687,14 @@ void loop() {
   listener.setMuted(webPlaying);  // don't let it hear its own clip
   Metrics::loop(millis());
 
+  // A photo opened from the web (POST /api/photos/show): the gallery takes over.
+  static char showPhoto[96];
+  if (WebService::pendingPhoto(showPhoto, sizeof(showPhoto))) {
+    closeAllApps();
+    galleryScreen.openAt(showPhoto);
+    Metrics::log("gallery", "web");
+  }
+
   uint32_t now = millis();
   if ((int32_t)(now - nextFrame) < 0) return;
   static uint32_t lastFrameUs = 0;
@@ -671,6 +703,18 @@ void loop() {
   lastFrameUs = frameUs;
   nextFrame += FRAME_MS;
   if ((int32_t)(now - nextFrame) > 200) nextFrame = now;  // fell behind, resync
+
+  // The web server has the lowest priority: it used to be polled on every loop
+  // turn (thousands of times per second), taking the CPU away from the glass and
+  // the decoder while a song was playing. Now it is served once per frame, and at
+  // most every WEB_POLL_MS, so the device always goes first.
+  static uint32_t lastWebMs = 0;
+  if ((uint32_t)(now - lastWebMs) >= WEB_POLL_MS) {
+    lastWebMs = now;
+    uint32_t _pw = micros();
+    WebService::poll(&sensors, now);
+    Perf::add(Perf::S_WEB, micros() - _pw);
+  }
 
   uint32_t _ps = micros();
   sensors.update(now);
