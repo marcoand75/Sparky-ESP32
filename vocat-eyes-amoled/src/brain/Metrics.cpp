@@ -114,16 +114,21 @@ void record(const char *type, const char *detail, float val) {
   recentHead_ = (recentHead_ + 1) % NRECENT;
   if (recentN_ < NRECENT) recentN_++;
 
-  if (!enabled_) return;  // keep the counters, skip the SD queue
-  int next = (head_ + 1) & (MAXBUF - 1);
-  if (next != tail_) {
-    Ev &e = buf_[head_];
-    e.up = r.up;
-    strncpy(e.type, r.type, sizeof(e.type));
-    strncpy(e.detail, r.detail, sizeof(e.detail));
-    e.val = val;
-    head_ = next;
-    dirty_ = true;
+  // The SD queue is optional, the critical section is not: returning from here
+  // without portEXIT_CRITICAL() leaves the spinlock taken and interrupts off on
+  // this core forever (the tick stops and the interrupt watchdog panics). With
+  // the CSV off that happened on the first log() after boot.
+  if (enabled_) {
+    int next = (head_ + 1) & (MAXBUF - 1);
+    if (next != tail_) {
+      Ev &e = buf_[head_];
+      e.up = r.up;
+      strncpy(e.type, r.type, sizeof(e.type));
+      strncpy(e.detail, r.detail, sizeof(e.detail));
+      e.val = val;
+      head_ = next;
+      dirty_ = true;
+    }
   }
   portEXIT_CRITICAL(&mux_);
 }
