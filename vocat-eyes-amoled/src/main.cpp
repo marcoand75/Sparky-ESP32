@@ -70,12 +70,14 @@ struct SideButton {
   uint32_t rawChangeMs = 0;  // when the raw level last changed
   uint32_t pressStart = 0;   // when the stable press began
   bool longSent = false;     // long press already fired for this hold
+  bool veryLongSent = false; // 1.5 s press already fired for this hold
   bool active = false;       // stable press in progress
 };
 
 static SideButton gBootBtn;
 static SideButton gPwrBtn;
 static bool gScreenOff = false;  // display on/off (BOOT short on the face screen)
+static uint32_t gScreenOffAt = 0; // when the screen was turned off (re-wake guard)
 static String gIpStr;            // last known IP for the info screen
 static bool gRtcWritten = false; // NTP time copied into the PCF85063A once
 
@@ -248,9 +250,11 @@ static void updateBacklight(const SensorState &s) {
   if (level != lcd.backlight()) lcd.setBacklight(level);
 }
 
-// Debounce one side button and report a short click and a long press.
-static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt, bool &longEvt) {
-  shortEvt = longEvt = false;
+// Debounce one side button and report a short click, a long press (>=500 ms) and a
+// very long press (>=1.5 s, used for the PWR "power off").
+static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt, bool &longEvt,
+                           bool &veryLongEvt) {
+  shortEvt = longEvt = veryLongEvt = false;
   if (raw != b.raw) {
     b.raw = raw;
     b.rawChangeMs = now;
@@ -261,6 +265,7 @@ static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt
     if (b.stable) {
       b.pressStart = now;
       b.longSent = false;
+      b.veryLongSent = false;
       b.active = true;
     } else {
       if (b.active && !b.longSent && (now - b.pressStart) < PHYS_LONG_MS) shortEvt = true;
@@ -271,6 +276,10 @@ static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt
   if (b.stable && b.active && !b.longSent && (now - b.pressStart) >= PHYS_LONG_MS) {
     longEvt = true;
     b.longSent = true;
+  }
+  if (b.stable && b.active && !b.veryLongSent && (now - b.pressStart) >= 1500) {
+    veryLongEvt = true;
+    b.veryLongSent = true;
   }
 }
 
@@ -411,7 +420,7 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings, &gemini);
+    WebService::begin(&sensors, applyWebSettings, &gemini, &codec);
     webServiceStarted = true;
   }
   WebService::poll(&sensors, millis());
@@ -441,19 +450,24 @@ void loop() {
   // ---- physical side buttons ------------------------------------------------------
   // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). Each yields a
   // short click and a long press (>= PHYS_LONG_MS), mapped per screen below.
-  bool bootShort = false, bootLong = false, pwrShort = false, pwrLong = false;
-  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong);
-  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong);
+  bool bootShort = false, bootLong = false, bootVery = false;
+  bool pwrShort = false, pwrLong = false, pwrVery = false;
+  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery);
+  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong, pwrVery);
   if (s.gesture == G_TAP) Metrics::log("touch", "tap", Canvas::toPxX(s.gestureX));
   else if (s.gesture == G_STROKE) Metrics::log("touch", "stroke");
   else if (s.gesture == G_SWIPE_UP) Metrics::log("touch", "swipe up");
   else if (s.gesture == G_SWIPE_DOWN) Metrics::log("touch", "swipe down");
 
-  // Screen off: any button or a touch wakes it. Nothing else runs while dark.
+  // Screen off: a touch or a fresh button press wakes it. Ignore the events for a
+  // moment after turning off so the same press cannot immediately re-light it.
   if (gScreenOff) {
-    if (bootShort || bootLong || pwrShort || pwrLong || s.touching) {
+    bool wake = s.touching ||
+                ((now - gScreenOffAt) > 600 && (bootShort || bootLong || pwrShort || pwrLong || pwrVery));
+    if (wake) {
       gScreenOff = false;
       light = 0.0f;
+      gScreenOffAt = 0;
       Serial.println("screen: on");
     }
     updateBacklight(s);
@@ -476,6 +490,7 @@ void loop() {
     // intentionally inert (settings are opened from the on-screen touch buttons).
     if (bootShort) {
       gScreenOff = true;
+      gScreenOffAt = now;
       Metrics::log("button", "boot short: screen off");
       Serial.println("screen: off");
     } else if (pwrLong) {
@@ -500,6 +515,15 @@ void loop() {
       wifiSetup.cancel();
       Metrics::log("button", "pwr long: cancel wifi");
     }
+  }
+
+  // PWR held >= 1.5 s = software power off (display off), on any screen.
+  // (The hardware also cuts power at ~6 s; this is the earlier software action.)
+  if (pwrVery) {
+    gScreenOff = true;
+    gScreenOffAt = now;
+    Metrics::log("button", "pwr very long: screen off");
+    Serial.println("screen: off (PWR 1.5s)");
   }
 
   // Copy the NTP-synced system clock into the PCF85063A once, so the time

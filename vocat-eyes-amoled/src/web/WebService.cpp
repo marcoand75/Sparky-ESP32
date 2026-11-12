@@ -16,6 +16,7 @@
 #include "../ui/Settings.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
+#include "../audio/Codec.h"
 #include "../voice/GeminiLive.h"
 #include "ChartJs.h"
 #define MINIMP3_IMPLEMENTATION
@@ -24,6 +25,7 @@
 static WebServer *server = nullptr;
 static Sensors *sensors_ = nullptr;
 static GeminiLive *gemini_ = nullptr;
+static Codec *codec_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
 
 // Defined at the bottom of this file (large PROGMEM page).
@@ -771,6 +773,11 @@ static void handleApiAudioPlay() {
     sendJson(400, "{\"ok\":false,\"error\":\"name required\"}");
     return;
   }
+  if (doc["volume"].is<int>()) {  // optional per-playback speaker volume 0..100
+    int v = constrain(doc["volume"].as<int>(), 0, 100);
+    if (codec_) codec_->setVolume((uint8_t)v);
+    Metrics::log("play", "volume", (float)v);
+  }
   bool ok = startPlayback(String(doc["name"].as<const char *>()));
   sendJson(ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
 }
@@ -992,10 +999,11 @@ static void handleAssistantStop() {
   sendJson(200, "{\"ok\":true}");
 }
 
-void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini) {
+void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec) {
   sensors_ = sensors;
   apply_ = apply;
   gemini_ = gemini;
+  codec_ = codec;
   server = new WebServer(80);
 
   if (!LittleFS.exists("/audio")) LittleFS.mkdir("/audio");
@@ -1122,6 +1130,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-stats" onclick="showTab('stats')">Stats</button>
   <button id="tab-files" onclick="showTab('files')">Files</button>
   <button id="tab-assistant" onclick="showTab('assistant')">Assistant</button>
+  <button id="tab-api" onclick="showTab('api')">API</button>
 </nav>
 
 <section id="settings">
@@ -1148,16 +1157,18 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <div class="card">
     <h2>Audio clips</h2>
     <form id="up" onsubmit="return upload(event)">
-      <label>File (WAV 16-bit PCM or raw s16le 16 kHz mono)</label>
-      <input id="file" name="file" type="file" accept="audio/*,.wav,.pcm">
+      <label>File (WAV 16-bit PCM, or MP3, or raw s16le 16 kHz mono)</label>
+      <input id="file" name="file" type="file" accept="audio/*,.wav,.mp3,.pcm">
       <label>Name</label>
       <input id="name" type="text" placeholder="clip" maxlength="24">
+      <label>Playback volume <span id="playVolVal">60%</span></label>
+      <input id="playVol" type="range" min="0" max="100" step="5" value="60" style="width:100%">
       <div style="margin-top:12px"><button type="submit">Upload &amp; play</button></div>
     </form>
     <div id="list"></div>
     <p class="muted">From the network (multipart, works with curl):</p>
     <p><code>curl -F "file=@clip.wav" "http://DEVICE/api/audio?name=clip"</code></p>
-    <p><code>curl -X POST -d '{"name":"clip"}' "http://DEVICE/api/audio/play"</code></p>
+    <p><code>curl -X POST -d '{"name":"clip","volume":60}' "http://DEVICE/api/audio/play"</code></p>
   </div>
 </section>
 
@@ -1236,13 +1247,44 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="api" hidden>
+  <div class="card">
+    <h2>HTTP API</h2>
+    <p class="muted">Base URL: <code>http://&lt;device-ip&gt;</code> — all endpoints return JSON except the UI, cover and CSV.</p>
+    <div class="row"><span><code>GET /</code></span><span class="muted">Web UI (this page)</span></div>
+    <div class="row"><span><code>GET /app/chart.umd.min.js</code></span><span class="muted">Embedded Chart.js</span></div>
+    <div class="row"><span><code>GET /api/info</code></span><span class="muted">Device: uptime, heap, RSSI, IP, SD, IMU, battery</span></div>
+    <div class="row"><span><code>GET /api/stats</code></span><span class="muted">Metrics summary + top faces + recent</span></div>
+    <div class="row"><span><code>GET /api/stats/export</code></span><span class="muted">Full metrics CSV</span></div>
+    <div class="row"><span><code>GET /api/settings</code></span><span class="muted">Current settings</span></div>
+    <div class="row"><span><code>POST /api/settings</code></span><span class="muted">Save settings (JSON) and apply live</span></div>
+    <div class="row"><span><code>GET /api/audio/list</code></span><span class="muted">Uploaded clips</span></div>
+    <div class="row"><span><code>POST /api/audio</code></span><span class="muted">Upload (multipart, ?name=)</span></div>
+    <div class="row"><span><code>GET /api/audio/cover</code></span><span class="muted">Cover art (?name=)</span></div>
+    <div class="row"><span><code>POST /api/audio/play</code></span><span class="muted">Play (JSON {name, volume?})</span></div>
+    <div class="row"><span><code>POST /api/audio/delete</code></span><span class="muted">Delete (JSON {name})</span></div>
+    <div class="row"><span><code>GET /api/fs/list</code></span><span class="muted">SD list (?path=)</span></div>
+    <div class="row"><span><code>POST /api/fs/upload</code></span><span class="muted">SD upload (multipart, ?path=)</span></div>
+    <div class="row"><span><code>GET /api/fs/download</code></span><span class="muted">SD download (?path=)</span></div>
+    <div class="row"><span><code>POST /api/fs/delete</code></span><span class="muted">SD delete (JSON {path})</span></div>
+    <div class="row"><span><code>POST /api/fs/mkdir</code></span><span class="muted">SD mkdir (JSON {path})</span></div>
+    <div class="row"><span><code>POST /api/fs/rename</code></span><span class="muted">SD rename/move (JSON {path,newPath})</span></div>
+    <div class="row"><span><code>GET /api/assistant</code></span><span class="muted">Assistant config</span></div>
+    <div class="row"><span><code>POST /api/assistant</code></span><span class="muted">Save Gemini key / profiles (JSON)</span></div>
+    <div class="row"><span><code>POST /api/assistant/verify</code></span><span class="muted">Verify endpoint (JSON {url,key,path?})</span></div>
+    <div class="row"><span><code>POST /api/assistant/models</code></span><span class="muted">List models (JSON {url,key})</span></div>
+    <div class="row"><span><code>POST /api/assistant/start</code></span><span class="muted">Start Gemini</span></div>
+    <div class="row"><span><code>POST /api/assistant/stop</code></span><span class="muted">Stop Gemini</span></div>
+  </div>
+</section>
+
 <script src="/app/chart.umd.min.js"></script>
 <script>
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','stats','files','assistant'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','stats','files','assistant'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','stats','files','assistant','api'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','stats','files','assistant','api'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='tools') loadList();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
@@ -1300,7 +1342,7 @@ async function loadList(){
     });
   }catch(e){el.innerHTML='<p class="muted">error</p>';}
 }
-async function play(n){try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});flash();}catch(e){}}
+async function play(n){const v=+((document.getElementById('playVol')||{}).value||60);try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,volume:v})});flash();}catch(e){}}
 async function del(n){if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});loadList();}catch(e){}}
 let chTypes=null, chFaces=null;
 async function loadStats(){

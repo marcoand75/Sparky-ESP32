@@ -130,7 +130,9 @@ size_t AudioIo::writeMono(const int16_t *mono, size_t n) {
       stereoFrame[2 * i + 1] = mono[done + i]; // right
     }
     size_t wrote = 0;
-    esp_err_t ret = i2s_channel_write(txChan, stereoFrame, k * 2 * sizeof(int16_t), &wrote, portMAX_DELAY);
+    // Bounded wait: if the DMA is ever stuck, never block the caller (player task)
+    // forever. A 100 ms timeout keeps the loop and the chirps alive.
+    esp_err_t ret = i2s_channel_write(txChan, stereoFrame, k * 2 * sizeof(int16_t), &wrote, pdMS_TO_TICKS(100));
     if (ret != ESP_OK) break;
     done += k;
   }
