@@ -408,7 +408,7 @@ static void applySetting(SettingsScreen::Item item) {
     case SettingsScreen::AUTONOMOUS: brain.setAutonomous(settings.autonomous); break;
     case SettingsScreen::IMU: brain.setImuEnabled(settings.imuEnabled); break;
     case SettingsScreen::AUDIO: brain.setAudioEnabled(settings.audioEnabled); break;
-    case SettingsScreen::TALK_END: gemini.setIdleEndMs(30000); break;  // the Live VAD decides
+    case SettingsScreen::TALK_END: gemini.setIdleEndMs(settings.talkEndMs()); break;
     case SettingsScreen::CSV:
       Metrics::setEnabled(settings.csvLog);
       Serial.printf("settings: csv %s\n", settings.csvLog ? "on" : "off");

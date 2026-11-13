@@ -29,9 +29,13 @@ volatile int head_ = 0, tail_ = 0;
 portMUX_TYPE mux_;
 
 // ---- in-memory aggregates -----------------------------------------------------------
-const int NTYPES = 14;
-const char *TYPE_NAMES[NTYPES] = {"face", "act",   "touch", "imu",   "audio", "wifi",
-                                  "info", "button", "play", "boot", "error", "power", "motion", "other"};
+// One entry per tag actually passed to Metrics::log(). Anything unknown folds into
+// "other", which is why a missing entry is invisible: keep this table in sync with
+// the call sites (grep 'Metrics::log("').
+const int NTYPES = 16;
+const char *TYPE_NAMES[NTYPES] = {"face",  "act",    "touch", "imu",  "audio", "wifi",  "info",
+                                  "button", "play", "boot",  "error", "power", "motion", "gallery",
+                                  "assistant", "other"};
 uint32_t counts_[NTYPES];
 
 const int TOPN = 24;

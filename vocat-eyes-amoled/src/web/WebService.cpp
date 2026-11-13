@@ -71,10 +71,24 @@ static void sendJson(int code, const String &body) {
 }
 
 // ---- settings ------------------------------------------------------------------------
+// The settings are read from NVS once and cached: this used to be called from a dozen
+// places (the audio clips, the music volume, the player stop, ...), and each call is a
+// full NVS transaction on the same flash the MP3 decoder is reading. The cache is
+// invalidated by writeNvs() and by the levels fast path.
+static Settings gSettingsCache;
+static bool gSettingsCacheOk = false;
+static uint32_t gSettingsCacheVer = 0xFFFFFFFFu;  // never equal to the live one
+
 static Settings readSettings() {
+  if (gSettingsCacheOk && gSettingsCacheVer == Settings::version()) return gSettingsCache;
   Preferences p;
   Settings s;
-  if (!p.begin("cfg", true)) return s;
+  if (!p.begin("cfg", true)) {
+    gSettingsCache = s;
+    gSettingsCacheVer = Settings::version();
+    gSettingsCacheOk = true;
+    return s;
+  }
   s.volume = p.getUChar("vol", s.volume);
   s.brightness = p.getUChar("bright", s.brightness);
   s.voice = p.getUChar("voice", s.voice) % Settings::VOICE_COUNT;
@@ -87,6 +101,9 @@ static Settings readSettings() {
   s.mp3Volume = p.getUChar("mp3vol", s.mp3Volume);
   s.csvLog = p.getBool("csv", s.csvLog);
   p.end();
+  gSettingsCache = s;
+  gSettingsCacheVer = Settings::version();
+  gSettingsCacheOk = true;
   return s;
 }
 
@@ -121,6 +138,7 @@ static void writeNvs(const String &body) {
   if (doc["mp3Volume"].is<int>()) p.putUChar("mp3vol", (uint8_t)constrain(doc["mp3Volume"].as<int>(), 0, 100));
   if (doc["csvLog"].is<bool>()) p.putBool("csv", doc["csvLog"].as<bool>());
   p.end();
+  gSettingsCacheVer = 0xFFFFFFFFu;  // NVS changed: the next read rebuilds the cache
   if (apply_) {
     Settings cur = readSettings();
     apply_(cur);
@@ -864,6 +882,7 @@ static void handleApiLevels() {
     any = true;
   }
   p.end();
+  gSettingsCacheVer = 0xFFFFFFFFu;  // the sliders changed NVS
   if (levelsApply_) levelsApply_(readSettings());
   sendJson(any ? 200 : 400, any ? "{\"ok\":true}" : "{\"ok\":false}");
 }
@@ -2938,10 +2957,6 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
 
   Serial.printf("web: ready at http://%s/\n", WiFi.localIP().toString().c_str());
 }
-
-// Called at the very top of setup(): the 64 KB stack is taken while the heap is
-// still whole. Later the frame buffer and the face animations take the big blocks.
-void WebService::primeMusicTask() { musicTaskStart(); }
 
 void WebService::poll(Sensors *sensors, uint32_t nowMs) {
   (void)nowMs;

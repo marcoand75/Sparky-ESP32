@@ -34,6 +34,12 @@ struct Settings {
   uint32_t talkEndMs() const { return TALK_END_S[talkEnd % TALK_END_COUNT] * 1000UL; }
   void load();  // defaults from Config.h, then what was saved
   void save() const;
+  // Bumped by save(): consumers that cache the settings in RAM (the web service)
+  // compare it and re-read NVS only when it changed.
+  static uint32_t version() { return sVersion_; }
+
+ private:
+  static uint32_t sVersion_;
 };
 
 class SettingsScreen {

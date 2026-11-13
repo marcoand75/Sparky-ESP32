@@ -16,8 +16,9 @@ bool enabled();
 void begin();
 // Flush buffered lines periodically; call from the main loop.
 void loop(uint32_t nowMs);
-// Record one event. `type` is a short tag (face, act, touch, imu, audio, wifi,
-// info, button, play, boot, error, power, motion). `detail` is a short string.
+// Record one event. `type` is a short tag: face, act, touch, imu, audio, wifi, info,
+// button, play, boot, error, power, motion, gallery, assistant. An unknown tag is
+// counted as "other", so add new tags to Metrics.cpp's TYPE_NAMES too.
 void log(const char *type, const char *detail, float value = 0.0f);
 // A power sample (battery, current, USB, charging): one every 10 s and on every
 // change. Kept in a ring of its own so the dashboard can draw the last 20 minutes.
