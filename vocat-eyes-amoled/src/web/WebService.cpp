@@ -1928,6 +1928,10 @@ struct ChatState {
 };
 static ChatState gChat;
 static TaskHandle_t gChatTask = nullptr;
+static void chatTask(void *);       // defined below, started on the first request
+static void voiceTtsTask(void *);   // defined below, started on the first request
+static void chatTaskStart();        // defined below: creates the task on demand
+static void voiceTaskStart();       // defined below: creates the task on demand
 
 // POST a JSON body and return the response body (the chunked framing is undone,
 // like in httpGetJson: the Google endpoint answers with "Transfer-Encoding: chunked").
@@ -2129,6 +2133,7 @@ static void handleApiChatSend() {
   gChat.err[0] = 0;
   gChat.ok = false;
   gChat.busy = true;
+  chatTaskStart();  // lazy: the stack is taken now that the assistant is really used
   Serial.printf("chat: request seq %u (%u chars)\n", (unsigned)gChat.seq, (unsigned)text.length());
   sendJson(200, "{\"ok\":true,\"seq\":" + String(gChat.seq) + "}");
 }
@@ -2165,6 +2170,29 @@ struct VoiceState {
 static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
 static Listener *listener_ = nullptr;
+
+// The voice and the chat run in their own task, but only when they are used: the two
+// stacks are 44 KB of internal RAM, and Gemini Live cannot get its 30 KB contiguous
+// block while they are resident. Created on the first request, never destroyed (the
+// assistant is used again and again: a task is cheaper than a repeated TLS setup).
+static void voiceTaskStart() {
+  if (gVoiceTask) return;
+  if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 20480, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
+    gVoiceTask = nullptr;
+    Serial.println("voice: task create failed");
+  } else {
+    Serial.println("voice: task ready");
+  }
+}
+static void chatTaskStart() {
+  if (gChatTask) return;
+  if (xTaskCreatePinnedToCore(chatTask, "chat", 24576, nullptr, 1, &gChatTask, 1) != pdPASS) {
+    gChatTask = nullptr;
+    Serial.printf("chat: task create failed (heap %u)\n", (unsigned)esp_get_free_heap_size());
+  } else {
+    Serial.println("chat: task ready");
+  }
+}
 
 // ---- the recording: 4 s of the microphone, 16 kHz mono, into PSRAM ------------
 constexpr size_t REC_SAMPLES = 16000u * 4u;
@@ -2544,6 +2572,7 @@ static void handleApiVoiceTts() {
   gVoice.text[sizeof(gVoice.text) - 1] = 0;
   gVoice.seq++;
   gVoice.busy = true;
+  voiceTaskStart();  // lazy: the stack is taken now that the assistant is really used
   sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
 }
 
@@ -2560,6 +2589,7 @@ static void handleApiVoiceStt() {
   gVoice.err[0] = 0;
   gVoice.heard[0] = 0;
   gVoice.busy = true;
+  voiceTaskStart();  // lazy: the stack is taken now that the assistant is really used
   sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
 }
 
@@ -2877,28 +2907,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server = new WebServer(80);
   Spectrum::begin();  // the player's spectrogram has to be zero before the first song
 
-  // The TTS test runs in its own task: the voicebox model can take a minute to
-  // load and the audio is played sample by sample, none of that on the loop.
-  if (!gVoiceTask) {
-    if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 20480, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
-      gVoiceTask = nullptr;
-      Serial.println("voice: task create failed");
-    } else {
-      Serial.println("voice: task ready");
-    }
-  }
-
-  // The text chat calls the LLM from its own task (a TLS handshake and a long
-  // answer must not touch the glass, the decoder or the audio). 24 KB stack: the
-  // TLS session lives here.
-  if (!gChatTask) {
-    if (xTaskCreatePinnedToCore(chatTask, "chat", 24576, nullptr, 1, &gChatTask, 1) != pdPASS) {
-      gChatTask = nullptr;
-      Serial.printf("chat: task create failed (heap %u)\n", (unsigned)esp_get_free_heap_size());
-    } else {
-      Serial.println("chat: task ready");
-    }
-  }
+  // The TTS and the chat tasks are NOT created here: they would hold 44 KB of
+  // internal stack forever, and the TLS of Gemini Live cannot find 30 KB contiguous
+  // because of them. They are created on the first request (voiceTaskStart /
+    // chatTaskStart) and keep running while the assistant is used: the cost is paid
+    // only by who uses the voice.
 
   if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
   migrateToSd();
@@ -3071,6 +3084,7 @@ void WebService::voiceRecordStop() {
   gVoice.stt = false;
   gVoice.chain = true;
   gVoice.busy = true;
+  voiceTaskStart();  // lazy: the stack is taken now that the assistant is really used
 }
 
 void WebService::voiceTtsStart(const String &text) {
@@ -3083,6 +3097,7 @@ void WebService::voiceTtsStart(const String &text) {
   gVoice.ok = false;
   gVoice.err[0] = 0;
   gVoice.busy = true;
+  voiceTaskStart();  // lazy: the stack is taken now that the assistant is really used
 }
 void WebService::chatAsk(const String &text) {
   if (gChat.busy || !text.length()) return;
@@ -3095,6 +3110,7 @@ void WebService::chatAsk(const String &text) {
   gChat.err[0] = 0;
   gChat.ok = false;
   gChat.busy = true;
+  chatTaskStart();  // lazy: the stack is taken now that the assistant is really used
 }
 bool WebService::assistantIsGemini() { return activeChatProfile().google; }
 bool WebService::voiceBusy() { return gVoice.busy; }

@@ -29,6 +29,9 @@ class MusicScreen {
   void update(const SensorState &s, uint32_t nowMs);
   void draw(Canvas &c, uint32_t nowMs);
   void invalidate() { drawn_ = false; }  // the volume changed elsewhere (web)
+  // Release the PSRAM buffers (the big cover). Called when the app closes: the next
+  // open allocates them again. Without this the player keeps 32 KB of PSRAM forever.
+  void release();
   void toggleCover() {
     coverFull_ = !coverFull_;
     coverDrawn_ = false;

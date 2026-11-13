@@ -525,7 +525,10 @@ static bool appKeyAssistant(AppKey k) {
 
 static bool appActiveMusic() { return musicScreen.active(); }
 static void appOpenMusic() { musicScreen.open(); }
-static void appCloseMusic() { musicScreen.close(); }  // stops the song
+static void appCloseMusic() {
+  musicScreen.close();  // stops the song
+  musicScreen.release();
+}
 static void appUpdateMusic(const SensorState &s, uint32_t now) { musicScreen.update(s, now); }
 static void appDrawMusic(Canvas &c, uint32_t now) { musicScreen.draw(c, now); }
 static bool appKeyMusic(AppKey k) {
@@ -540,7 +543,10 @@ static bool appKeyMusic(AppKey k) {
 
 static bool appActiveGallery() { return galleryScreen.active(); }
 static void appOpenGallery() { galleryScreen.open(); }
-static void appCloseGallery() { galleryScreen.close(); }
+static void appCloseGallery() {
+  galleryScreen.close();
+  galleryScreen.release();
+}
 static void appUpdateGallery(const SensorState &s, uint32_t now) { galleryScreen.update(s, now); }
 static void appDrawGallery(Canvas &c, uint32_t now) { galleryScreen.draw(c, now); }
 static bool appKeyGallery(AppKey k) {

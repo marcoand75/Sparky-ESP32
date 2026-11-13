@@ -16,6 +16,9 @@ class GalleryScreen {
   void open();
   void openAt(const char *path);  // open on one picture (the web asks for it)
   void close() { open_ = false; }
+  // Release the PSRAM buffer (the 368x448 preview): called by the host when the app
+  // closes. Without this the gallery keeps 322 KB of PSRAM after the first visit.
+  void release();
   bool active() const { return open_; }
 
   void update(const SensorState &s, uint32_t nowMs);

@@ -61,6 +61,7 @@ void MusicScreen::close() {
   open_ = false;
   // No background music: closing the player stops the song.
   WebService::musicStop();
+  release();  // the cover buffer is the app's: it goes away with the app
 }
 
 void MusicScreen::open() {
@@ -103,6 +104,17 @@ constexpr int BIG = 128;
 uint16_t *gB = nullptr;  // PSRAM: 184*184*2 = 67 KB
 bool gBValid = false;
 char gBOf[96] = {0};
+
+void MusicScreen::release() {
+  if (gB) {
+    free(gB);
+    gB = nullptr;
+  }
+  gBValid = false;
+  gBOf[0] = 0;
+  coverFull_ = false;
+  coverDrawn_ = false;
+}
 
 static void bigPathOf(const char *cover, char *out, int n) {
   int dot = (int)strlen(cover);

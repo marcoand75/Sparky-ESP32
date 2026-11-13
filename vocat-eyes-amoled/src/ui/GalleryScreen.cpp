@@ -41,6 +41,15 @@ bool isPhoto(const char *n) {
 
 void GalleryScreen::begin() { scan(); }
 
+void GalleryScreen::release() {
+  if (buf_) {
+    free(buf_);
+    buf_ = nullptr;
+  }
+  loaded_ = false;
+  imgW_ = imgH_ = 0;
+}
+
 void GalleryScreen::scan() {
   count_ = 0;
   // Only the photo folders: scanning the root would walk the whole music library
