@@ -992,7 +992,9 @@ static TaskHandle_t gMusicTask = nullptr;
 // 16384 was 16 KB and minimp3 (15 KB of scratch + the call chain) overflowed it.
 // 44 KB leaves the decoder comfortable and still fits the largest free block,
 // which hovers around 49 KB once the face and the display have taken their share.
-static const uint32_t MUSIC_STACK = 45056;
+// 45 KB did not fit the free heap any more (the task never started: no play, no
+// cover, no duration). minimp3 + the 512-sample buffer + the I2S push need ~30 KB.
+static const uint32_t MUSIC_STACK = 34816;
 
 static void musicTask(void *arg);
 static void musicTaskStart();
