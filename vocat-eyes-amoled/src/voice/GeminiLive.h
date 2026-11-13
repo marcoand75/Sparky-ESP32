@@ -52,10 +52,16 @@ class GeminiLive {
     const char *apiKey() const { return apiKey_.c_str(); }
 
     void start();  // connects (Wi-Fi first, if needed) and listens
-    void stop();   // closes the session
-    bool active() const { return active_; }
-    bool connected() const { return connected_; }
-    bool takeEvent(TalkEvent &e);
+  void stop();   // closes the session
+  bool active() const { return active_; }
+  bool connected() const { return connected_; }
+  bool takeEvent(TalkEvent &e);
+
+  // Text turn on the same session: the chat page uses it when the voice session
+  // is up (it works with the ephemeral token, unlike the REST endpoint).
+  bool sendText(const char *text);
+  // Waits for the model's answer (the output transcription) up to timeoutMs.
+  bool takeText(String &out, uint32_t timeoutMs);
 
     bool wifiConnected() const;
     const char *wifiInfo() const;  // IP or the reason it is not up
@@ -97,6 +103,8 @@ void onMessage(const char *data, size_t len);
     void *events_ = nullptr;  // queue of TalkEvent
     void *mic_ = nullptr;     // stream buffer with the microphone samples
     uint32_t lastServerMs_ = 0, startedMs_ = 0, lastVoiceMs_ = 0;
+    String textBuf_;            // the model's answer, as text (the output transcription)
+    volatile bool textDone_ = false;
     bool wifiStarted_ = false;
     volatile bool reconnect_ = false;
     volatile uint8_t lastReason_ = 0;  // why the router said no (wifi_err_reason_t)

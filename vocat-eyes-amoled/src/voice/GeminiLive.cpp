@@ -404,6 +404,35 @@ void GeminiLive::sendToolResponse(const char *id, const char *name) {
   ws->sendTXT(msg);
 }
 
+// A text turn on the live session: the model answers with audio and its words are
+// transcribed back (outputTranscription), which is exactly what the chat page
+// needs. This is the path that works with the ephemeral token.
+bool GeminiLive::sendText(const char *text) {
+  if (!text || !*text || !connected_) return false;
+  JsonDocument doc(&psram);
+  doc["clientContent"]["turns"][0]["role"] = "user";
+  doc["clientContent"]["turns"][0]["parts"][0]["text"] = text;
+  doc["clientContent"]["turnComplete"] = true;
+  String msg;
+  serializeJson(doc, msg);
+  textBuf_ = "";
+  textDone_ = false;
+  ws->sendTXT(msg);
+  Serial.printf("talk: text turn (%u chars)\n", (unsigned)strlen(text));
+  return true;
+}
+
+bool GeminiLive::takeText(String &out, uint32_t timeoutMs) {
+  uint32_t t0 = millis();
+  while (!textDone_ && (uint32_t)(millis() - t0) < timeoutMs) delay(20);
+  out = textBuf_;
+  bool ok = textDone_ && out.length() > 0;
+  if (!ok && !textDone_) Serial.println("talk: text turn timed out");
+  textDone_ = false;
+  textBuf_ = "";
+  return ok;
+}
+
 // Sends the microphone up, 100 ms at a time, unless the robot is talking (it would hear itself).
 void GeminiLive::pumpMic() {
   static int16_t chunk[CHUNK];
@@ -446,8 +475,14 @@ void GeminiLive::onMessage(const char *data, size_t len) {
     const char *heard = sc["inputTranscription"]["text"];
     if (heard && *heard) Serial.printf("you: %s\n", heard);
     const char *tr = sc["outputTranscription"]["text"];
-    if (tr && *tr) emit(TE_TEXT, "", tr);
-    if (sc["turnComplete"] | false) emit(TE_TURN_DONE, "", "");
+    if (tr && *tr) {
+      emit(TE_TEXT, "", tr);
+      if (textBuf_.length() < 900) textBuf_ += tr;
+    }
+    if (sc["turnComplete"] | false) {
+      emit(TE_TURN_DONE, "", "");
+      textDone_ = true;
+    }
     return;
   }
   JsonArray calls = doc["toolCall"]["functionCalls"];

@@ -1837,6 +1837,271 @@ static bool httpGetJson(const String &url, const String &path, const String &key
   return code == 200;
 }
 
+// ---- text chat: the same assistant, without the voice -------------------------------
+// The device calls the active profile's chat endpoint (Gemini REST or any
+// OpenAI-compatible /chat/completions) inside its own task: a TLS handshake and a
+// 2-10 s answer must not stop the glass, the decoder or the audio. The web page
+// starts the request and polls /api/chat/status until the reply is there.
+struct ChatProfile {
+  String url, key, model;
+  bool google = false;
+  bool ok = false;
+};
+
+static ChatProfile activeChatProfile() {
+  ChatProfile p;
+  String active = nvsGet("assist", "active", "gemini");
+  if (active.length() == 0 || active == "gemini") {
+    p.key = nvsGet("assist", "gkey");
+    if (!p.key.length()) p.key = GEMINI_API_KEY;  // the compiled-in key (Secrets.h)
+    if (p.key.length()) {
+      p.url = "https://generativelanguage.googleapis.com/v1beta";
+      p.model = "gemini-2.0-flash";
+      p.google = true;
+      p.ok = true;
+    }
+    return p;
+  }
+  JsonDocument d;
+  if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return p;
+  JsonArray arr = d.as<JsonArray>();
+  for (JsonObject o : arr) {
+    if (String(o["id"] | "") != active) continue;
+    p.url = String(o["chatUrl"] | "");
+    p.key = String(o["chatKey"] | "");
+    p.model = String(o["model"] | "");
+    p.google = p.url.indexOf("googleapis") >= 0;
+    p.ok = p.url.length() > 0;
+    return p;
+  }
+  return p;
+}
+
+struct ChatState {
+  volatile bool busy = false;
+  volatile uint32_t seq = 0;
+  char text[700] = {0};
+  char err[80] = {0};
+  char ask[500] = {0};
+  bool ok = false;
+};
+static ChatState gChat;
+static TaskHandle_t gChatTask = nullptr;
+
+// POST a JSON body and return the response body (the chunked framing is undone,
+// like in httpGetJson: the Google endpoint answers with "Transfer-Encoding: chunked").
+static bool httpPostJson(const ChatProfile &p, const String &path, const String &payload, String &respBody,
+                         int &code) {
+  int i = p.url.indexOf("://");
+  if (i < 0) return false;
+  bool https = p.url.substring(0, i) == "https";
+  String rest = p.url.substring(i + 3);
+  String host = rest, base = "";
+  int port = https ? 443 : 80;
+  int sl = rest.indexOf('/');
+  if (sl >= 0) {
+    host = rest.substring(0, sl);
+    base = rest.substring(sl);
+  }
+  int colon = host.indexOf(':');
+  if (colon >= 0) {
+    int pp = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+    if (pp > 0 && pp <= 65535) port = pp;
+  }
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  String full = base + path;
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  Client *wc;
+  if (https) {
+    secure.setInsecure();
+    wc = &secure;
+  } else {
+    wc = &plain;
+  }
+  wc->setTimeout(15000);
+  NetActivity::wifi();
+  if (!wc->connect(host.c_str(), port)) {
+    code = 0;
+    return false;
+  }
+  if (p.google)
+    wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\n"
+               "Accept: application/json\r\nConnection: close\r\nContent-Length: %u\r\n\r\n%s",
+               full.c_str(), host.c_str(), (unsigned)payload.length(), payload.c_str());
+  else
+    wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\n"
+               "Accept: application/json\r\nAuthorization: Bearer %s\r\nConnection: close\r\n"
+               "Content-Length: %u\r\n\r\n%s",
+               full.c_str(), host.c_str(), p.key.c_str(), (unsigned)payload.length(), payload.c_str());
+  unsigned long t0 = millis();
+  while (!wc->available() && millis() - t0 < 25000) delay(5);
+  String resp;
+  t0 = millis();
+  while (millis() - t0 < 25000 && wc->connected()) {
+    while (wc->available()) {
+      int c = wc->read();
+      if (c < 0) break;
+      resp += (char)c;
+    }
+    if (!wc->available() && !wc->connected()) break;
+    delay(5);
+  }
+  wc->stop();
+  int sp = resp.indexOf(' ');
+  code = sp >= 0 ? resp.substring(sp + 1).toInt() : 0;
+  int hdr = resp.indexOf("\r\n\r\n");
+  String raw = hdr >= 0 ? resp.substring(hdr + 4) : resp;
+  if (hdr >= 0 && resp.substring(0, hdr).indexOf("chunked") >= 0) {
+    String dec;
+    int q = 0;
+    while (q < (int)raw.length()) {
+      int e = raw.indexOf("\r\n", q);
+      if (e < 0) break;
+      long n = strtol(raw.substring(q, e).c_str(), nullptr, 16);
+      if (n <= 0) break;
+      int s = e + 2;
+      if (s + n > (int)raw.length()) n = raw.length() - s;
+      dec += raw.substring(s, s + n);
+      q = s + n + 2;
+    }
+    if (dec.length()) raw = dec;
+  }
+  respBody = raw;
+  return code == 200;
+}
+
+static void chatTask(void *) {
+  for (;;) {
+    if (!gChat.busy) {
+      vTaskDelay(pdMS_TO_TICKS(120));
+      continue;
+    }
+    gChat.busy = true;
+    // 1) The live session: the words come back as the output transcription. This
+    // works with the ephemeral token, which the REST endpoint refuses.
+    if (gemini_ && gemini_->active() && gemini_->connected()) {
+      String reply;
+      bool ok = gemini_->sendText(gChat.ask) && gemini_->takeText(reply, 25000);
+      if (!ok) snprintf(gChat.err, sizeof(gChat.err), "nessuna risposta dalla sessione");
+      gChat.ok = ok;
+      gChat.text[0] = 0;
+      if (ok) {
+        strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
+        gChat.text[sizeof(gChat.text) - 1] = 0;
+      }
+      Serial.printf("chat: live ok=%d reply=%u\n", (int)ok, (unsigned)reply.length());
+      gChat.busy = false;
+      continue;
+    }
+    ChatProfile p = activeChatProfile();
+    if (!p.ok) {
+      snprintf(gChat.err, sizeof(gChat.err), "nessun profilo chat attivo");
+      gChat.ok = false;
+      gChat.busy = false;
+      continue;
+    }
+    JsonDocument req;
+    String path;
+    if (p.google) {
+      req["contents"][0]["role"] = "user";
+      req["contents"][0]["parts"][0]["text"] = String(gChat.ask);
+      req["systemInstruction"]["parts"][0]["text"] =
+          "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+      path = "/models/" + p.model + ":generateContent";
+    } else {
+      req["model"] = p.model.length() ? p.model : "gpt-4o-mini";
+      req["messages"][0]["role"] = "system";
+      req["messages"][0]["content"] =
+          "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+      req["messages"][1]["role"] = "user";
+      req["messages"][1]["content"] = String(gChat.ask);
+    }
+    String payload;
+    serializeJson(req, payload);
+    String body;
+    int code = 0;
+    bool ok = httpPostJson(p, path, payload, body, code);
+    String reply;
+    if (ok) {
+      JsonDocument d;
+      if (deserializeJson(d, body)) {
+        snprintf(gChat.err, sizeof(gChat.err), "risposta non valida (http %d)", code);
+        ok = false;
+      } else if (p.google) {
+        JsonArray parts = d["candidates"][0]["content"]["parts"];
+        for (JsonObject o : parts) reply += String(o["text"] | "");
+      } else {
+        reply = String(d["choices"][0]["message"]["content"] | "");
+        if (!reply.length()) reply = String(d["choices"][0]["text"] | "");
+      }
+      if (!ok || !reply.length()) {
+        if (reply.length() == 0 && ok) {
+          snprintf(gChat.err, sizeof(gChat.err), "risposta vuota");
+          ok = false;
+        }
+      }
+    } else {
+      snprintf(gChat.err, sizeof(gChat.err), "http %d", code);
+    }
+    Serial.printf("chat: done ok=%d code=%d reply=%u err=%s", (int)ok, code, (unsigned)reply.length(), gChat.err);
+    gChat.ok = ok;
+    gChat.text[0] = 0;
+    if (ok) {
+      strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
+      gChat.text[sizeof(gChat.text) - 1] = 0;
+    }
+    gChat.busy = false;
+    vTaskDelay(1);
+  }
+}
+
+static void handleApiChatSend() {
+  NetActivity::wifi();
+  // The text arrives in the query string (POST /api/chat?text=...): the JSON body
+  // path of the WebServer stalls on this build (a POST with a body waits for the
+  // body timeout), while the query arguments are always parsed. The browser sends
+  // it that way, so the request is a header and nothing else.
+  String text = server->arg("text");
+  if (!text.length()) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, server->arg("plain")) || !doc["text"].is<const char *>()) {
+      sendJson(400, "{\"ok\":false,\"error\":\"text required\"}");
+      return;
+    }
+    text = doc["text"].as<const char *>();
+  }
+  if (text.length() == 0) {
+    sendJson(400, "{\"ok\":false,\"error\":\"empty\"}");
+    return;
+  }
+  if (text.length() > sizeof(gChat.ask) - 1) text = text.substring(0, sizeof(gChat.ask) - 1);
+  strncpy(gChat.ask, text.c_str(), sizeof(gChat.ask) - 1);
+  gChat.ask[sizeof(gChat.ask) - 1] = 0;
+  gChat.seq++;
+  gChat.text[0] = 0;
+  gChat.err[0] = 0;
+  gChat.ok = false;
+  gChat.busy = true;
+  Serial.printf("chat: request seq %u (%u chars)\n", (unsigned)gChat.seq, (unsigned)text.length());
+  sendJson(200, "{\"ok\":true,\"seq\":" + String(gChat.seq) + "}");
+}
+
+static void handleApiChatStatus() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  doc["busy"] = gChat.busy;
+  doc["seq"] = gChat.seq;
+  doc["ok"] = gChat.ok;
+  doc["reply"] = String(gChat.text);
+  doc["error"] = String(gChat.err);
+  doc["assistant"] = nvsGet("assist", "active", "gemini");
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
 static void handleAssistantGet() {
   String gk = nvsGet("assist", "gkey");
   String profs = nvsGet("assist", "prof", "[]");
@@ -2035,6 +2300,18 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server = new WebServer(80);
   Spectrum::begin();  // the player's spectrogram has to be zero before the first song
 
+  // The text chat calls the LLM from its own task (a TLS handshake and a long
+  // answer must not touch the glass, the decoder or the audio). 24 KB stack: the
+  // TLS session lives here.
+  if (!gChatTask) {
+    if (xTaskCreatePinnedToCore(chatTask, "chat", 24576, nullptr, 1, &gChatTask, 1) != pdPASS) {
+      gChatTask = nullptr;
+      Serial.printf("chat: task create failed (heap %u)\n", (unsigned)esp_get_free_heap_size());
+    } else {
+      Serial.println("chat: task ready");
+    }
+  }
+
   if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
   migrateToSd();
 
@@ -2043,6 +2320,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/info", handleApiInfo);
   server->on("/api/stats", handleApiStats);
   server->on("/api/power", handleApiPower);
+  server->on("/api/chat", HTTP_POST, handleApiChatSend);
+  server->on("/api/chat/status", handleApiChatStatus);
   server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/fs/list", handleFsList);
   server->on("/api/fs/upload", HTTP_POST, handleFsUploadDone, handleFsUploadChunk);
@@ -2276,6 +2555,13 @@ input:checked+.slider:before{transform:translateX(20px)}
 .panel h2{margin:0 0 8px;font-size:14px;color:#9fd0ff}
 #recent{max-height:300px;overflow:auto}
 #recent .item{padding:5px 0}
+/* The chat: a real transcript, the answer of the assistant in a bubble. */
+.chatlog{height:330px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:10px 0;background:#0f131a;border:1px solid #232a36;border-radius:10px;padding:10px}
+.chatlog .msg{padding:8px 10px;border-radius:10px;max-width:88%;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35}
+.chatlog .me{align-self:flex-end;background:#1d3a5c}
+.chatlog .bot{align-self:flex-start;background:#1b2334}
+.chatbar{display:flex;gap:8px;align-items:flex-end}
+.chatbar textarea{flex:1;min-width:0;background:#0f131a;color:#e8edf5;border:1px solid #232a36;border-radius:10px;padding:8px;font-size:14px;font-family:inherit;resize:vertical}
 .muted{color:#8fa0b8;font-size:12px}
 code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-break:break-all}
 .barRow{display:flex;align-items:center;gap:8px;margin:4px 0}
@@ -2497,12 +2783,18 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 </section>
 
 <section id="chat" hidden>
-  <div class="card">
-    <h2>Chat</h2>
-    <p class="muted">Text chat is disabled: the HTTPS call from the device stalls the
-      main loop (the display freezes and the face stops). Use the Assistant tab to
-      configure a profile and start a voice conversation with the local model or
-      Gemini Live.</p>
+  <div class="card wide">
+    <h2>Chat con l'assistente</h2>
+    <div class="row"><span>Profilo attivo</span><span id="chatProfile" class="muted">-</span></div>
+    <div id="chatLog" class="chatlog">
+      <div class="msg bot">Ciao! Scrivi qualcosa e premi Invia: risponde l'assistente attivo (profilo Chat o Gemini). La chiamata parte dal robot, quindi il vetro non si ferma.</div>
+    </div>
+    <div class="chatbar">
+      <textarea id="chatText" rows="2" placeholder="Scrivi un messaggio..."></textarea>
+      <button onclick="chatSend()">Invia</button>
+      <button class="del" onclick="chatClear()">Pulisci</button>
+    </div>
+    <p class="muted">La risposta arriva in 2-10 s (TLS + modello). Se il profilo non risponde vedi l'errore qui sopra.</p>
   </div>
 </section>
 
@@ -2515,6 +2807,7 @@ function showTab(t){
   ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='tools') loadList();
   if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
+  if(t==='chat') chatRefresh();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
   if(t==='files') loadFs(window._fsPath||'/voki');
@@ -2769,7 +3062,26 @@ let _screenOn=true;
 setInterval(refreshHdr,5000); refreshHdr();
 // The screen switch: the glass has the same one on the buttons.
 function screenToggle(){ const n=!_screenOn; fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:n})}).then(r=>r.json()).then(d=>{ _screenOn=!!d.on; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); }).catch(()=>{}); }
-function rebootDevice(){ if(!confirm('Riavviare il robot?')) return; fetch('/api/reboot',{method:'POST'}).catch(()=>{}); document.body.innerHTML='<p style="padding:24px;font-size:16px">Riavvio in corso...</p>'; }
+// ---- the text chat: the reply comes from the device, in the background ----------
+function chatAdd(who,text){ const el=document.getElementById('chatLog'); if(!el) return; const d=document.createElement('div'); d.className='msg '+(who==='me'?'me':'bot'); d.textContent=text; el.appendChild(d); el.scrollTop=el.scrollHeight; }
+async function chatRefresh(){ try{ const s=await (await fetch('/api/chat/status')).json(); const p=document.getElementById('chatProfile'); if(p) p.textContent=s.assistant||'-'; }catch(e){} }
+async function chatSend(){
+  const t=document.getElementById('chatText').value.trim(); if(!t) return;
+  chatAdd('me',t); document.getElementById('chatText').value='';
+  chatAdd('bot','...');
+  const log=document.getElementById('chatLog'); const pending=log.lastChild;
+  try{
+    const r=await (await fetch('/api/chat?text='+encodeURIComponent(t),{method:'POST'})).json();
+    if(!r||!r.ok){ pending.textContent='errore: '+((r&&r.error)||'invio rifiutato'); return; }
+    for(let i=0;i<150;i++){
+      await new Promise(res=>setTimeout(res,700));
+      const s=await (await fetch('/api/chat/status')).json();
+      if(!s.busy){ pending.textContent = s.ok ? (s.reply||'(vuota)') : ('errore: '+(s.error||'?')); return; }
+    }
+    pending.textContent='timeout: nessun risposta';
+  }catch(e){ pending.textContent='errore di rete'; }
+}
+function chatClear(){ const el=document.getElementById('chatLog'); if(el) el.innerHTML=''; }function rebootDevice(){ if(!confirm('Riavviare il robot?')) return; fetch('/api/reboot',{method:'POST'}).catch(()=>{}); document.body.innerHTML='<p style="padding:24px;font-size:16px">Riavvio in corso...</p>'; }
 mp3VolLoad();
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
