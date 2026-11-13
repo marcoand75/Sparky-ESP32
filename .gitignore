@@ -30,6 +30,16 @@ firmware_unified/main_legacy/app_registry_generated.c
 firmware_unified/main_legacy/app_registry_generated.h
 firmware_unified/main_legacy/app_requires.cmake
 
+# BuildVersion.h e' riscritto da extra_script.py a ogni build (hash del commit):
+# tenerlo fuori da git evita di sporcare l'albero a ogni compilazione.
+vocat-eyes-amoled/src/BuildVersion.h
+
+# Cartella di lavoro dell'agente (filtri, stato locale): non fa parte del progetto.
+.locomotive/
+
+# Duplicato di src/web/ChartJs.h (Chart.js e' incorporato in PROGMEM, non su SD).
+vocat-eyes-amoled/data/
+
 # --- Log di build ----------------------------------------------------------
 *.log
 build*.log
