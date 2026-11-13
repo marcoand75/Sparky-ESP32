@@ -175,7 +175,7 @@
 
 // ---- Talking (Gemini Live) -------------------------------------------------------
 #define ROBOT_NAME       "Voki"
-#define GEMINI_MODEL     "gemini-2.0-flash-exp"   // the Live model on the free tier (the native-audio one is paid)
+#define GEMINI_MODEL     "gemini-2.0-flash-exp"   // the Live model (both models give 403: the key/API is the blocker)
 #define GEMINI_VOICE     "Puck"
 #define TALK_IDLE_END_MS 20000UL
 #define TALK_MAX_MS      (8UL * 60 * 1000)
