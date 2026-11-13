@@ -117,11 +117,11 @@ bool hwPmuBegin() {
   // We just need to ensure the PMU is alive and ADC is enabled for battery monitoring.
   // Full PMU configuration (LDOs, charging, etc.) is typically done by the bootloader.
   
-  // Enable ADC for battery monitoring (reg 0x30-0x36 are ADC results)
-  // AXP2101 ADC enable register - enable battery voltage/current ADCs
-  // Nothing is written: on this board the PMU does not answer and the NAK leaves
-  // the I2C controller in a state where the touch read that follows hangs (the
-  // intermittent boot loop). The fuel gauge is simply not available.
+  // Enable the ADCs: without this the battery registers read 0x00 forever and the
+  // fuel gauge looks absent. 0x80 enables the battery voltage/current/SOC/temp
+  // channels, 0x82 the VBUS (USB) and SYS ones.
+  i2cWriteReg(AXP2101_ADDR, 0x80, 0xFF);
+  i2cWriteReg(AXP2101_ADDR, 0x82, 0xFF);
   
   pmuInitialized_ = true;
   Serial.println("AXP2101 PMU initialized");
@@ -188,8 +188,28 @@ bool hwSdCsSet(bool select) {
 }
 
 bool hwPwrButtonPressed() {
+  // The expander shares the I2C bus with the touch: reading it on every frame is
+  // one of the reasons a touch could wedge the bus. The power button is a human
+  // event, 10 Hz is more than enough.
+  static uint32_t last_ = 0;
+  static bool cached_ = false;
+  uint32_t now = millis();
+  if (last_ != 0 && (uint32_t)(now - last_) < PWR_BTN_PERIOD_MS) return cached_;
+  last_ = now;
   if (!hwExpanderBegin()) return false;
   uint8_t in = 0;
   if (!i2cReadReg(TCA9554_ADDR, 0x00, in)) return false;  // input port register
-  return (in >> TCA9554_PIN_PWR_BTN) & 1u;                 // EXIO4, active HIGH
+  cached_ = ((in >> TCA9554_PIN_PWR_BTN) & 1u) != 0;      // EXIO4, active HIGH
+  return cached_;
+}
+
+// Raw dump of the PMU registers: with a board that has no battery the voltage
+// reads 0 and the gauge is stale, so the map has to be checked, not assumed.
+void hwPmuDump() {
+  Serial.println("pmu: dump 0x00..0x3f");
+  for (uint8_t a = 0x00; a <= 0x3f; a++) {
+    uint8_t v = 0;
+    if (!i2cReadReg(AXP2101_ADDR, a, v)) continue;
+    if (v) Serial.printf("  %02X: %02X\n", a, v);
+  }
 }

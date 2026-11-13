@@ -77,4 +77,8 @@ bool hwSdCsSet(bool select);
 // an input by hwExpanderBegin(); do not drive it.
 bool hwPwrButtonPressed();
 
+// Dump the AXP2101 registers (the battery voltage is 0 when the board has no
+// battery or the ADC channel is off: the map has to be checked, not assumed).
+void hwPmuDump();
+
 #endif

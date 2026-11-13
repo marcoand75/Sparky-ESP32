@@ -17,10 +17,15 @@ void begin();
 // Flush buffered lines periodically; call from the main loop.
 void loop(uint32_t nowMs);
 // Record one event. `type` is a short tag (face, act, touch, imu, audio, wifi,
-// info, button, play, boot, error). `detail` is a short string.
+// info, button, play, boot, error, power, motion). `detail` is a short string.
 void log(const char *type, const char *detail, float value = 0.0f);
+// A power sample (battery, current, USB, charging): one every 10 s and on every
+// change. Kept in a ring of its own so the dashboard can draw the last 20 minutes.
+void logPower(uint32_t up, int percent, int milliamps, bool usb, bool charging, int millivolts);
 // JSON for the dashboard.
 String statsJson();
+// The power history (battery %, mA, USB, charging), oldest first.
+String powerJson();
 // Raw CSV history (for download).
 String historyCsv();
 // True when logging to SD (false = LittleFS).

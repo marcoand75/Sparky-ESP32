@@ -29,9 +29,9 @@ volatile int head_ = 0, tail_ = 0;
 portMUX_TYPE mux_;
 
 // ---- in-memory aggregates -----------------------------------------------------------
-const int NTYPES = 12;
+const int NTYPES = 14;
 const char *TYPE_NAMES[NTYPES] = {"face", "act",   "touch", "imu",   "audio", "wifi",
-                                  "info", "button", "play", "boot", "error", "other"};
+                                  "info", "button", "play", "boot", "error", "power", "motion", "other"};
 uint32_t counts_[NTYPES];
 
 const int TOPN = 24;
@@ -49,6 +49,54 @@ uint32_t startMs_ = 0;
 uint32_t lastFlush_ = 0;
 uint32_t totalLines_ = 0;
 bool dirty_ = false;
+
+// Power history: 120 samples at 10 s = 20 minutes, enough for a session chart.
+// 8 bytes each, 1 KB: nothing.
+struct Pwr {
+  uint32_t up;
+  int16_t ma;
+  uint8_t pct;
+  uint8_t flags;  // bit0 usb, bit1 charging, bit2 battery valid
+};
+constexpr int NPWR = 120;
+Pwr pwr_[NPWR];
+int pwrHead_ = 0, pwrN_ = 0;
+
+// The persistent power series: 12 bytes per sample, appended to one file.
+//   up u32 | mA i16 | mV u16 | pct u8 | flags u8 | seq u16
+// At 10 s a sample that is 4 MB a year and the dashboard reads only the tail
+// (120 records = 1.4 KB), so a 20 MB SD card holds years of history.
+const char *PWR_FILE = "/metrics/power.bin";
+constexpr int PWR_REC = 12;
+uint16_t pwrSeq_ = 0;
+
+void pwrPut16(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)(v & 0xff);
+  p[1] = (uint8_t)(v >> 8);
+}
+
+void pwrPut32(uint8_t *p, uint32_t v) {
+  p[0] = (uint8_t)(v & 0xff);
+  p[1] = (uint8_t)((v >> 8) & 0xff);
+  p[2] = (uint8_t)((v >> 16) & 0xff);
+  p[3] = (uint8_t)((v >> 24) & 0xff);
+}
+
+void pwrAppend(const Pwr &p, int millivolts) {
+  if (!useSd_) return;
+  File f = SD_MMC.open(PWR_FILE, FILE_APPEND);
+  if (!f) return;
+  uint8_t b[PWR_REC];
+  pwrPut32(b, p.up);
+  pwrPut16(b + 4, (uint16_t)p.ma);
+  pwrPut16(b + 6, (uint16_t)millivolts);
+  b[8] = p.pct;
+  b[9] = p.flags;
+  pwrPut16(b + 10, pwrSeq_);
+  f.write(b, PWR_REC);
+  f.close();
+  pwrSeq_++;
+}
 
 const char *SD_DIR = "/metrics";
 const char *SD_FILE = "/metrics/events.csv";
@@ -220,6 +268,22 @@ bool enabled() { return enabled_; }
 
 void log(const char *type, const char *detail, float value) { record(type, detail, value); }
 
+void logPower(uint32_t up, int percent, int milliamps, bool usb, bool charging, int millivolts) {
+  Pwr &p = pwr_[pwrHead_];
+  p.up = up;
+  p.ma = (int16_t)milliamps;
+  p.pct = (uint8_t)constrain(percent, 0, 100);
+  p.flags = (uint8_t)((usb ? 1 : 0) | (charging ? 2 : 0) | (percent > 0 ? 4 : 0));
+  pwrHead_ = (pwrHead_ + 1) % NPWR;
+  if (pwrN_ < NPWR) pwrN_++;
+
+  char detail[40];
+  snprintf(detail, sizeof(detail), "%.2fV %+dmA %s%s", millivolts / 1000.0f, milliamps, usb ? "usb " : "batt ",
+           charging ? "chg" : "-");
+  record("power", detail, (float)percent);
+  pwrAppend(p, millivolts);
+}
+
 String statsJson() {
   JsonDocument doc;
   doc["uptime"] = (uint32_t)((millis() - startMs_) / 1000);
@@ -258,6 +322,55 @@ String statsJson() {
     o["type"] = recent_[i].type;
     o["detail"] = recent_[i].detail;
     o["value"] = recent_[i].val;
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String powerJson() {
+  JsonDocument doc;
+  JsonArray a = doc["power"].to<JsonArray>();
+  // The tail of the binary file: the history survives the reboots, and reading
+  // 1.4 KB is instant (no parse of the CSV).
+  bool fromFile = false;
+  if (useSd_) {
+    File f = SD_MMC.open(PWR_FILE, FILE_READ);
+    if (f) {
+      const uint32_t sz = f.size();
+      const uint32_t total = sz / PWR_REC;
+      uint32_t n = total < (uint32_t)NPWR ? total : (uint32_t)NPWR;
+      if (n) {
+        if (sz > n * PWR_REC) f.seek(sz - n * PWR_REC);
+        uint8_t b[PWR_REC];
+        for (uint32_t i = 0; i < n && f.read(b, PWR_REC) == PWR_REC; i++) {
+          JsonObject o = a.add<JsonObject>();
+          o["up"] = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+          o["ma"] = (int16_t)((uint16_t)b[4] | ((uint16_t)b[5] << 8));
+          o["mv"] = (uint16_t)((uint16_t)b[6] | ((uint16_t)b[7] << 8));
+          o["pct"] = b[8];
+          o["usb"] = (b[9] & 1) != 0;
+          o["chg"] = (b[9] & 2) != 0;
+        }
+        fromFile = n > 0;
+      }
+      f.close();
+    }
+  }
+  if (fromFile) {
+    String out;
+    serializeJson(doc, out);
+    return out;
+  }
+  // No SD (or no file yet): the live ring.
+  for (int k = 0; k < pwrN_; k++) {
+    int i = (pwrHead_ - pwrN_ + k + NPWR * 2) % NPWR;
+    JsonObject o = a.add<JsonObject>();
+    o["up"] = pwr_[i].up;
+    o["pct"] = pwr_[i].pct;
+    o["ma"] = pwr_[i].ma;
+    o["usb"] = (pwr_[i].flags & 1) != 0;
+    o["chg"] = (pwr_[i].flags & 2) != 0;
   }
   String out;
   serializeJson(doc, out);

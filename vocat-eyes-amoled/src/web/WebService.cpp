@@ -26,6 +26,7 @@
 #include "../audio/AudioIo.h"
 #include "../audio/Player.h"
 #include "../audio/Codec.h"
+#include "../audio/Spectrum.h"
 #include "../voice/GeminiLive.h"
 #include "ChartJs.h"
 #include "../../secrets.h"
@@ -34,17 +35,6 @@
 
 static WebServer *server = nullptr;
 static Sensors *sensors_ = nullptr;
-
-// One connection at a time, on purpose. The library accepts up to four clients
-// (four sockets, four sets of buffers) and serves one request at a time anyway:
-// the others only cost memory. With a backlog of one the browser's second socket
-// is refused and retried after the first answer, so the footprint stays flat.
-class SingleClientServer : public WebServer {
- public:
-  explicit SingleClientServer(int port) : WebServer(port) {
-    _server = NetworkServer((uint16_t)port, 1);
-  }
-};
 static GeminiLive *gemini_ = nullptr;
 static Codec *codec_ = nullptr;
 static Player *player_ = nullptr;
@@ -525,6 +515,7 @@ static void handleRoot() {
   NetActivity::wifi();
 
   if (!server) return;
+  server->client().setNoDelay(true);  // 33 KB of HTML: no Nagle, no 60 ms per packet
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->sendHeader("Connection", "close");  // one socket per request, no keep-alive
   server->send_P(200, "text/html", kHtmlPage);
@@ -532,6 +523,7 @@ static void handleRoot() {
 
 static void handleChartJs() {
   if (!server) return;
+  server->client().setNoDelay(true);
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->sendHeader("Connection", "close");
   server->send_P(200, "text/javascript", kChartJs);
@@ -584,11 +576,17 @@ static void handleApiStats() {
 
 static void handleApiStatsExport() {
   NetActivity::wifi();
-
   if (!server) return;
   String csv = Metrics::historyCsv();
   server->sendHeader("Content-Disposition", "attachment; filename=\"metrics.csv\"");
   server->send(200, "text/csv", csv);
+}
+
+// The power history: battery %, mA, USB and charging, oldest first (20 minutes).
+static void handleApiPower() {
+  NetActivity::wifi();
+  if (!server) return;
+  sendJson(200, Metrics::powerJson());
 }
 
 // ---- SD file manager -----------------------------------------------------------------
@@ -1445,6 +1443,7 @@ static void musicTask(void *arg) {
       outBuf[outN++] = (int16_t)iv;
       if (outN == 512) {
         player_->push16k(outBuf, 512);
+        Spectrum::push(outBuf, 512);  // the glass draws what you hear
         outN = 0;
       }
       k++;
@@ -2030,7 +2029,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   gemini_ = gemini;
   codec_ = codec;
   player_ = player;
-  server = new SingleClientServer(80);
+  // The library serves one request at a time (a browser opens several sockets: the
+  // others wait in the backlog, they are not refused). 'Connection: close' keeps the
+  // sockets from staying idle between one request and the next.
+  server = new WebServer(80);
+  Spectrum::begin();  // the player's spectrogram has to be zero before the first song
 
   if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
   migrateToSd();
@@ -2039,6 +2042,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/app/chart.umd.min.js", handleChartJs);
   server->on("/api/info", handleApiInfo);
   server->on("/api/stats", handleApiStats);
+  server->on("/api/power", handleApiPower);
   server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/fs/list", handleFsList);
   server->on("/api/fs/upload", HTTP_POST, handleFsUploadDone, handleFsUploadChunk);
@@ -2366,6 +2370,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <div class="kpi"><b id="kRssi">-</b><span>wi-fi</span></div>
       <div class="kpi"><b id="kSd">-</b><span>storage</span></div>
       <div class="kpi"><b id="kTop">-</b><span>volto top</span></div>
+      <div class="kpi"><b id="kPwr">-</b><span>pila</span></div>
     </div>
     <div class="panel">
       <h2>Attività per minuto</h2>
@@ -2382,6 +2387,10 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div class="panel">
       <h2>Volti più frequenti</h2>
       <div class="chartBox"><canvas id="chFaces"></canvas></div>
+    </div>
+    <div class="panel wide">
+      <h2>Potenza (ultimi 20 min)</h2>
+      <div class="chartBox" style="height:220px"><canvas id="chPwr"></canvas></div>
     </div>
     <div class="panel wide">
       <h2>Ultimi eventi</h2>
@@ -2582,8 +2591,7 @@ async function loadList(){
 }
 async function play(n){const v=+((document.getElementById('playVol')||{}).value||60);try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,volume:v})});flash();}catch(e){}}
 async function del(n){const base=n.replace(/\.[^.]+$/,'');if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:base})});loadList();}catch(e){}}
-let chTypes=null, chFaces=null;
-let chTypes=null, chFaces=null, chTime=null, chBar=null;
+let chTypes=null, chFaces=null, chTime=null, chBar=null, chPwr=null;
 function fmtUp(s){ s=+s||0; if(s>=3600) return Math.floor(s/3600)+'h '+String(Math.floor(s%3600/60)).padStart(2,'0')+'m'; if(s>=60) return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; return s+'s'; }
 async function loadStats(){
   let d; try{ d=await (await fetch('/api/stats')).json(); }catch(e){ return; }
@@ -2607,6 +2615,20 @@ async function loadStats(){
     if(chFaces) chFaces.destroy();
     chFaces=new Chart(document.getElementById('chFaces'),{type:'bar',data:{labels:top.map(t=>t.name),datasets:[{data:top.map(t=>t.count),backgroundColor:'#3a7bd5',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
   }
+  // Power history: the battery and the current of the last 20 minutes.
+  try {
+    const pd = await (await fetch('/api/power')).json();
+    const P = pd.power || [];
+    const pk = document.getElementById('kPwr');
+    if (pk && P.length) { const l = P[P.length-1]; pk.textContent = l.pct + '% ' + (l.chg ? 'chg' : (l.usb ? 'usb' : 'batt')); }
+    if (window.Chart && P.length) {
+      if (chPwr) chPwr.destroy();
+      chPwr = new Chart(document.getElementById('chPwr'), { data: { labels: P.map(p=>fmtUp(p.up)), datasets: [
+        { type:'line', label:'batteria %', data:P.map(p=>p.pct), borderColor:'#3ab5a0', backgroundColor:'#3ab5a0', yAxisID:'y', tension:0.3, pointRadius:0 },
+        { type:'bar', label:'mA', data:P.map(p=>p.ma), backgroundColor:'#3a7bd5', yAxisID:'y1' }
+      ] }, options:{ plugins:{ legend:{ labels:{ color:'#e8edf5' } } }, scales:{ x:{ ticks:{ color:'#9fb0c8', maxTicksLimit:8 }, grid:{ display:false } }, y:{ position:'left', ticks:{ color:'#3ab5a0' }, grid:{ color:'#232a36' } }, y1:{ position:'right', ticks:{ color:'#9fb0c8' }, grid:{ display:false } } }, maintainAspectRatio:false } });
+    }
+  } catch(e) {}
   const rc=document.getElementById('recent'); if(!rc) return;
   rc.innerHTML='';
   (d.recent||[]).forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm"><b>'+e.up+'s</b> '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });

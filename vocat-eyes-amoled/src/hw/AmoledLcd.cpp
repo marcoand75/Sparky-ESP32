@@ -49,6 +49,7 @@ bool AmoledLcd::decodeThumb(const uint8_t *, size_t, uint16_t *, int, int, int *
 #else
 // ---- The robot: Arduino_GFX drives the CO5300 through the QSPI bus -------------------
 #include <Arduino_GFX_Library.h>
+#include <SD_MMC.h>
 
 namespace {
 Arduino_DataBus *bus = nullptr;
@@ -251,6 +252,8 @@ bool AmoledLcd::drawJpg(const uint8_t *data, size_t len) {
 // Decode the album art small enough to sit in a corner of a page. The decode is
 // the expensive part (tens of ms for a large cover), so the caller caches the
 // result and only asks again when the track changes.
+static bool decodeAndFit(uint16_t *dst, int dstW, int dstH, int *imgW, int *imgH);
+
 bool AmoledLcd::decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH, int *imgW,
                             int *imgH) {
   if (!data || !len || !dst || dstW <= 0 || dstH <= 0) return false;
@@ -264,6 +267,60 @@ bool AmoledLcd::decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int 
   }
   memset(jpgFrame, 0, (size_t)SCREEN_W * SCREEN_H * 2);
   if (!jpegDec->openRAM((uint8_t *)data, (int)len, jpegDraw)) return false;
+  return decodeAndFit(dst, dstW, dstH, imgW, imgH);
+}
+
+// ---- the file path: no whole-JPEG buffer, so a 20 MB photo decodes too --------
+// JPEGDEC reads and seeks in blocks: the SD gives them, the audio decoder keeps its
+// turn between one block and the next, and the glass does not freeze.
+static File jpgFile;
+static uint32_t jpgMark = 0;
+
+static void *jpegOpenCb(const char *name, int32_t *size) {
+  jpgFile = SD_MMC.open(name);
+  if (!jpgFile) return nullptr;
+  *size = (int32_t)jpgFile.size();
+  jpgMark = millis();
+  return &jpgFile;
+}
+
+static void jpegCloseCb(void *h) {
+  (void)h;
+  if (jpgFile) jpgFile.close();
+}
+
+static int32_t jpegReadCb(JPEGFILE *p, uint8_t *buf, int32_t len) {
+  (void)p;
+  if (!jpgFile) return 0;
+  int32_t n = (int32_t)jpgFile.read(buf, len);
+  if ((uint32_t)(millis() - jpgMark) >= 8) {
+    jpgMark = millis();
+    yield();
+  }
+  return n;
+}
+
+static int32_t jpegSeekCb(JPEGFILE *p, int32_t pos) {
+  (void)p;
+  if (!jpgFile) return -1;
+  return jpgFile.seek(pos) ? pos : -1;
+}
+
+bool AmoledLcd::decodeFile(const char *path, uint16_t *dst, int dstW, int dstH, int *imgW, int *imgH) {
+  if (!path || !*path || !dst || dstW <= 0 || dstH <= 0) return false;
+  if (!jpegDec) jpegDec = new JPEGDEC();
+  if (!jpgFrame) {
+    jpgFrame = (uint16_t *)ps_malloc((size_t)SCREEN_W * SCREEN_H * 2);
+    if (!jpgFrame) return false;
+  }
+  memset(jpgFrame, 0, (size_t)SCREEN_W * SCREEN_H * 2);
+  if (!jpegDec->open(path, jpegOpenCb, jpegCloseCb, jpegReadCb, jpegSeekCb, jpegDraw)) {
+    if (jpgFile) jpgFile.close();
+    return false;
+  }
+  return decodeAndFit(dst, dstW, dstH, imgW, imgH);
+}
+static bool decodeAndFit(uint16_t *dst, int dstW, int dstH, int *imgW, int *imgH) {
   int w = jpegDec->getWidth(), h = jpegDec->getHeight();
   int scale = 0;  // 0 = no downscale
   if (w > SCREEN_W || h > SCREEN_H) {

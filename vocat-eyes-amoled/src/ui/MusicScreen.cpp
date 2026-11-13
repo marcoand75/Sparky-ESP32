@@ -8,6 +8,7 @@
 #include "../../Config.h"
 #include "../hw/AmoledLcd.h"
 #include "../web/WebService.h"
+#include "../audio/Spectrum.h"
 #include "Settings.h"
 #include "UiKit.h"
 #include "UiTheme.h"
@@ -64,6 +65,7 @@ void MusicScreen::close() {
 
 void MusicScreen::open() {
   open_ = true;
+  coverFull_ = false;
   clearEndedFlag();
   int cur = currentIndex();
   if (cur >= 0) {
@@ -91,6 +93,168 @@ void MusicScreen::play(int index) {
     gThumbOf[0] = 0;  // force the cover of the new song
     gThumbValid = false;
   }
+}
+
+// ---- the full screen cover: a bigger copy of the art, kept on the SD -----------
+// The player thumbnail is 56x56 (6 KB): on the whole glass it would be a blur. The
+// full screen view wants 128x128, which is a one-time decode of the cover JPEG
+// (slices + yield, the audio keeps playing) cached as <base>.big.
+constexpr int BIG = 128;
+uint16_t *gB = nullptr;  // PSRAM: 184*184*2 = 67 KB
+bool gBValid = false;
+char gBOf[96] = {0};
+
+static void bigPathOf(const char *cover, char *out, int n) {
+  int dot = (int)strlen(cover);
+  while (dot > 0 && cover[dot - 1] != '.') dot--;
+  if (dot <= 0)
+    snprintf(out, n, "%s.big", cover);
+  else
+    snprintf(out, n, "%.*s.big", dot, cover);
+}
+
+static void bigWrite(const char *path) {
+  File o = SD_MMC.open(path, "w");
+  if (!o) return;
+  uint8_t h[8] = {'V', 'T', 'H', '3', (uint8_t)(BIG & 0xff), (uint8_t)(BIG >> 8), (uint8_t)(BIG & 0xff),
+                  (uint8_t)(BIG >> 8)};
+  if (o.write(h, 8) != 8) {
+    o.close();
+    return;
+  }
+  const size_t need = (size_t)BIG * BIG * 2;
+  const uint8_t *p = (const uint8_t *)gB;
+  size_t w = 0;
+  uint32_t mark = millis();
+  while (w < need) {
+    size_t c = need - w;
+    if (c > 8192) c = 8192;
+    size_t n = o.write(p + w, c);
+    if (!n) break;
+    w += n;
+    if ((uint32_t)(millis() - mark) >= 8) {
+      mark = millis();
+      yield();
+    }
+  }
+  o.close();
+}
+
+void MusicScreen::ensureBig() {
+  const char *cover = WebService::coverPath();
+  if (!cover || !cover[0]) return;
+  if (gBOf[0] && !strcmp(cover, gBOf)) return;  // already done (or given up)
+  gBValid = false;
+  snprintf(gBOf, sizeof(gBOf), "%s", cover);
+  if (!gB) {
+    gB = (uint16_t *)ps_malloc((size_t)BIG * BIG * 2);
+    if (!gB) return;
+  }
+  int dot = (int)strlen(cover);
+  while (dot > 0 && cover[dot - 1] != '.') dot--;
+  if (dot <= 0) return;
+  char big[96];
+  bigPathOf(cover, big, sizeof(big));
+
+  File f = SD_MMC.open(big);
+  if (f) {
+    uint8_t hdr[8];
+    if (f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH3", 4)) {
+      int w = hdr[4] | (hdr[5] << 8), h = hdr[6] | (hdr[7] << 8);
+      size_t need = (size_t)w * h * 2;
+      if (w == BIG && h == BIG && need <= (size_t)BIG * BIG * 2) {
+        memset(gB, 0, (size_t)BIG * BIG * 2);
+        gBValid = f.read((uint8_t *)gB, need) == need;
+      }
+    }
+    f.close();
+    if (gBValid) return;
+  }
+
+  File j = SD_MMC.open(cover);
+  if (!j) return;
+  uint32_t len = j.size();
+  if (len == 0 || len > 512u * 1024) {
+    j.close();
+    return;
+  }
+  uint8_t *buf = (uint8_t *)ps_malloc(len);
+  if (!buf) {
+    j.close();
+    return;
+  }
+  size_t rd = 0;
+  uint32_t mark = millis();
+  while (rd < len) {
+    size_t want = len - rd;
+    if (want > 8192) want = 8192;
+    size_t n = j.read(buf + rd, want);
+    if (!n) break;
+    rd += n;
+    if ((uint32_t)(millis() - mark) >= 6) {
+      mark = millis();
+      yield();
+    }
+  }
+  j.close();
+  if (rd == len) {
+    int dw = 0, dh = 0;
+    if (AmoledLcd::decodeThumb(buf, rd, gB, BIG, BIG, &dw, &dh)) gBValid = true;
+    if (gBValid) bigWrite(big);
+  }
+  free(buf);
+  Serial.printf("music: big cover %s\n", gBValid ? "ok" : "failed");
+}
+
+// The cover full screen: the square art on top, the live spectrogram in the space
+// The spectrogram: 20 bands x 40 columns, the newest on the right. It is the only
+// thing that moves in the full screen cover, so it is the only thing pushed.
+void MusicScreen::drawSpectrogram(Canvas &c) {
+  const float top = Canvas::fromPxY(0);   // -44.9
+  const float sy = top + 128.0f;          // 83.1 FU, under the square cover
+  const float sh = 111.0f - sy;           // 27.9 FU = 80 px
+  c.fillRect(0.0f, sy, UiTheme::W, sh, Paint(UiTheme::BG));
+  uint8_t hist[Spectrum::BANDS * Spectrum::COLS];
+  Spectrum::history(hist);
+  const int head = Spectrum::head();
+  const int rows = Spectrum::BANDS, cols = Spectrum::COLS;
+  const int cellW = SCREEN_W / cols;             // 368/40 = 9 px
+  const int cellH = (int)(sh * FU_PX + 0.5f) / rows;  // 80/20 = 4 px
+  const int y0 = (int)(sy * FU_PX + 0.5f);
+  for (int b = 0; b < rows; b++) {
+    for (int i = 0; i < cols; i++) {
+      const uint8_t v = hist[b * cols + (head + i) % cols];
+      if (v < 10) continue;
+      const int r = v >= 128 ? 255 : v * 2;
+      const int g = v >= 128 ? 255 - (v - 128) * 2 : v * 2;
+      c.fillRectPx(i * cellW, y0 + (rows - 1 - b) * cellH, cellW, cellH, rgb(r, g, 0), 1.0f);
+    }
+  }
+}
+
+// The cover full screen: the square art on top, the spectrogram in the space it
+// leaves at the bottom. A tap closes it (see update()). The cover is drawn once,
+// the spectrogram on every frame.
+void MusicScreen::drawCoverFull(Canvas &c) {
+  if (coverDrawn_) {
+    drawSpectrogram(c);
+    return;
+  }
+  coverDrawn_ = true;
+  const float top = Canvas::fromPxY(0);  // -44.9, the top of the panel
+  const float side = 128.0f;             // the cover is square, full width
+  if (gBValid && gB)
+    c.blit565(0.0f, top, side, side, gB, BIG, BIG);
+  else {
+    c.fillRect(0.0f, top, side, side, Paint(UiTheme::ROW));
+    UiKit::icon(c, UiKit::ICON_MUSIC, side * 0.5f, top + side * 0.5f, 14.0f, UiTheme::ACCENT, 0.8f);
+  }
+  // The title, over the bottom of the cover: it is what you are looking at.
+  char title[48];
+  titleAt(index_, title, sizeof(title));
+  c.fillRect(0.0f, top + side - 10.0f, UiTheme::W, 10.0f, Paint(UiTheme::BG, 0.55f));
+  c.textCentered(UiTheme::W * 0.5f, top + side - 9.0f, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  drawSpectrogram(c);
 }
 
 int MusicScreen::pickNext(int step) {
@@ -155,14 +319,32 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
 
   if (s.gesture != G_TAP) return;
 
+  // The full screen cover: a tap anywhere closes it.
+  if (coverFull_) {
+    coverFull_ = false;
+    coverDrawn_ = false;
+    drawn_ = false;
+    return;
+  }
+
+  // The cover goes full screen (the spectrogram starts with it).
+  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::MARGIN + 40.0f && s.gestureY >= -6.0f &&
+      s.gestureY <= 34.0f) {
+    coverFull_ = true;
+    coverDrawn_ = false;
+    drawn_ = false;
+    ensureBig();
+    return;
+  }
+
   // Close (the cross in the header) and the mode chip are the two controls of
   // this page: everything else is the three on-glass buttons.
   if (s.gestureX >= 110.0f && s.gestureY >= UiTheme::TOP && s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
     close();
     return;
   }
-  const float chipX = 48.0f;
-  const float chipY = -9.0f;
+  const float chipX = 50.0f;
+  const float chipY = 8.0f;
   if (s.gestureX >= chipX && s.gestureX <= chipX + 56.0f && s.gestureY >= chipY && s.gestureY <= chipY + 13.0f) {
     setShuffle(!shuffle_);
   }
@@ -237,6 +419,23 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
     return;
   }
   gThumbValid = AmoledLcd::decodeThumb(buf, rd, gThumb, THUMB, THUMB);
+  // The full screen cover: the same JPEG at 128x128, decoded while the buffer is
+  // already in hand. Opening the big view then costs a 32 KB read, not a decode on
+  // the glass (which froze the frame for seconds).
+  if (gThumbValid) {
+    if (!gB) gB = (uint16_t *)ps_malloc((size_t)BIG * BIG * 2);
+    if (gB) {
+      int bw = 0, bh = 0;
+      if (AmoledLcd::decodeThumb(buf, rd, gB, BIG, BIG, &bw, &bh)) {
+        char big[96];
+        bigPathOf(cover, big, sizeof(big));
+        gBOf[0] = 0;
+        snprintf(gBOf, sizeof(gBOf), "%s", cover);
+        gBValid = true;
+        bigWrite(big);
+      }
+    }
+  }
   free(buf);
   if (!gThumbValid) return;
 
@@ -276,14 +475,20 @@ void MusicScreen::titleAt(int index, char *out, int n) const {
     snprintf(out, n, "%s", name);
   }
 }
-
 void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
+  // The full screen cover: the art on the whole width, the live spectrogram in the
+  // space it leaves at the bottom. A tap closes it (see update()).
+  if (coverFull_) {
+    drawCoverFull(c);
+    return;
+  }
+
   int count = WebService::musicCount();
   bool playing = WebService::musicIsPlaying();
   bool paused = WebService::musicIsPaused();
   int vol = cfg_ ? cfg_->mp3Volume : 0;
 
-  // Title first: the full redraw also depends on it (the tag arrives from the
+  // The title first: the full redraw also depends on it (the tag arrives from the
   // decoder task a moment after the song starts).
   char title[48];
   titleAt(index_, title, sizeof(title));
@@ -297,10 +502,10 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
   const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
   const float titleY = headerEnd + 2.0f;                     // the song title, at the top
-  const float cov = 28.0f;
-  const float cy0 = titleY + 18.0f;   // the cover, under the title
-  const float py = cy0 + cov + 2.0f;  // progress bar, under the cover
-  const float vy = py + 13.0f;        // volume, clear of the times
+  const float cov = 40.0f;                                   // the art, big: tap it for full screen
+  const float cy0 = -6.0f;                                   // the cover, under the title
+  const float py = 38.0f;                                    // progress, under the cover
+  const float vy = 52.0f;                                    // volume, clear of the times
 
   if (full) {
     UiKit::beginPage(c);
@@ -331,7 +536,7 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     c.text(x, titleY, l1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
     if (l2[0]) c.text(x, titleY + 8.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 
-    // ---- cover
+    // ---- cover: a tap here opens the full screen view
     if (gThumbValid) {
       c.fillRoundRect(x - 1.0f, cy0 - 1.0f, cov + 2.0f, cov + 2.0f, 3.0f, Paint(UiTheme::LINE));
       c.blit565(x, cy0, cov, cov, gThumb, THUMB, THUMB);
@@ -345,10 +550,10 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     const char *state = playing ? (paused ? "pausa" : "play") : "stop";
     c.text(tx, cy0 + 2.0f, state, UiTheme::TEXT_MD,
            Paint(playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED));
-    c.fillRoundRect(tx, cy0 + 13.0f, 56.0f, 12.0f, 3.0f, Paint(UiTheme::ROW));
-    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 19.0f, 3.4f,
+    c.fillRoundRect(tx, cy0 + 14.0f, 56.0f, 12.0f, 3.0f, Paint(UiTheme::ROW));
+    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 20.0f, 3.4f,
                 shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
-    c.text(tx + 13.0f, cy0 + 15.5f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
+    c.text(tx + 13.0f, cy0 + 16.5f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
            Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
 
     // ---- volume (its own, not the face one)
@@ -357,12 +562,6 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     char vt[8];
     snprintf(vt, sizeof(vt), "%d%%", vol);
     c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));
-
-    // ---- the keys, on two lines
-    c.fillRect(x, 47.0f, w, 0.4f, Paint(UiTheme::LINE));
-    c.textCentered(UiTheme::W * 0.5f, 50.0f, "centro: play   laterali: volume", UiTheme::TEXT_MD,
-                   Paint(UiTheme::MUTED, 0.9f));
-    c.textCentered(UiTheme::W * 0.5f, 57.0f, "hold: home", UiTheme::TEXT_MD, Paint(UiTheme::MUTED, 0.9f));
 
     drawn_ = true;
     dIndex_ = index_;

@@ -29,6 +29,12 @@ class MusicScreen {
   void update(const SensorState &s, uint32_t nowMs);
   void draw(Canvas &c, uint32_t nowMs);
   void invalidate() { drawn_ = false; }  // the volume changed elsewhere (web)
+  void toggleCover() {
+    coverFull_ = !coverFull_;
+    coverDrawn_ = false;
+    drawn_ = false;
+    if (coverFull_) ensureBig();
+  }
 
   // On-glass buttons.
   void prev();
@@ -44,6 +50,9 @@ class MusicScreen {
   void skip(int step);
   void clearEndedFlag();
   void ensureLoaded(uint32_t nowMs);  // reads the cached thumbnail, once per song
+  void ensureBig();                   // the 184x184 cover for the full screen view
+  void drawCoverFull(Canvas &c);      // the cover full screen + the live spectrogram
+  void drawSpectrogram(Canvas &c);   // the only thing that moves, pushed alone
   // Title of a song: the ID3 tag when there is one, the file name (without the
   // extension) otherwise. The tag is read once, when the song is loaded.
   void titleAt(int index, char *out, int n) const;
@@ -59,6 +68,8 @@ class MusicScreen {
   uint32_t lastTry_ = 0;   // when the thumbnail cache was last looked for
   // The page is drawn in two parts: the static furniture once, the progress on
   // every frame. Redrawing everything 7 times a second is what made the glass lag.
+  bool coverFull_ = false;    // the cover full screen with the spectrogram
+  bool coverDrawn_ = false;   // the cover is blitted once per visit
   bool drawn_ = false;
   int dIndex_ = -1, dCount_ = -1, dVol_ = -1;
   bool dPlay_ = false, dPause_ = false, dShuffle_ = false;

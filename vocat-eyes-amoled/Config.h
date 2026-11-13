@@ -56,6 +56,12 @@
 #define PMU_ADDR          0x34  // AXP2101 default address
 #define PMU_SDA           PIN_I2C_SDA
 #define PMU_SCL           PIN_I2C_SCL
+// The PMU is read at 1 Hz: the ADC settles in ~100 ms and the bus is shared with
+// the touch, so reading it on every frame is what made it "always none".
+#define PWR_PERIOD_MS     1000
+#define PWR_BTN_PERIOD_MS  100   // the side button is a human event, 10 Hz is plenty
+#define POWER_LOG_MS     10000  // a power sample in the CSV every 10 s
+#define MOTION_PERIOD_MS   5000  // the IMU magnitude in the tracker, every 5 s
 
 // ---- RTC (PCF85063A on I2C) ------------------------------------------------------
 #define RTC_ADDR          0x51  // PCF85063A default address

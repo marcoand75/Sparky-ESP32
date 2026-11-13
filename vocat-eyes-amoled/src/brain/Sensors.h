@@ -89,6 +89,7 @@ class Sensors {
  private:
   SensorState state_;
   uint32_t lastPollMs_ = 0;
+  uint32_t lastPwrMs_ = 0;   // the PMU is polled at PWR_PERIOD_MS, not per frame
 
   // Latches filled by the audio task (Listener) and consumed by poll() in the
   // main task. Without these the per-frame "clear" in poll() erased the events

@@ -35,7 +35,7 @@ class GalleryScreen {
   static const int MAXF = 64;
   // The preview: half of the view, an 80 KB RGB565 copy of the photo kept on the SD.
   static const int PVIEW_W = 184;
-  static const int PVIEW_H = 163;
+  static const int PVIEW_H = 224;
 
   void scan();
   bool load(int index);

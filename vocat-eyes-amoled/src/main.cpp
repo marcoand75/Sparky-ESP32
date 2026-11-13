@@ -171,12 +171,16 @@ static void runCommand(char *line) {
     WebService::musicProgress(pos, dur);
     Serial.printf("mstat: playing=%d paused=%d %u/%u s '%s'\n", (int)WebService::musicIsPlaying(),
                   (int)WebService::musicIsPaused(), (unsigned)pos, (unsigned)dur, WebService::nowPlaying());
+  } else if (!strcmp(line, "pmu")) {
+    hwPmuDump();
   } else if (!strcmp(line, "gallery")) {
     galleryScreen.open();
   } else if (!strcmp(line, "music")) {
     musicScreen.open();  // the MP3 player
   } else if (!strcmp(line, "mtoggle")) {
     musicScreen.toggle();  // play / pause
+  } else if (!strcmp(line, "mcover")) {
+    musicScreen.toggleCover();  // the cover full screen with the spectrogram
   } else if (!strcmp(line, "mnext")) {
     musicScreen.next();
   } else if (!strcmp(line, "csv")) {
@@ -727,6 +731,24 @@ void loop() {
   sensors.update(now);
   Perf::add(Perf::S_SENSORS, micros() - _ps);
   const SensorState &s = sensors.state();
+
+  // Power history: one sample every 10 s, plus one immediately when the USB or the
+  // charging state changes (that is the event worth keeping). The PMU is already
+  // read at 1 Hz by the sensors, so this is free.
+  {
+    static uint32_t lastPowerMs = 0;
+    static int8_t lastUsb = -1, lastChg = -1;
+    int8_t usb = s.battery.usbPresent ? 1 : 0;
+    int8_t chg = s.battery.charging ? 1 : 0;
+    bool changed = (usb != lastUsb) || (chg != lastChg);
+    if (changed || lastPowerMs == 0 || (uint32_t)(now - lastPowerMs) >= POWER_LOG_MS) {
+      lastPowerMs = now;
+      lastUsb = usb;
+      lastChg = chg;
+      Metrics::logPower((uint32_t)(millis() / 1000), s.battery.percent, s.battery.milliamps,
+                        s.battery.usbPresent, s.battery.charging, s.battery.millivolts);
+    }
+  }
   // The web page started an MP3: the on-glass player takes over. It opens once per
   // start, so closing it does not bring it back while the song goes on.
   static bool wasMusic = false;

@@ -24,6 +24,16 @@ void Sensors::begin() {
   imu.begin();
   rtc.begin();
   touch.begin();
+  battery.begin();
+
+  // One PMU read at boot: if the fuel gauge answers we see it in the log, if it
+  // does not the battery simply stays 'none' (no hang, no retry storm).
+  {
+    BatteryState bs = battery.read();
+    state_.battery = bs;
+    Serial.printf("pmu: %s %u%% %umV %d mA %s%s\n", bs.valid ? "ok" : "none", bs.percent, bs.millivolts,
+                  bs.milliamps, bs.charging ? "charging" : "-", bs.usbPresent ? " usb" : "");
+  }
 
   // initial clock read
   ClockTime t = rtc.read();
@@ -37,15 +47,15 @@ void Sensors::begin() {
 }
 
 void Sensors::poll() {
-  // Battery
-  // No PMU on this board: five I2C transactions per frame for a 'none'.
-  BatteryState bs;
-  state_.battery.valid = bs.valid;
-  state_.battery.charging = bs.charging;
-  state_.battery.percent = bs.percent;
-  state_.battery.millivolts = bs.millivolts;
-  state_.battery.milliamps = bs.milliamps;
-  state_.battery.low = bs.percent <= BATTERY_LOW_PCT && !bs.charging;
+  // Battery and power: the PMU is there (it answers at 0x34) but its ADC is slow
+  // and the bus is shared with the touch, so it is read once a second, not on every
+  // frame. The five transactions per frame were the "none" of the old comment.
+  if ((uint32_t)(millis() - lastPwrMs_) >= PWR_PERIOD_MS) {
+    lastPwrMs_ = millis();
+    BatteryState bs = battery.read();
+    state_.battery = bs;
+    state_.battery.low = bs.percent <= BATTERY_LOW_PCT && !bs.charging;
+  }
 
   // IMU
   ImuData imuData;
@@ -58,6 +68,15 @@ void Sensors::poll() {
       state_.gyroX = imuData.gx;
       state_.gyroY = imuData.gy;
       state_.gyroZ = imuData.gz;
+      // Motion history: the magnitude of the acceleration, once every 5 s (and it
+      // is also the value the face uses to notice a shake).
+      static uint32_t lastMotionMs = 0;
+      uint32_t nowMs = millis();
+      if (lastMotionMs == 0 || (uint32_t)(nowMs - lastMotionMs) >= MOTION_PERIOD_MS) {
+        lastMotionMs = nowMs;
+        float mag = sqrtf(imuData.ax * imuData.ax + imuData.ay * imuData.ay + imuData.az * imuData.az);
+        Metrics::log("motion", "g", mag);
+      }
     }
   }
 

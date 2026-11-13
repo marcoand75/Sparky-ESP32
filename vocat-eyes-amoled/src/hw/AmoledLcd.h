@@ -24,6 +24,10 @@ class AmoledLcd {
   // `imgW/imgH` (optional) receive the size the picture occupies inside dst.
   static bool decodeThumb(const uint8_t *data, size_t len, uint16_t *dst, int dstW, int dstH, int *imgW = nullptr,
                           int *imgH = nullptr);
+  // The same, straight from the SD: no whole-JPEG buffer, so a 20 MB photo
+  // decodes too (the decoder reads and seeks in blocks).
+  static bool decodeFile(const char *path, uint16_t *dst, int dstW, int dstH, int *imgW = nullptr,
+                         int *imgH = nullptr);
   // Force the next push() to refresh every tile (clear a drawn cover).
   void invalidate() { first_ = true; }
 

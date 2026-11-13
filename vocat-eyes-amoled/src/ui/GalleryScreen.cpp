@@ -16,12 +16,12 @@
 
 namespace {
 
-// The picture is shown above the button bar: the whole width, from the top of the
-// glass to the first row of the bar.
+// The photo is always full screen: the whole panel, 368x448. The header and the
+// button bar are drawn over it on a dark strip, so nothing is wasted.
 const int VIEW_W = 368;
-const int VIEW_H = 326;
-const float VIEW_TOP_FU = Canvas::fromPxY(0);          // -44.9
-const float VIEW_H_FU = VIEW_H / FU_PX;                // 113.4
+const int VIEW_H = 448;
+const float VIEW_TOP_FU = Canvas::fromPxY(0);          // -44.9, the top of the panel
+const float VIEW_H_FU = VIEW_H / FU_PX;                // 155.8, the whole glass
 const float ZOOM_LEVELS[] = {1.0f, 2.0f, 3.0f, 4.0f};
 const int ZOOM_N = 4;
 
@@ -204,36 +204,16 @@ bool GalleryScreen::load(int index) {
     return false;
   }
   uint32_t len = f.size();
-  if (len == 0 || len > 8u * 1024 * 1024) {
-    f.close();
-    failed_ = true;
-    snprintf(fail_, sizeof(fail_), "file troppo grande");
-    return false;
-  }
-  uint8_t *jpg = (uint8_t *)ps_malloc(len);
-  if (!jpg) {
-    f.close();
-    failed_ = true;
-    snprintf(fail_, sizeof(fail_), "memoria");
-    return false;
-  }
-  size_t rd = 0;
-  uint32_t mark = millis();
-  while (rd < len) {
-    size_t want = len - rd;
-    if (want > 16384) want = 16384;  // the SD is one-bit: short reads, and yield
-    size_t n = f.read(jpg + rd, want);
-    if (!n) break;
-    rd += n;
-    if ((uint32_t)(millis() - mark) >= 6) {
-      mark = millis();
-      yield();
-    }
-  }
   f.close();
+  if (len == 0) {
+    failed_ = true;
+    snprintf(fail_, sizeof(fail_), "file vuoto");
+    return false;
+  }
+  // No whole-file buffer and no size limit: the decoder reads the SD in blocks.
+  // This is what makes a 20 MB photo open like any other.
   int dw = 0, dh = 0;
-  bool ok = rd == len && AmoledLcd::decodeThumb(jpg, rd, buf_, VIEW_W, VIEW_H, &dw, &dh);
-  free(jpg);
+  bool ok = AmoledLcd::decodeFile(paths_[index], buf_, VIEW_W, VIEW_H, &dw, &dh);
   loaded_ = ok && dw > 0 && dh > 0;
   failed_ = !loaded_;
   if (loaded_) {
@@ -386,15 +366,18 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
 
   char counter[16];
   snprintf(counter, sizeof(counter), "%d/%d", count_ ? index_ + 1 : 0, count_);
+  // The photo is full screen: the text and the buttons go on dark strips, so they
+  // stay readable over any picture.
+  c.fillRect(0.0f, VIEW_TOP_FU, UiTheme::W, 19.5f, Paint(UiTheme::BG, 0.80f));
+  c.fillRect(0.0f, 88.0f, UiTheme::W, 23.0f, Paint(UiTheme::BG, 0.80f));
   UiKit::header(c, "FOTO", counter);
 
-  // Filename and zoom, at the bottom of the picture.
+  // Filename and zoom, just above the button bar.
   char bar[40];
   if (count_) {
     snprintf(bar, sizeof(bar), "%.18s  x%.0f", names_[index_], zoom_);
   } else {
     snprintf(bar, sizeof(bar), "-");
   }
-  c.fillRoundRect(0.0f, 55.0f, UiTheme::W, 10.0f, 0.0f, Paint(0x000000, 0.55f));
-  c.text(UiTheme::MARGIN, 56.5f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  c.text(UiTheme::MARGIN, 90.0f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 }
