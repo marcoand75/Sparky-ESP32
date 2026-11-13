@@ -1017,9 +1017,10 @@ static void handleApiSettingsPost() {
   writeNvs(server->arg("plain"));
 }
 
-// Fast path for the levels only (face volume, brightness, MP3 volume): a small
-// NVS write and an immediate apply, without reading and re-applying everything.
-// The sliders of the top bar use this on every change.
+// Fast path for the levels only (face volume, brightness, MP3 volume): the values are
+// applied to the running firmware immediately, then persisted once through Config
+// (NVS + /config.json), without reading and re-applying everything.
+// The sliders of the top bar use this on every change (the page debounces).
 static void handleApiLevels() {
   NetActivity::wifi();
   JsonDocument doc;
@@ -1028,27 +1029,29 @@ static void handleApiLevels() {
     return;
   }
   bool any = false;
-  Preferences p;
-  if (!p.begin("cfg", false)) {
-    sendJson(500, "{\"ok\":false,\"error\":\"NVS unavailable\"}");
-    return;
-  }
+  Settings s = readSettings();
   if (doc["volume"].is<int>()) {
-    p.putUChar("vol", (uint8_t)constrain(doc["volume"].as<int>(), 0, 100));
+    s.volume = (uint8_t)constrain(doc["volume"].as<int>(), 0, 100);
     any = true;
   }
   if (doc["brightness"].is<int>()) {
-    p.putUChar("bright", (uint8_t)constrain(doc["brightness"].as<int>(), 20, 100));
+    s.brightness = (uint8_t)constrain(doc["brightness"].as<int>(), 20, 100);
     any = true;
   }
   if (doc["mp3Volume"].is<int>()) {
-    p.putUChar("mp3vol", (uint8_t)constrain(doc["mp3Volume"].as<int>(), 0, 100));
+    s.mp3Volume = (uint8_t)constrain(doc["mp3Volume"].as<int>(), 0, 100);
     any = true;
   }
-  p.end();
-  gSettingsCacheVer = 0xFFFFFFFFu;  // the sliders changed NVS
-  if (levelsApply_) levelsApply_(readSettings());
-  sendJson(any ? 200 : 400, any ? "{\"ok\":true}" : "{\"ok\":false}");
+  if (!any) {
+    sendJson(400, "{\"ok\":false}");
+    return;
+  }
+  // Apply first (the glass must react on this frame), then persist: the SD write can
+  // take a few ms and must not delay the volume the user is dragging.
+  if (levelsApply_) levelsApply_(s);
+  Config::save(s);
+  gSettingsCacheVer = 0xFFFFFFFFu;  // NVS and the SD changed: the cache re-reads
+  sendJson(200, "{\"ok\":true}");
 }
 
 static void handleApiAudioList() {
@@ -2337,8 +2340,41 @@ static Listener *listener_ = nullptr;
 
 // The voice and the chat run in their own task, but only when they are used: the two
 // stacks are 44 KB of internal RAM, and Gemini Live cannot get its 30 KB contiguous
-// block while they are resident. Created on the first request, never destroyed (the
-// assistant is used again and again: a task is cheaper than a repeated TLS setup).
+// block while they are resident. Created on the first request and released by the loop
+// after a minute of inactivity (see WebService::poll): a conversation is short, and the
+// stack goes back to the heap.
+const uint32_t IDLE_EXIT_MS = 60000UL;
+static uint32_t gVoiceIdleSince = 0;  // when the voice task last had nothing to do
+static uint32_t gChatIdleSince = 0;
+
+// The loop is the only owner of the two handles: it deletes an idle task, the task
+// never deletes itself (a task that removes itself while a request is arriving loses
+// the request: the producer would find a stale handle and the work would never run).
+static void reapIdleTasks(uint32_t now) {
+  if (gVoiceTask && !gVoice.busy) {
+    if (!gVoiceIdleSince) gVoiceIdleSince = now;
+    else if (now - gVoiceIdleSince >= IDLE_EXIT_MS) {
+      Serial.println("voice: idle, task released");
+      vTaskDelete(gVoiceTask);
+      gVoiceTask = nullptr;
+      gVoiceIdleSince = 0;
+    }
+  } else {
+    gVoiceIdleSince = 0;
+  }
+  if (gChatTask && !gChat.busy) {
+    if (!gChatIdleSince) gChatIdleSince = now;
+    else if (now - gChatIdleSince >= IDLE_EXIT_MS) {
+      Serial.println("chat: idle, task released");
+      vTaskDelete(gChatTask);
+      gChatTask = nullptr;
+      gChatIdleSince = 0;
+    }
+  } else {
+    gChatIdleSince = 0;
+  }
+}
+
 static void voiceTaskStart() {
   if (gVoiceTask) return;
   if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 20480, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
@@ -3150,7 +3186,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
 }
 
 void WebService::poll(Sensors *sensors, uint32_t nowMs) {
-  (void)nowMs;
+  (void)sensors;
+  // The assistant tasks are released here, not by the tasks themselves: the loop is
+  // the only owner of the handles, so a request arriving exactly while a task is
+  // going away cannot find a stale handle and lose the work.
+  reapIdleTasks(nowMs);
   if (server) server->handleClient();
 }
 
