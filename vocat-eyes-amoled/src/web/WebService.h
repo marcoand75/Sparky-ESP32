@@ -77,6 +77,18 @@ void setMusicVolume(uint8_t v);
 uint8_t musicVolume();
 // Title of the loaded song (ID3 TIT2) or "" (the caller falls back to the file name).
 const char *musicTitle();
+// ---- the local voice loop (the right touch button) ------------------------------
+// The same three steps as the chat page, callable from the firmware: record + STT,
+// chat with the assistant, then speak the answer. The firmware polls the state.
+void voiceSttStart();                // 4 s of the microphone -> /transcribe
+void voiceTtsStart(const String &text);  // /generate -> /audio -> the player
+void chatAsk(const String &text);    // the LM Studio (or Gemini) turn
+bool voiceBusy();
+bool voiceOk();
+const char *voiceHeard();            // the last transcription
+bool chatBusy();
+bool chatOk();
+const char *chatReply();
 // ---- photos ------------------------------------------------------------------------
 // Ask the glass to open the gallery on one picture, full screen (POST /api/photos/show).
 void showPhoto(const String &path);

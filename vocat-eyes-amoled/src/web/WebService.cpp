@@ -1867,17 +1867,33 @@ static ChatProfile activeChatProfile() {
   JsonDocument d;
   if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return p;
   JsonArray arr = d.as<JsonArray>();
+  JsonObject found;
+  bool have = false;
   for (JsonObject o : arr) {
-    if (String(o["id"] | "") != active) continue;
-    p.url = String(o["chatUrl"] | "");
-    p.key = String(o["chatKey"] | "");
-    p.model = String(o["model"] | "");
-    p.ttsUrl = String(o["ttsUrl"] | "");
-    p.ttsModel = String(o["ttsModel"] | "");
-    p.google = p.url.indexOf("googleapis") >= 0;
-    p.ok = p.url.length() > 0;
+    if (have) break;
+    if (String(o["id"] | "") == active) {
+      found = o;
+      have = true;
+    }
+  }
+  // The active id can point to a profile that was deleted or renamed: fall back to
+  // the first one instead of refusing every chat ("nessun profilo chat attivo").
+  if (!have && arr.size() > 0) {
+    found = arr[0];
+    have = true;
+  }
+  if (!have) {
+    Serial.printf("chat: no profile (active '%s', 0 profiles)\n", active.c_str());
     return p;
   }
+  p.url = String(found["chatUrl"] | "");
+  p.key = String(found["chatKey"] | "");
+  p.model = String(found["model"] | "");
+  p.ttsUrl = String(found["ttsUrl"] | "");
+  p.ttsModel = String(found["ttsModel"] | "");
+  p.google = p.url.indexOf("googleapis") >= 0;
+  p.ok = p.url.length() > 0;
+  Serial.printf("chat: profile '%s' -> %s\n", active.c_str(), p.url.c_str());
   return p;
 }
 
@@ -2133,6 +2149,8 @@ static uint8_t *gRec = nullptr;  // the WAV: 44 bytes of header + the PCM
 static volatile size_t gRecN = 0;
 static volatile bool gRecOn = false;
 
+static bool vbHttpGet(const String &base, const String &path, String &body);  // defined below
+
 static void recSink(void *, const int16_t *pcm, size_t n) {
   if (!gRecOn || !gRec) return;
   if (gRecN + n > REC_SAMPLES) n = (size_t)(REC_SAMPLES - gRecN);
@@ -2349,24 +2367,49 @@ static void voiceTtsTask(void *) {
       gVoice.busy = false;
       continue;
     }
-    // 1) ask for the generation
-    JsonDocument req;
-    req["text"] = String(gVoice.text);
-    String voice = p.ttsModel.length() ? p.ttsModel : String("Marco Andreacchio");
-    req["profile"] = voice;
-    String payload;
-    serializeJson(req, payload);
+  // 1) ask for the generation
+  // The documented endpoint is POST /generate with the voice profile id (the voices
+  // list from /profiles gives the id). /speak is kept as a fallback: it takes the
+  // profile by name, which is what the older firmware stored.
+  JsonDocument req;
+  req["text"] = String(gVoice.text);
+  String voice = p.ttsModel.length() ? p.ttsModel : String("");
+  // The setting can hold a name (the older profiles) or the profile id: /generate
+  // wants the id, so a name is looked up in /profiles.
+  if (voice.length() && voice.indexOf('-') < 0) {
     String body;
-    int code = 0;
-    String baseNoSlash = base;
-    ChatProfile pp;
-    pp.url = baseNoSlash;
-    pp.google = false;
-    if (!httpPostJson(pp, "/speak", payload, body, code)) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "speak http %d", code);
-      gVoice.busy = false;
-      continue;
+    if (vbHttpGet(base, "/profiles", body)) {
+      JsonDocument vp;
+      if (!deserializeJson(vp, body)) {
+        for (JsonObject o : vp.as<JsonArray>()) {
+          if (String(o["name"] | "") == voice) {
+            voice = String(o["id"] | "");
+            break;
+          }
+        }
+      }
     }
+  }
+  String path = "/generate";
+  if (voice.length()) {
+    req["profile_id"] = voice;
+  } else {
+    path = "/speak";
+    req["profile"] = String("Marco Andreacchio");
+  }
+  String payload;
+  serializeJson(req, payload);
+  String body;
+  int code = 0;
+  String baseNoSlash = base;
+  ChatProfile pp;
+  pp.url = baseNoSlash;
+  pp.google = false;
+  if (!httpPostJson(pp, path, payload, body, code)) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "%.10s http %d", path.c_str() + 1, code);
+    gVoice.busy = false;
+    continue;
+  }
     JsonDocument d;
     String id;
     if (deserializeJson(d, body)) {
@@ -2584,6 +2627,23 @@ static void handleAssistantVoicebox() {
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->sendHeader("Connection", "close");
   server->send(200, "application/json", body);
+}
+
+static void handleApiChatProfile() {
+  NetActivity::wifi();
+  ChatProfile p = activeChatProfile();
+  String active = nvsGet("assist", "active", "gemini");
+  String prof = nvsGet("assist", "prof", "[]");
+  JsonDocument doc;
+  doc["active"] = active;
+  doc["ok"] = p.ok;
+  doc["url"] = p.url;
+  doc["keyLen"] = (int)p.key.length();
+  doc["model"] = p.model;
+  doc["profLen"] = (int)prof.length();
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 static void handleAssistantGet() {
@@ -2817,9 +2877,13 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/stats", handleApiStats);
   server->on("/api/power", handleApiPower);
   server->on("/api/chat", HTTP_POST, handleApiChatSend);
+  server->on("/api/chat", HTTP_GET, handleApiChatSend);
   server->on("/api/chat/status", handleApiChatStatus);
+  server->on("/api/chat/profile", handleApiChatProfile);
   server->on("/api/voice/tts", HTTP_POST, handleApiVoiceTts);
+  server->on("/api/voice/tts", HTTP_GET, handleApiVoiceTts);
   server->on("/api/voice/stt", HTTP_POST, handleApiVoiceStt);
+  server->on("/api/voice/stt", HTTP_GET, handleApiVoiceStt);
   server->on("/api/voice/status", handleApiVoiceStatus);
   server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/fs/list", handleFsList);
@@ -2913,6 +2977,46 @@ bool WebService::musicPlayIndex(int i, int vol) {
   return musicPlay(gMusPaths[i], vol);
 }
 const char *WebService::musicTitle() { return gMusicTitle; }
+
+// The local voice loop, callable from the firmware (the right touch button).
+void WebService::voiceSttStart() {
+  if (gVoice.busy) return;
+  gVoice.seq++;
+  gVoice.stt = true;
+  gVoice.ok = false;
+  gVoice.err[0] = 0;
+  gVoice.heard[0] = 0;
+  gVoice.busy = true;
+}
+void WebService::voiceTtsStart(const String &text) {
+  if (gVoice.busy || !text.length()) return;
+  String t = text;
+  if (t.length() > (int)sizeof(gVoice.text) - 1) t = t.substring(0, sizeof(gVoice.text) - 1);
+  strncpy(gVoice.text, t.c_str(), sizeof(gVoice.text) - 1);
+  gVoice.text[sizeof(gVoice.text) - 1] = 0;
+  gVoice.seq++;
+  gVoice.ok = false;
+  gVoice.err[0] = 0;
+  gVoice.busy = true;
+}
+void WebService::chatAsk(const String &text) {
+  if (gChat.busy || !text.length()) return;
+  String t = text;
+  if (t.length() > (int)sizeof(gChat.ask) - 1) t = t.substring(0, sizeof(gChat.ask) - 1);
+  strncpy(gChat.ask, t.c_str(), sizeof(gChat.ask) - 1);
+  gChat.ask[sizeof(gChat.ask) - 1] = 0;
+  gChat.seq++;
+  gChat.text[0] = 0;
+  gChat.err[0] = 0;
+  gChat.ok = false;
+  gChat.busy = true;
+}
+bool WebService::voiceBusy() { return gVoice.busy; }
+bool WebService::voiceOk() { return gVoice.ok; }
+const char *WebService::voiceHeard() { return gVoice.heard; }
+bool WebService::chatBusy() { return gChat.busy; }
+bool WebService::chatOk() { return gChat.ok; }
+const char *WebService::chatReply() { return gChat.text; }
 void WebService::setMusicVolume(uint8_t v) {
   if (v > 100) v = 100;
   Settings s = readSettings();
@@ -3561,7 +3665,7 @@ async function asToggleGem(a){ await fetch('/api/assistant/'+a,{method:'POST'});
 async function vbGet(base,what){ const b=(base||'').trim(); if(!b){ alert('URL voicebox mancante'); return null; }
   try{ const r=await (await fetch('/api/assistant/voicebox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:b,what:what})})).json(); return r; }catch(e){ alert('Errore: '+e); return null; } }
 async function asLoadVoices(){ const r=await vbGet(document.getElementById('asTtsUrl').value,'profiles'); const s=document.getElementById('asTtsModel'); if(!s||!r) return; s.innerHTML='';
-  const cur=s.dataset.cur||''; (Array.isArray(r)?r:[]).forEach(v=>{ const o=document.createElement('option'); o.value=v.name||v.id; o.textContent=(v.name||v.id)+(v.language?' ('+v.language+')':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
+  const cur=s.dataset.cur||''; (Array.isArray(r)?r:[]).forEach(v=>{ const o=document.createElement('option'); o.value=v.id||v.name; o.textContent=(v.name||v.id)+(v.language?' ('+v.language+')':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
   if(!r||!r.length) alert('Nessuna voce'); }
 async function asLoadSttModels(){ const base=document.getElementById('asSttUrl').value||document.getElementById('asTtsUrl').value; const r=await vbGet(base,'models'); const s=document.getElementById('asSttModel'); if(!s||!r) return; s.innerHTML='';
   const cur=s.dataset.cur||''; const all=(r&&r.models)?r.models:(Array.isArray(r)?r:[]);
@@ -3584,9 +3688,9 @@ function screenToggle(){ const n=!_screenOn; fetch('/api/screen',{method:'POST',
 // ---- the text chat: the reply comes from the device, in the background ----------
 function chatAdd(who,text,sayable){ const el=document.getElementById('chatLog'); if(!el) return; const d=document.createElement('div'); d.className='msg '+(who==='me'?'me':'bot'); d.textContent=text; if(sayable){ const b=document.createElement('button'); b.className='say'; b.title='Ascolta questa risposta'; b.textContent='🔊'; b.onclick=()=>ttsSay(text); d.appendChild(b); } el.appendChild(d); el.scrollTop=el.scrollHeight; }
 // Reads one answer out loud with the Voicebox voice (the icon on the bubble).
-async function ttsSay(t){ const st=document.getElementById('ttsStatus'); if(st) st.textContent='genero la voce...'; try{ const r=await (await fetch('/api/voice/tts?text='+encodeURIComponent(t),{method:'POST'})).json(); if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'?'); return; } for(let i=0;i<130;i++){ await new Promise(res=>setTimeout(res,1000)); const s=await (await fetch('/api/voice/status')).json(); if(!s.busy){ if(st) st.textContent = s.ok ? 'in riproduzione' : ('errore: '+(s.error||'?')); return; } if(i%6===0&&st) st.textContent='attendo il modello...'; } if(st) st.textContent='timeout'; }catch(e){ if(st) st.textContent='errore di rete'; } }
+async function ttsSay(t){ const st=document.getElementById('ttsStatus'); if(st) st.textContent='genero la voce...'; try{ const r=await (await fetch('/api/voice/tts?text='+encodeURIComponent(t))).json(); if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'?'); return; } for(let i=0;i<130;i++){ await new Promise(res=>setTimeout(res,1000)); const s=await (await fetch('/api/voice/status')).json(); if(!s.busy){ if(st) st.textContent = s.ok ? 'in riproduzione' : ('errore: '+(s.error||'?')); return; } if(i%6===0&&st) st.textContent='attendo il modello...'; } if(st) st.textContent='timeout'; }catch(e){ if(st) st.textContent='errore di rete'; } }
 // Records 4 s and transcribes them: the heard text goes into the composer.
-async function sttRecord(){ const st=document.getElementById('ttsStatus'); if(st) st.textContent='registro 4 s...'; try{ const r=await (await fetch('/api/voice/stt',{method:'POST'})).json(); if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'?'); return; } for(let i=0;i<20;i++){ await new Promise(res=>setTimeout(res,700)); const s=await (await fetch('/api/voice/status')).json(); if(!s.busy){ if(s.ok&&s.stt){ if(st) st.textContent='trascrizione pronta'; chatAdd('me',s.stt); const ci=document.getElementById('chatText'); if(ci){ ci.value=s.stt; ci.focus(); } } else { if(st) st.textContent='errore: '+(s.error||'?'); } return; } if(st) st.textContent='registrazione '+(i+1)+'/12...'; } if(st) st.textContent='timeout'; }catch(e){ if(st) st.textContent='errore di rete'; } }
+async function sttRecord(){ const st=document.getElementById('ttsStatus'); if(st) st.textContent='registro 4 s...'; try{ const r=await (await fetch('/api/voice/stt')).json(); if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'?'); return; } for(let i=0;i<20;i++){ await new Promise(res=>setTimeout(res,700)); const s=await (await fetch('/api/voice/status')).json(); if(!s.busy){ if(s.ok&&s.stt){ if(st) st.textContent='trascrizione pronta'; chatAdd('me',s.stt); const ci=document.getElementById('chatText'); if(ci){ ci.value=s.stt; ci.focus(); } } else { if(st) st.textContent='errore: '+(s.error||'?'); } return; } if(st) st.textContent='registrazione '+(i+1)+'/12...'; } if(st) st.textContent='timeout'; }catch(e){ if(st) st.textContent='errore di rete'; } }
 async function chatRefresh(){ try{ const s=await (await fetch('/api/chat/status')).json(); const p=document.getElementById('chatProfile'); if(p) p.textContent=s.assistant||'-'; }catch(e){} }
 async function chatSend(){
   const t=document.getElementById('chatText').value.trim(); if(!t) return;
@@ -3594,7 +3698,7 @@ async function chatSend(){
   chatAdd('bot','...');
   const log=document.getElementById('chatLog'); const pending=log.lastChild;
   try{
-    const r=await (await fetch('/api/chat?text='+encodeURIComponent(t),{method:'POST'})).json();
+    const r=await (await fetch('/api/chat?text='+encodeURIComponent(t))).json();
     if(!r||!r.ok){ pending.textContent='errore: '+((r&&r.error)||'invio rifiutato'); return; }
     for(let i=0;i<150;i++){
       await new Promise(res=>setTimeout(res,700));
@@ -3609,7 +3713,7 @@ async function ttsSpeak(){
   const t=(document.getElementById('ttsText').value||'Ciao, sono il robot ESP32').trim();
   const st=document.getElementById('ttsStatus'); if(st) st.textContent='...';
   try{
-    const r=await (await fetch('/api/voice/tts?text='+encodeURIComponent(t),{method:'POST'})).json();
+    const r=await (await fetch('/api/voice/tts?text='+encodeURIComponent(t))).json();
     if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'invio'); return; }
     for(let i=0;i<130;i++){
       await new Promise(res=>setTimeout(res,1000));

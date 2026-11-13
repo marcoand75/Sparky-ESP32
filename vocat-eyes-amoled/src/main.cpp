@@ -79,6 +79,11 @@ static bool gFsOk = false;         // LittleFS mounted
 static void closeAllApps();
 static void openApp(Launcher::AppId id);
 static uint32_t nextFrame = 0;
+
+// The local voice loop (0 idle, 1 stt, 2 chat, 3 tts): the right button starts it,
+// the state machine in the loop advances it.
+static uint8_t lv = 0;
+static uint32_t lvT0 = 0;
 static uint32_t infoSince = 0;
 static bool wasInfo = false;
 static float light = 0.0f;  // backlight, smoothed
@@ -181,6 +186,14 @@ static void runCommand(char *line) {
     musicScreen.toggle();  // play / pause
   } else if (!strcmp(line, "mcover")) {
     musicScreen.toggleCover();  // the cover full screen with the spectrogram
+  } else if (!strcmp(line, "lv")) {
+    // The local voice loop, without the button: record -> STT -> chat -> TTS.
+    if (lv == 0) {
+      brain.say("ascolto...");
+      WebService::voiceSttStart();
+      lv = 1;
+      lvT0 = millis();
+    }
   } else if (!strcmp(line, "mnext")) {
     musicScreen.next();
   } else if (!strcmp(line, "csv")) {
@@ -978,8 +991,16 @@ void loop() {
       else if (ctx == MUSIC) musicScreen.next();
       else if (ctx == GALLERY) galleryScreen.next();
       else if (ctx == DIAG) diagScreen.move(1);
-      else if (!brain.autonomous()) brain.setAutonomous(true);
-      else talk.start("right button");
+      else if (ctx == FACE) {
+        // The right button on the face = the voice loop: record, transcribe, ask,
+        // speak. The autonomy is on the left when the robot is not talking.
+        if (lv == 0) {
+          brain.say("ascolto...");
+          WebService::voiceSttStart();
+          lv = 1;
+          lvT0 = millis();
+        }
+      } else talk.start("right button");
     } else if (btn == BTN_OK && ctx != FACE) {
       if (ctx == LAUNCHER) launcher.activate();
       else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
@@ -992,6 +1013,44 @@ void loop() {
       else if (talk.active()) talk.stop();
       else talk.start("centre button");
     }
+  }
+
+  // The local voice loop: the right button records, Voicebox transcribes, the
+  // assistant answers, Voicebox speaks. The face shows the words (the Say act: a
+  // balloon above the eyes, one letter at a time).
+  if (lv != 0) {
+    bool done = false;
+    if (lv == 1) {
+      if (!WebService::voiceBusy()) {
+        if (WebService::voiceOk() && WebService::voiceHeard()[0]) {
+          brain.say(WebService::voiceHeard());
+          WebService::chatAsk(String(WebService::voiceHeard()));
+          lv = 2;
+        } else {
+          lv = 0;
+        }
+        lvT0 = millis();
+        done = true;
+      }
+    } else if (lv == 2) {
+      if (!WebService::chatBusy()) {
+        if (WebService::chatOk() && WebService::chatReply()[0]) {
+          WebService::voiceTtsStart(String(WebService::chatReply()));
+          lv = 3;
+        } else {
+          lv = 0;
+        }
+        lvT0 = millis();
+        done = true;
+      }
+    } else if (lv == 3) {
+      if (!WebService::voiceBusy()) {
+        if (WebService::voiceOk()) brain.say(WebService::chatReply());
+        lv = 0;
+        done = true;
+      }
+    }
+    if (!done && (uint32_t)(millis() - lvT0) > 120000UL) lv = 0;
   }
 
   if (settingsScreen.active()) {
