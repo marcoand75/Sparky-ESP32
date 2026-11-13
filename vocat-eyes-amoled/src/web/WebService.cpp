@@ -2149,6 +2149,7 @@ constexpr size_t REC_SAMPLES = 16000u * 4u;
 static uint8_t *gRec = nullptr;  // the WAV: 44 bytes of header + the PCM
 static volatile size_t gRecN = 0;
 static volatile bool gRecOn = false;
+static uint32_t gRecT0 = 0;
 
 static bool vbHttpGet(const String &base, const String &path, String &body);  // defined below
 
@@ -2349,19 +2350,23 @@ static void voiceTtsTask(void *) {
     gVoice.err[0] = 0;
     gVoice.heard[0] = 0;
 
-    String speak = gVoice.text;
+String speak = gVoice.text;
     if (gVoice.chain) {
       gVoice.chain = false;
+      uint32_t t0 = millis();
       if (!sttBuffer(speak)) {
         gVoice.busy = false;
         continue;
       }
+      Serial.printf("voice: step 1/3 STT %lu ms\n", (unsigned long)(millis() - t0));
       String reply;
+      t0 = millis();
       if (!chatOnce(speak, reply)) {
         snprintf(gVoice.err, sizeof(gVoice.err), "chat: nessuna risposta");
         gVoice.busy = false;
         continue;
       }
+      Serial.printf("voice: step 2/3 chat %lu ms\n", (unsigned long)(millis() - t0));
       speak = reply;
       strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
       gChat.text[sizeof(gChat.text) - 1] = 0;
@@ -2370,6 +2375,7 @@ static void voiceTtsTask(void *) {
     }
 
     // ---- speak it (the TTS call, blocking) ----
+    uint32_t tTts = millis();
     ChatProfile p = voiceProfile();
     String base = p.ttsUrl.length() ? p.ttsUrl : p.url;
     while (base.endsWith("/")) base.remove(base.length() - 1);
@@ -2478,6 +2484,7 @@ static void voiceTtsTask(void *) {
       continue;
     }
     size_t total = (len > n - off) ? (n - off) / 2 : len / 2;
+    Serial.printf("voice: step 3/3 TTS %lu ms (audio %u campioni, %.1f s)", (unsigned long)(millis() - tTts), (unsigned)total, total / 24000.0f);
     Serial.printf("voice: speak %u samples\n", (unsigned)total);
     if (player_) player_->clear();
     size_t doneS = 0;
@@ -2488,6 +2495,7 @@ static void voiceTtsTask(void *) {
       doneS += chunk;
       vTaskDelay(pdMS_TO_TICKS(180));
     }
+    Serial.printf("voice: done, totale %lu ms\n", (unsigned long)(millis() - gRecT0));
     gVoice.ok = true;
     gVoice.busy = false;
   }
@@ -2995,6 +3003,7 @@ void WebService::voiceRecordStart() {
   if (!gRec || !listener_ || gRecOn) return;
   gRecN = 0;
   gRecOn = true;
+  gRecT0 = millis();
   listener_->setSink(recSink, nullptr);
   listener_->setSinkEnabled(true);
   Serial.println("voice: recording");
@@ -3067,7 +3076,9 @@ void WebService::chatAsk(const String &text) {
   gChat.ok = false;
   gChat.busy = true;
 }
+bool WebService::assistantIsGemini() { return activeChatProfile().google; }
 bool WebService::voiceBusy() { return gVoice.busy; }
+bool WebService::voiceRecording() { return gRecOn; }
 bool WebService::voiceOk() { return gVoice.ok; }
 const char *WebService::voiceHeard() { return gVoice.heard; }
 bool WebService::chatBusy() { return gChat.busy; }

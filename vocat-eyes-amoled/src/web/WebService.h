@@ -85,7 +85,9 @@ void voiceRecordStart();            // push-to-talk: start recording (the button
 void voiceRecordStop();             // release: transcribe what was held, then ask and speak
 void voiceTtsStart(const String &text);  // /generate -> /audio -> the player
 void chatAsk(const String &text);    // the LM Studio (or Gemini) turn
+bool assistantIsGemini();           // the active assistant is Gemini (audio in / audio out)
 bool voiceBusy();
+bool voiceRecording();              // the push-to-talk is recording
 bool voiceOk();
 const char *voiceHeard();            // the last transcription
 bool chatBusy();

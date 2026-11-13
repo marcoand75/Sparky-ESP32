@@ -554,6 +554,31 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
 }
 
 // -------------------------------------------------------------------------------------
+// The voice HUD on the face: the wifi state (top right), an activity dot while the
+// robot is waiting for an answer, and the microphone in the middle blinking while
+// the push-to-talk is recording.
+static void drawVoiceHud(Canvas &c, uint32_t nowMs) {
+  const float rx = UiTheme::W - 5.0f, ry = UiTheme::TOP + 7.0f;
+  bool wifi = gemini.wifiConnected();
+  uint32_t wc = wifi ? 0x35E07A : 0xE5484D;
+  for (int k = 0; k < 3; k++) {
+    float r = 1.4f + k * 1.5f;
+    c.thickLine(rx - r, ry + r * 0.55f, rx + r, ry + r * 0.55f, 0.7f, Paint(wc));
+  }
+  c.fillCircle(rx, ry + 2.2f, 0.7f, Paint(wc));
+  if (WebService::voiceBusy() || WebService::chatBusy()) {
+    float a = 0.35f + 0.65f * (0.5f + 0.5f * sinf((float)nowMs * 0.012f));
+    c.fillCircle(rx - 9.0f, ry, 2.0f, Paint(UiTheme::ACCENT, a));
+  }
+  if (WebService::voiceRecording()) {
+    float a = (sinf((float)nowMs * 0.02f) > 0.0f) ? 1.0f : 0.22f;
+    const float cx = 64.0f, cy = 4.0f;
+    c.fillRoundRect(cx - 2.6f, cy - 5.5f, 5.2f, 9.0f, 2.6f, Paint(0xE5484D, a));
+    c.thickLine(cx - 4.6f, cy + 4.2f, cx + 4.6f, cy + 4.2f, 0.8f, Paint(0xE5484D, a));
+    c.thickLine(cx, cy + 4.2f, cx, cy + 6.8f, 0.8f, Paint(0xE5484D, a));
+  }
+}
+
 // Full-screen "now playing" face: speaker icon, animated sound waves, title.
 static void drawPlaybackScreen(Canvas &c, const char *title, uint32_t nowMs) {
   c.clear();
@@ -1066,12 +1091,23 @@ void loop() {
     bool right = (btn == BTN_RIGHT);
     if (right && !ptt) {
       ptt = true;
-      brain.say("ascolto...");
-      WebService::voiceRecordStart();
+      if (WebService::assistantIsGemini()) {
+        // Gemini: the audio goes straight to the Live session and the answer comes
+        // back as audio. No Voicebox, no STT/chat/TTS chain.
+        brain.say("ascolto...");
+        if (!talk.active()) talk.start("right button");
+      } else {
+        brain.say("ascolto...");
+        WebService::voiceRecordStart();
+      }
     } else if (!right && ptt) {
       ptt = false;
-      brain.say("un attimo...");
-      WebService::voiceRecordStop();
+      if (!WebService::assistantIsGemini()) {
+        brain.say("un attimo...");
+        WebService::voiceRecordStop();
+      }
+      // With Gemini the session stays open: the Live VAD decides when the turn is
+      // over and answers with audio. The left button / the mic icon close it.
     }
   }
 
@@ -1087,6 +1123,20 @@ void loop() {
     if (cr[0] && strcmp(cr, sr)) {
       snprintf(sr, sizeof(sr), "%s", cr);
       brain.say(cr);
+    }
+    // The phases of the push-to-talk, in the same balloon: recording, transcribing,
+    // thinking, speaking.
+    static uint8_t ph = 0;
+    uint8_t now = 0;
+    if (WebService::voiceRecording()) now = 1;
+    else if (WebService::voiceBusy() && !vh[0]) now = 2;
+    else if (vh[0] && !cr[0]) now = 3;
+    else if (cr[0] && WebService::voiceBusy()) now = 4;
+    if (now != ph) {
+      ph = now;
+      if (now == 2) brain.say("trascrizione...");
+      else if (now == 3) brain.say("elaborazione...");
+      else if (now == 4) brain.say("sintesi...");
     }
   }
 
@@ -1206,6 +1256,7 @@ void loop() {
   } else {
     uint32_t _pf = micros();
     face.render(canvas);
+    drawVoiceHud(canvas, now);
     Perf::add(Perf::S_FACE, micros() - _pf);
     MicIcon::draw(canvas, talk.state(), now);
   }
