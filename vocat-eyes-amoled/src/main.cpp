@@ -194,6 +194,12 @@ static void runCommand(char *line) {
       lv = 1;
       lvT0 = millis();
     }
+  } else if (!strcmp(line, "ptt")) {
+    // Push-to-talk simulation: 3 s of record, then the chain.
+    WebService::voiceRecordStart();
+    delay(3000);
+    WebService::voiceRecordStop();
+    brain.say("un attimo...");
   } else if (!strcmp(line, "mnext")) {
     musicScreen.next();
   } else if (!strcmp(line, "csv")) {
@@ -1051,6 +1057,37 @@ void loop() {
       }
     }
     if (!done && (uint32_t)(millis() - lvT0) > 120000UL) lv = 0;
+  }
+
+  // The push-to-talk on the bottom-right glass button (the face): hold to record,
+  // release to send. One chain: transcribe, ask, speak.
+  if (ctx == FACE) {
+    static bool ptt = false;
+    bool right = (btn == BTN_RIGHT);
+    if (right && !ptt) {
+      ptt = true;
+      brain.say("ascolto...");
+      WebService::voiceRecordStart();
+    } else if (!right && ptt) {
+      ptt = false;
+      brain.say("un attimo...");
+      WebService::voiceRecordStop();
+    }
+  }
+
+  // The words of the chain: what was heard, then the answer (the Say balloon).
+  {
+    static char sh[120] = {0}, sr[200] = {0};
+    const char *vh = WebService::voiceHeard();
+    if (vh[0] && strcmp(vh, sh)) {
+      snprintf(sh, sizeof(sh), "%s", vh);
+      brain.say(vh);
+    }
+    const char *cr = WebService::chatReply();
+    if (cr[0] && strcmp(cr, sr)) {
+      snprintf(sr, sizeof(sr), "%s", cr);
+      brain.say(cr);
+    }
   }
 
   if (settingsScreen.active()) {

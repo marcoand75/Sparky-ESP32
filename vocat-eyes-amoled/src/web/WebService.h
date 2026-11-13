@@ -81,6 +81,8 @@ const char *musicTitle();
 // The same three steps as the chat page, callable from the firmware: record + STT,
 // chat with the assistant, then speak the answer. The firmware polls the state.
 void voiceSttStart();                // 4 s of the microphone -> /transcribe
+void voiceRecordStart();            // push-to-talk: start recording (the button down)
+void voiceRecordStop();             // release: transcribe what was held, then ask and speak
 void voiceTtsStart(const String &text);  // /generate -> /audio -> the player
 void chatAsk(const String &text);    // the LM Studio (or Gemini) turn
 bool voiceBusy();

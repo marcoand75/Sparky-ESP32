@@ -2137,7 +2137,8 @@ struct VoiceState {
   char text[300] = {0};
   char err[90] = {0};
   char heard[120] = {0};  // the last transcription
-  volatile bool stt = false;  // 1 = record and transcribe, 0 = speak
+  volatile bool stt = false;    // 1 = record and transcribe, 0 = speak
+  volatile bool chain = false;  // 1 = the push-to-talk chain (stt -> chat -> tts)
 };
 static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
@@ -2255,161 +2256,164 @@ static bool httpPostWav(const String &url, const String &path, const uint8_t *wa
   return code == 200;
 }
 
-static void voiceTtsTask(void *) {
-  for (;;) {
-    if (!gVoice.busy) {
-      vTaskDelay(pdMS_TO_TICKS(120));
-      continue;
-    }
-    gVoice.busy = true;
-    gVoice.ok = false;
-    gVoice.err[0] = 0;
-
-    // ---- the STT: 4 s of the microphone, then /transcribe --------------------
-    if (gVoice.stt) {
-      gVoice.stt = false;
-      if (!gRec) gRec = (uint8_t *)ps_malloc(44 + REC_SAMPLES * 2);
-      if (!gRec || !listener_) {
-        snprintf(gVoice.err, sizeof(gVoice.err), "registrazione non disponibile");
-        gVoice.busy = false;
-        continue;
-      }
-      gRecN = 0;
-      gRecOn = true;
-      listener_->setSink(recSink, nullptr);
-      listener_->setSinkEnabled(true);
-      uint32_t t0 = millis();
-      while (gRecN < REC_SAMPLES && (uint32_t)(millis() - t0) < 7000) vTaskDelay(pdMS_TO_TICKS(20));
-      gRecOn = false;
-      listener_->setSinkEnabled(false);
-      listener_->setSink(nullptr, nullptr);
-      Serial.printf("voice: recorded %u samples\n", (unsigned)gRecN);
-      if (gRecN < 8000) {
-        snprintf(gVoice.err, sizeof(gVoice.err), "audio troppo corto");
-        gVoice.busy = false;
-        continue;
-      }
-      // the canonical 44-byte WAV header
-      uint32_t dataLen = (uint32_t)gRecN * 2u;
-      auto w16 = [](uint8_t *p, uint16_t v) { p[0] = v & 0xff; p[1] = v >> 8; };
-      auto w32 = [](uint8_t *p, uint32_t v) {
-        p[0] = v & 0xff;
-        p[1] = (v >> 8) & 0xff;
-        p[2] = (v >> 16) & 0xff;
-        p[3] = (v >> 24) & 0xff;
-      };
-      uint8_t *h = gRec;
-      memcpy(h, "RIFF", 4);
-      w32(h + 4, 36 + dataLen);
-      memcpy(h + 8, "WAVE", 4);
-      memcpy(h + 12, "fmt ", 4);
-      w32(h + 16, 16);
-      w16(h + 20, 1);
-      w16(h + 22, 1);
-      w32(h + 24, 16000);
-      w32(h + 28, 32000);
-      w16(h + 32, 2);
-      w16(h + 34, 16);
-      memcpy(h + 36, "data", 4);
-      w32(h + 40, dataLen);
-
-      String body;
-      int code = 0;
-      ChatProfile vp = voiceProfile();
-      String model = vp.sttModel.length() ? vp.sttModel : String("turbo");
-      String baseNoSlash = vp.sttUrl.length() ? vp.sttUrl : vp.ttsUrl;
-      while (baseNoSlash.endsWith("/")) baseNoSlash.remove(baseNoSlash.length() - 1);
-      if (!baseNoSlash.length()) {
-        snprintf(gVoice.err, sizeof(gVoice.err), "nessun URL STT nel profilo");
-        gVoice.busy = false;
-        continue;
-      }
-      if (!httpPostWav(baseNoSlash, "/transcribe", gRec, 44 + dataLen, model, body, code)) {
-        // 202 = the Whisper model is downloading (the first use): retry the same
-        // WAV until it is ready. It can take several minutes, so the task waits.
-        bool downloading = code == 202 && body.indexOf("downloading") >= 0;
-        int tries = 0;
-        while (downloading && tries < 40) {
-          tries++;
-          Serial.printf("voice: stt model downloading, retry %d\n", tries);
-          vTaskDelay(pdMS_TO_TICKS(10000));
-          body = "";
-          code = 0;
-          if (httpPostWav(baseNoSlash, "/transcribe", gRec, 44 + dataLen, model, body, code)) downloading = false;
-          else if (code != 202) downloading = false;
-        }
-        if (downloading) {
-          snprintf(gVoice.err, sizeof(gVoice.err), "modello STT in download (riprova)");
-          gVoice.busy = false;
-          continue;
-        }
-      }
-      if (code == 200) {
-        JsonDocument d;
-        if (deserializeJson(d, body)) {
-          snprintf(gVoice.err, sizeof(gVoice.err), "risposta non valida (http %d)", code);
-        } else {
-          strncpy(gVoice.heard, String(d["text"] | "").c_str(), sizeof(gVoice.heard) - 1);
-          gVoice.heard[sizeof(gVoice.heard) - 1] = 0;
-          gVoice.ok = gVoice.heard[0] != 0;
-          if (!gVoice.ok) snprintf(gVoice.err, sizeof(gVoice.err), "trascrizione vuota");
-          else Serial.printf("voice: stt '%s'\n", gVoice.heard);
-        }
-      }
-      gVoice.busy = false;
-      continue;
-    }
-    ChatProfile p = voiceProfile();
-    String base = p.ttsUrl;
-    while (base.endsWith("/")) base.remove(base.length() - 1);
-    if (!base.length()) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "nessun URL TTS nel profilo attivo");
-      gVoice.busy = false;
-      continue;
-    }
-  // 1) ask for the generation
-  // The documented endpoint is POST /generate with the voice profile id (the voices
-  // list from /profiles gives the id). /speak is kept as a fallback: it takes the
-  // profile by name, which is what the older firmware stored.
+static bool chatOnce(const String &text, String &reply) {
+  ChatProfile p = activeChatProfile();
+  if (!p.ok) return false;
   JsonDocument req;
-  req["text"] = String(gVoice.text);
-  String voice = p.ttsModel.length() ? p.ttsModel : String("");
-  // The setting can hold a name (the older profiles) or the profile id: /generate
-  // wants the id, so a name is looked up in /profiles.
-  if (voice.length() && voice.indexOf('-') < 0) {
-    String body;
-    if (vbHttpGet(base, "/profiles", body)) {
-      JsonDocument vp;
-      if (!deserializeJson(vp, body)) {
-        for (JsonObject o : vp.as<JsonArray>()) {
-          if (String(o["name"] | "") == voice) {
-            voice = String(o["id"] | "");
-            break;
-          }
-        }
-      }
-    }
-  }
-  String path = "/generate";
-  if (voice.length()) {
-    req["profile_id"] = voice;
+  String path;
+  if (p.google) {
+    req["contents"][0]["role"] = "user";
+    req["contents"][0]["parts"][0]["text"] = text;
+    req["systemInstruction"]["parts"][0]["text"] =
+        "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+    path = "/models/" + p.model + ":generateContent";
   } else {
-    path = "/speak";
-    req["profile"] = String("Marco Andreacchio");
+    req["model"] = p.model.length() ? p.model : "gpt-4o-mini";
+    req["messages"][0]["role"] = "system";
+    req["messages"][0]["content"] =
+        "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+    req["messages"][1]["role"] = "user";
+    req["messages"][1]["content"] = text;
+    path = "/chat/completions";
   }
   String payload;
   serializeJson(req, payload);
   String body;
   int code = 0;
-  String baseNoSlash = base;
-  ChatProfile pp;
-  pp.url = baseNoSlash;
-  pp.google = false;
-  if (!httpPostJson(pp, path, payload, body, code)) {
-    snprintf(gVoice.err, sizeof(gVoice.err), "%.10s http %d", path.c_str() + 1, code);
-    gVoice.busy = false;
-    continue;
+  if (!httpPostJson(p, path, payload, body, code) || code != 200) return false;
+  JsonDocument d;
+  if (deserializeJson(d, body)) return false;
+  if (p.google) {
+    JsonArray parts = d["candidates"][0]["content"]["parts"];
+    for (JsonObject o : parts) reply += String(o["text"] | "");
+  } else {
+    reply = String(d["choices"][0]["message"]["content"] | "");
   }
+  return reply.length() > 0;
+}
+
+// One blocking /transcribe of what was recorded: 202 (model downloading) is
+// retried, the answer is the transcript.
+static bool sttBuffer(String &text) {
+  ChatProfile vp = voiceProfile();
+  String base = vp.sttUrl.length() ? vp.sttUrl : vp.ttsUrl;
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  if (!base.length() || !gRec || gRecN < 4000) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "registrazione troppo corta");
+    return false;
+  }
+  String model = vp.sttModel.length() ? vp.sttModel : String("turbo");
+  uint32_t wavLen = 44 + (uint32_t)gRecN * 2u;
+  for (int tries = 0; tries < 45; tries++) {
+    String body;
+    int code = 0;
+    if (httpPostWav(base, "/transcribe", gRec, wavLen, model, body, code)) {
+      JsonDocument d;
+      if (deserializeJson(d, body)) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "trascrizione non valida");
+        return false;
+      }
+      text = String(d["text"] | "").c_str();
+      strncpy(gVoice.heard, text.c_str(), sizeof(gVoice.heard) - 1);
+      gVoice.heard[sizeof(gVoice.heard) - 1] = 0;
+      if (!text.length()) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "niente da trascrivere");
+        return false;
+      }
+      Serial.printf("voice: heard '%s'\n", gVoice.heard);
+      return true;
+    }
+    if (code == 202) {
+      Serial.printf("voice: whisper in download (%d)\n", tries + 1);
+      vTaskDelay(pdMS_TO_TICKS(10000));
+      continue;
+    }
+    snprintf(gVoice.err, sizeof(gVoice.err), "transcribe http %d", code);
+    return false;
+  }
+  snprintf(gVoice.err, sizeof(gVoice.err), "modello STT non pronto");
+  return false;
+}
+
+// One task, three blocking calls: transcribe what the button recorded, ask the
+// assistant, speak the answer. No status polling, no state machine: each call
+// waits for its answer and then the next one starts.
+static void voiceTtsTask(void *) {
+  for (;;) {
+    if (!gVoice.busy) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    gVoice.busy = true;
+    gVoice.ok = false;
+    gVoice.err[0] = 0;
+    gVoice.heard[0] = 0;
+
+    String speak = gVoice.text;
+    if (gVoice.chain) {
+      gVoice.chain = false;
+      if (!sttBuffer(speak)) {
+        gVoice.busy = false;
+        continue;
+      }
+      String reply;
+      if (!chatOnce(speak, reply)) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "chat: nessuna risposta");
+        gVoice.busy = false;
+        continue;
+      }
+      speak = reply;
+      strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
+      gChat.text[sizeof(gChat.text) - 1] = 0;
+      gChat.ok = true;
+      Serial.printf("voice: reply %u chars\n", (unsigned)reply.length());
+    }
+
+    // ---- speak it (the TTS call, blocking) ----
+    ChatProfile p = voiceProfile();
+    String base = p.ttsUrl.length() ? p.ttsUrl : p.url;
+    while (base.endsWith("/")) base.remove(base.length() - 1);
+    if (!base.length()) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "nessun URL TTS nel profilo");
+      gVoice.busy = false;
+      continue;
+    }
+    JsonDocument req;
+    req["text"] = speak;
+    String voice = p.ttsModel;
+    if (voice.length() && voice.indexOf('-') < 0) {
+      String body;
+      if (vbHttpGet(base, "/profiles", body)) {
+        JsonDocument vp;
+        if (!deserializeJson(vp, body)) {
+          for (JsonObject o : vp.as<JsonArray>()) {
+            if (String(o["name"] | "") == voice) {
+              voice = String(o["id"] | "");
+              break;
+            }
+          }
+        }
+      }
+    }
+    String path = "/generate";
+    if (voice.length()) {
+      req["profile_id"] = voice;
+    } else {
+      path = "/speak";
+      req["profile"] = String("Marco Andreacchio");
+    }
+    String payload;
+    serializeJson(req, payload);
+    String body;
+    int code = 0;
+    ChatProfile pp;
+    pp.url = base;
+    pp.google = false;
+    if (!httpPostJson(pp, path, payload, body, code)) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "%.10s http %d", path.c_str() + 1, code);
+      gVoice.busy = false;
+      continue;
+    }
     JsonDocument d;
     String id;
     if (deserializeJson(d, body)) {
@@ -2419,47 +2423,42 @@ static void voiceTtsTask(void *) {
     }
     id = String(d["id"] | "");
     if (!id.length()) {
-      String det = String(d["detail"] | "");
+      String det = String(d["detail"]["message"] | "");
+      if (!det.length()) det = String(d["detail"] | "");
       snprintf(gVoice.err, sizeof(gVoice.err), "%.70s", det.c_str());
       gVoice.busy = false;
       continue;
     }
-    Serial.printf("voice: generation %s\n", id.c_str());
-    // 2) wait for the model and the audio (the model can take a minute)
-    for (int i = 0; i < 90; i++) {
+    // The generation is async: wait for it (the first call can also fetch a model).
+    bool done = false;
+    for (int i = 0; i < 120; i++) {
       vTaskDelay(pdMS_TO_TICKS(1000));
       String hb;
-      int hc = 0;
-      if (!httpGetUrl(base, "/history?limit=1", hb, hc)) continue;
+      if (!vbHttpGet(base, "/history?limit=1", hb)) continue;
       JsonDocument hd;
       if (deserializeJson(hd, hb)) continue;
       String st = String(hd["items"][0]["status"] | "");
-      String gid = String(hd["items"][0]["id"] | "");
-      if (gid != id) continue;
+      if (String(hd["items"][0]["id"] | "") != id) continue;
       if (st == "completed") {
-        gVoice.ok = true;
+        done = true;
         break;
       }
       if (st == "failed") {
-        String err = String(hd["items"][0]["error"] | "");
-        snprintf(gVoice.err, sizeof(gVoice.err), "%.80s", err.c_str());
+        snprintf(gVoice.err, sizeof(gVoice.err), "generazione fallita");
         break;
       }
     }
-    if (!gVoice.ok) {
-      if (!gVoice.err[0]) snprintf(gVoice.err, sizeof(gVoice.err), "timeout (modello non pronto)");
+    if (!done) {
+      if (!gVoice.err[0]) snprintf(gVoice.err, sizeof(gVoice.err), "timeout generazione");
       gVoice.busy = false;
       continue;
     }
-    // 3) the audio
     String wav;
-    int wc = 0;
-    if (!httpGetUrl(base, "/audio/" + id, wav, wc) || wav.length() < 64) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "audio http %d (%u bytes)", wc, (unsigned)wav.length());
+    if (!vbHttpGet(base, "/audio/" + id, wav) || wav.length() < 64) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "audio non disponibile");
       gVoice.busy = false;
       continue;
     }
-    // 4) play: find the data chunk (the header is not always 44 bytes)
     const uint8_t *b = (const uint8_t *)wav.c_str();
     const uint32_t n = wav.length();
     uint32_t pos = 12, off = 0, len = 0;
@@ -2479,16 +2478,17 @@ static void voiceTtsTask(void *) {
       continue;
     }
     size_t total = (len > n - off) ? (n - off) / 2 : len / 2;
-    Serial.printf("voice: playing %u samples (wav %u bytes)\n", (unsigned)total, (unsigned)n);
+    Serial.printf("voice: speak %u samples\n", (unsigned)total);
     if (player_) player_->clear();
-    size_t done = 0;
-    while (done < total) {
-      size_t chunk = total - done;
+    size_t doneS = 0;
+    while (doneS < total) {
+      size_t chunk = total - doneS;
       if (chunk > 4096) chunk = 4096;
-      if (player_) player_->push24k((const int16_t *)(b + off + done * 2), chunk);
-      done += chunk;
-      vTaskDelay(pdMS_TO_TICKS(180));  // 4096 samples at 24 kHz
+      if (player_) player_->push24k((const int16_t *)(b + off + doneS * 2), chunk);
+      doneS += chunk;
+      vTaskDelay(pdMS_TO_TICKS(180));
     }
+    gVoice.ok = true;
     gVoice.busy = false;
   }
 }
@@ -2988,6 +2988,62 @@ void WebService::voiceSttStart() {
   gVoice.heard[0] = 0;
   gVoice.busy = true;
 }
+// The push-to-talk: the record runs while the button is held (the loop owns it),
+// on release the task transcribes, asks the assistant and speaks.
+void WebService::voiceRecordStart() {
+  if (!gRec) gRec = (uint8_t *)ps_malloc(44 + REC_SAMPLES * 2);
+  if (!gRec || !listener_ || gRecOn) return;
+  gRecN = 0;
+  gRecOn = true;
+  listener_->setSink(recSink, nullptr);
+  listener_->setSinkEnabled(true);
+  Serial.println("voice: recording");
+}
+
+void WebService::voiceRecordStop() {
+  if (!gRecOn) return;
+  gRecOn = false;
+  if (listener_) {
+    listener_->setSinkEnabled(false);
+    listener_->setSink(nullptr, nullptr);
+  }
+  Serial.printf("voice: recorded %u samples\n", (unsigned)gRecN);
+  if (gRecN < 4000) return;  // shorter than 0.25 s: ignore
+  // The canonical 44-byte WAV header for what was recorded.
+  uint32_t dataLen = (uint32_t)gRecN * 2u;
+  auto w16 = [](uint8_t *p, uint16_t v) {
+    p[0] = v & 0xff;
+    p[1] = v >> 8;
+  };
+  auto w32 = [](uint8_t *p, uint32_t v) {
+    p[0] = v & 0xff;
+    p[1] = (v >> 8) & 0xff;
+    p[2] = (v >> 16) & 0xff;
+    p[3] = (v >> 24) & 0xff;
+  };
+  uint8_t *h = gRec;
+  memcpy(h, "RIFF", 4);
+  w32(h + 4, 36 + dataLen);
+  memcpy(h + 8, "WAVE", 4);
+  memcpy(h + 12, "fmt ", 4);
+  w32(h + 16, 16);
+  w16(h + 20, 1);
+  w16(h + 22, 1);
+  w32(h + 24, 16000);
+  w32(h + 28, 32000);
+  w16(h + 32, 2);
+  w16(h + 34, 16);
+  memcpy(h + 36, "data", 4);
+  w32(h + 40, dataLen);
+  gVoice.seq++;
+  gVoice.ok = false;
+  gVoice.err[0] = 0;
+  gVoice.heard[0] = 0;
+  gVoice.stt = false;
+  gVoice.chain = true;
+  gVoice.busy = true;
+}
+
 void WebService::voiceTtsStart(const String &text) {
   if (gVoice.busy || !text.length()) return;
   String t = text;
