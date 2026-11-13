@@ -946,6 +946,9 @@ void loop() {
   if (!webServiceStarted && Net::connected()) {
     WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen,
                       &listener, appJson);
+    // The app control: the web can open/close any app, but the shell stays the owner of
+    // the lifecycle (it is the one that knows what "close" releases).
+    WebService::setAppControl((WebService::AppOpenFn)(openApp), (WebService::AppCloseFn)(closeAllApps));
     webServiceStarted = true;
   }
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web

@@ -46,6 +46,8 @@ static WebService::SettingsApplyFn apply_ = nullptr;
 static WebService::LevelsApplyFn levelsApply_ = nullptr;
 static WebService::ScreenPowerFn screenApply_ = nullptr;
 static WebService::AppJsonFn appJson_ = nullptr;
+static WebService::AppOpenFn appOpen_ = nullptr;
+static WebService::AppCloseFn appClose_ = nullptr;
 static bool gScreenOn = true;
 
 // Defined at the bottom of this file (large PROGMEM page).
@@ -716,6 +718,58 @@ static void handleApiAppState() {
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
+}
+
+// POST /api/app/<id> with {"action":"open|close|toggle|next|prev|..."}.
+// The app decides what each action means (the same table the glass uses), so the web
+// is a thin remote control, not a second implementation.
+static void handleApiAppCommand() {
+  NetActivity::wifi();
+  if (!server) return;
+  const App *app = appFromPath(server->uri());
+  if (!app) {
+    sendJson(404, "{\"ok\":false,\"error\":\"no such app\"}");
+    return;
+  }
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  String action = doc["action"] | "";
+  if (!action.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"missing action\"}");
+    return;
+  }
+  // "open" and "close" belong to the shell: it owns which app is in front.
+  if (action == "open") {
+    if (appOpen_) appOpen_(app->id);
+    sendJson(200, "{\"ok\":true}");
+    return;
+  }
+  if (action == "close") {
+    if (appClose_) appClose_();
+    sendJson(200, "{\"ok\":true}");
+    return;
+  }
+  // The rest goes to the app as a key: the same contract as the glass.
+  AppKey k;
+  if (action == "ok" || action == "toggle") k = KEY_OK;
+  else if (action == "next") k = KEY_RIGHT;
+  else if (action == "prev") k = KEY_LEFT;
+  else if (action == "up") k = KEY_UP;
+  else if (action == "down") k = KEY_DOWN;
+  else {
+    sendJson(400, "{\"ok\":false,\"error\":\"unknown action\"}");
+    return;
+  }
+  // An app that is not in front cannot be driven: the web opens it first, so the API
+  // is a remote control, never a shortcut that leaves the glass on another page.
+  if (!app->isActive() && appOpen_) appOpen_(app->id);
+  const App *now = AppRegistry::active();
+  bool used = (now && now->id == app->id && now->onKey) ? now->onKey(k) : false;
+  sendJson(200, String("{\"ok\":true,\"used\":") + (used ? "true" : "false") + "}");
 }
 
 // ---- SD file manager -----------------------------------------------------------------
@@ -3044,7 +3098,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   // The per-app routes: /api/app/<id> (GET and POST). The WebServer matches the
   // longest prefix, so a single wildcard covers every app in the registry.
   server->on("/api/app/", handleApiAppState);
-  server->on("/api/app/", HTTP_POST, handleApiAppState);
+  server->on("/api/app/", HTTP_POST, handleApiAppCommand);
   server->on("/api/chat", HTTP_POST, handleApiChatSend);
   server->on("/api/chat", HTTP_GET, handleApiChatSend);
   server->on("/api/chat/status", handleApiChatStatus);
@@ -3260,6 +3314,11 @@ void WebService::setScreen(bool on) {
   if (screenApply_) screenApply_(on);
 }
 bool WebService::screenOn() { return gScreenOn; }
+void WebService::setAppJson(AppJsonFn fn) { appJson_ = fn; }
+void WebService::setAppControl(AppOpenFn open, AppCloseFn close) {
+  appOpen_ = open;
+  appClose_ = close;
+}
 
 // A photo requested from the web waits a few seconds: the loop picks it up on the
 // next frame, and a request that arrives while the device is busy is not lost.

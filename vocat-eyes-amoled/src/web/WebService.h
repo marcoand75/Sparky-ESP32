@@ -59,6 +59,11 @@ bool configPost(const String &body, bool &sd);  // applies and saves; sd = writt
 // ---- one API per app -----------------------------------------------------------
 // Registers the per-app JSON hook (called by /api/app/<id>).
 void setAppJson(AppJsonFn fn);
+// The app control hook: open/close an app from the web (the host owns the lifecycle,
+// so the web service does not know the screens).
+typedef void (*AppOpenFn)(uint8_t appId);
+typedef void (*AppCloseFn)();
+void setAppControl(AppOpenFn open, AppCloseFn close);
 void poll(Sensors *sensors, uint32_t nowMs);
 // Streams the active clip into the player queue; call every loop iteration.
 // Non-blocking: the Player task drains the queue and drives the I2S/PA.
