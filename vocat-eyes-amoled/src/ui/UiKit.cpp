@@ -120,6 +120,15 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
                      p);
       break;
     }
+    case ICON_NETWORK: {
+      // Three arcs opening upward and a dot: the same glyph as the status bar.
+      for (int i = 0; i < 3; i++) {
+        float rr = r * (0.45f + i * 0.28f);
+        c.arc(cx, cy + r * 0.55f, rr, 3.14159265f * 1.15f, 3.14159265f * 1.85f, r * 0.13f, p);
+      }
+      c.fillCircle(cx, cy + r * 0.55f, r * 0.12f, p);
+      break;
+    }
     default:
       c.fillCircle(cx, cy, r * 0.7f, p);
       break;

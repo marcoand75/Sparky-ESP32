@@ -1,0 +1,22 @@
+// The id of an application. One enum for the whole firmware: the launcher's
+// registry, the host dispatch and the web API all name the same values, so adding
+// an app is one row in kApps (main.cpp) and nothing else.
+#ifndef APP_APPID_H
+#define APP_APPID_H
+
+#include <stdint.h>
+
+enum AppId : uint8_t {
+  APP_FACE = 0,      // the face: not an app, the resting state of the shell
+  APP_INFO,          // clock, battery, network
+  APP_SETTINGS,      // the settings list
+  APP_ASSISTANT,     // assistant: status and configuration
+  APP_MUSIC,         // MP3 player
+  APP_GALLERY,       // photo gallery
+  APP_DIAGNOSTICS,   // global check
+  APP_LAUNCHER,      // the list of the apps (a screen like the others)
+  APP_WIFI,          // network setup (opened from Settings, not in the launcher)
+  APP_COUNT
+};
+
+#endif

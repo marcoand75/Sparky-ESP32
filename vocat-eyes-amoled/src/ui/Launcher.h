@@ -1,8 +1,9 @@
 // The launcher: the only door to the applications of the robot.
 //
-// It is a declarative list. The entries live in one table (Launcher.cpp); to add an
-// app you add one line there (id, title, icon, visibility) and nothing else: the
-// order, the drawing, the navigation and the hit-testing are all generic.
+// It is a declarative list over the host's registry (kApps in main.cpp): the order,
+// the title, the icon and the visibility come from there, so adding an app is one row
+// in the registry and nothing else. The drawing, the navigation and the hit-testing
+// are all generic.
 //
 // The launcher never opens itself: the host calls open() after a long press on one
 // of the physical buttons, or when a menu entry asks for it.
@@ -11,14 +12,12 @@
 
 #include <stdint.h>
 
+#include "../app/AppId.h"
 #include "../brain/Sensors.h"
 #include "../core/Canvas.h"
 
 class Launcher {
  public:
-  // What an entry can open. New screens add a value here and a row in the registry.
-  enum AppId : uint8_t { APP_INFO = 0, APP_SETTINGS, APP_ASSISTANT, APP_MUSIC, APP_GALLERY, APP_DIAGNOSTICS };
-
   // The launcher does not know the screens: the host decides what an id means.
   typedef void (*OpenFn)(AppId id);
 
@@ -37,16 +36,6 @@ class Launcher {
   void activate();
 
   int cursor() const { return cursor_; }
-
-  // ---- declarative registry ---------------------------------------------------------
-  struct Entry {
-    AppId id;
-    const char *title;
-    uint8_t icon;
-    bool visible;
-  };
-  // Pointer to the static table; `count` receives how many rows it holds.
-  static const Entry *entries(int &count);
 
  private:
   int visibleCount() const;

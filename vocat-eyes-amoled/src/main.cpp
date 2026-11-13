@@ -45,6 +45,7 @@
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
+#include "app/Registry.h"
 
 #ifndef EMULATOR
 #include <esp_random.h>
@@ -77,7 +78,7 @@ static bool gFsOk = false;         // LittleFS mounted
 
 // Defined below, used by the serial console.
 static void closeAllApps();
-static void openApp(Launcher::AppId id);
+static void openApp(AppId id);
 static uint32_t nextFrame = 0;
 
 // The local voice loop (0 idle, 1 stt, 2 chat, 3 tts): the right button starts it,
@@ -245,8 +246,10 @@ static void runCommand(char *line) {
     closeAllApps();  // back to the face (same as a long press on a side button)
   } else if (!strcmp(line, "apps")) {
     int n = 0;
-    const Launcher::Entry *e = Launcher::entries(n);
-    for (int i = 0; i < n; i++) Serial.printf("app %d: %s (icon %u, visible %d)\n", i, e[i].title, e[i].icon, (int)e[i].visible);
+    const App *a = AppRegistry::all(n);
+    for (int i = 0; i < n; i++)
+      Serial.printf("app %d: %s (%s) icon %u%s\n", i, a[i].title, a[i].apiPath, a[i].icon,
+                    a[i].hidden ? " [hidden]" : "");
   } else if (!strcmp(line, "diag")) {
     diagScreen.open();  // the "Verifica globale" page
   } else if (!strcmp(line, "assistant")) {
@@ -464,36 +467,163 @@ static void applyScreen(bool on) {
   Serial.printf("screen: %s (web)\n", on ? "on" : "off");
 }
 
-// The launcher only knows ids: this is where an id becomes a screen. Adding a menu
-// entry that reuses one of these screens needs no change here, only in the registry.
+// =====================================================================================
+// THE APP TABLE
+//
+// One row per app: identity, shape of the page, lifecycle, input. The shell (below)
+// walks this table; adding an app is one row here plus the class.
+//
+// The table is the only place that knows how the screens are driven: each screen
+// keeps its own class and its own idiom (moveCursor vs move, toggle vs zoomBy), the
+// adapters below translate that to the one contract in app/App.h.
+// =====================================================================================
+static bool appActiveInfo() { return brain.showInfo(); }
+static InfoScreen::InfoData infoData(uint32_t now);  // defined below, used by the table
+static void appOpenInfo() {
+  // Asleep the face would refuse the page: wake it first, then show it.
+  if (brain.activity() == Brain::SLEEPING) brain.force(EX_NORMAL, 1500);
+  brain.requestInfo("launcher", 0);  // no timeout: it stays until the user goes back
+}
+static void appCloseInfo() { brain.dismissInfo(); }
+static void appUpdateInfo(const SensorState &, uint32_t) {}
+static void appDrawInfo(Canvas &c, uint32_t now) {
+  InfoScreen::InfoData d = infoData(now);
+  InfoScreen::draw(c, sensors.state(), (now - infoSince) * 0.001f, d);
+}
+static bool appKeyInfo(AppKey k) {
+  if (k == KEY_OK) { brain.dismissInfo(); return true; }
+  return false;
+}
+
+static bool appActiveSettings() { return settingsScreen.active(); }
+static void appOpenSettings() { settingsScreen.open(); }
+static void appCloseSettings() { settingsScreen.close(); }  // saves
+static void appUpdateSettings(const SensorState &s, uint32_t now) { settingsScreen.update(s, now); }
+static void appDrawSettings(Canvas &c, uint32_t now) { settingsScreen.draw(c, now); }
+static bool appKeySettings(AppKey k) {
+  if (k == KEY_LEFT) settingsScreen.moveCursor(-1);
+  else if (k == KEY_RIGHT) settingsScreen.moveCursor(1);
+  else if (k == KEY_UP) settingsScreen.moveCursor(-1);
+  else if (k == KEY_DOWN) settingsScreen.moveCursor(1);
+  else if (k == KEY_OK) settingsScreen.activateCursor(1);
+  else return false;
+  return true;
+}
+
+static bool appActiveAssistant() { return assistantScreen.active(); }
+static void appOpenAssistant() { assistantScreen.open(); }
+static void appCloseAssistant() { assistantScreen.close(); }
+static void appUpdateAssistant(const SensorState &s, uint32_t now) { assistantScreen.update(s, now); }
+static void appDrawAssistant(Canvas &c, uint32_t now) { assistantScreen.draw(c, now); }
+static bool appKeyAssistant(AppKey k) {
+  if (k == KEY_LEFT || k == KEY_UP) assistantScreen.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) assistantScreen.move(1);
+  else if (k == KEY_OK) assistantScreen.activate();
+  else return false;
+  return true;
+}
+
+static bool appActiveMusic() { return musicScreen.active(); }
+static void appOpenMusic() { musicScreen.open(); }
+static void appCloseMusic() { musicScreen.close(); }  // stops the song
+static void appUpdateMusic(const SensorState &s, uint32_t now) { musicScreen.update(s, now); }
+static void appDrawMusic(Canvas &c, uint32_t now) { musicScreen.draw(c, now); }
+static bool appKeyMusic(AppKey k) {
+  if (k == KEY_LEFT) musicScreen.prev();
+  else if (k == KEY_RIGHT) musicScreen.next();
+  else if (k == KEY_OK) musicScreen.toggle();
+  else if (k == KEY_UP) musicVolume(-10);
+  else if (k == KEY_DOWN) musicVolume(10);
+  else return false;
+  return true;
+}
+
+static bool appActiveGallery() { return galleryScreen.active(); }
+static void appOpenGallery() { galleryScreen.open(); }
+static void appCloseGallery() { galleryScreen.close(); }
+static void appUpdateGallery(const SensorState &s, uint32_t now) { galleryScreen.update(s, now); }
+static void appDrawGallery(Canvas &c, uint32_t now) { galleryScreen.draw(c, now); }
+static bool appKeyGallery(AppKey k) {
+  if (k == KEY_LEFT) galleryScreen.prev();
+  else if (k == KEY_RIGHT) galleryScreen.next();
+  else if (k == KEY_OK) galleryScreen.toggle();  // slideshow
+  else if (k == KEY_UP) galleryScreen.zoomBy(-1);
+  else if (k == KEY_DOWN) galleryScreen.zoomBy(1);
+  else return false;
+  return true;
+}
+
+static bool appActiveDiag() { return diagScreen.active(); }
+static void appOpenDiag() { diagScreen.open(); }
+static void appCloseDiag() { diagScreen.close(); }
+static void appUpdateDiag(const SensorState &s, uint32_t now) { diagScreen.update(s, now); }
+static void appDrawDiag(Canvas &c, uint32_t now) { diagScreen.draw(c, now); }
+static bool appKeyDiag(AppKey k) {
+  if (k == KEY_LEFT || k == KEY_UP) diagScreen.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) diagScreen.move(1);
+  // Read-only page: nothing to confirm.
+  else return false;
+  return true;
+}
+
+static bool appActiveWifi() { return wifiSetup.active(); }
+static void appOpenWifi() { wifiSetup.open(); }
+static void appCloseWifi() { wifiSetup.cancel(); }
+static void appUpdateWifi(const SensorState &s, uint32_t now) { wifiSetup.update(s, now); }
+static void appDrawWifi(Canvas &c, uint32_t now) { wifiSetup.draw(c, now); }
+static bool appKeyWifi(AppKey k) {
+  // The keyboard and the list are touch-driven; a long press (KEY_BACK) closes it,
+  // and the shell handles that.
+  (void)k;
+  return false;
+}
+
+static bool appActiveLauncher() { return launcher.active(); }
+static void appOpenLauncher() { launcher.open(); }
+static void appCloseLauncher() { launcher.close(); }
+static void appUpdateLauncher(const SensorState &s, uint32_t now) { launcher.update(s, now); }
+static void appDrawLauncher(Canvas &c, uint32_t now) { launcher.draw(c, now); }
+static bool appKeyLauncher(AppKey k) {
+  if (k == KEY_LEFT || k == KEY_UP) launcher.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) launcher.move(1);
+  else if (k == KEY_OK) launcher.activate();
+  else return false;
+  return true;
+}
+
+static const App kApps[] = {
+    {APP_LAUNCHER, "App", "launcher", UiKit::ICON_ANDROID, false, false, false, 0, appActiveLauncher,
+     appOpenLauncher, appCloseLauncher, appUpdateLauncher, appDrawLauncher, appKeyLauncher},
+    {APP_MUSIC, "MP3 player", "music", UiKit::ICON_MUSIC, false, false, true, 66,
+     appActiveMusic, appOpenMusic, appCloseMusic, appUpdateMusic, appDrawMusic, appKeyMusic},
+    {APP_GALLERY, "Foto", "gallery", UiKit::ICON_PHOTO, false, false, false, 50,
+     appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery, appKeyGallery},
+    {APP_INFO, "Informazioni", "info", UiKit::ICON_INFO, false, true, false, 0, appActiveInfo,
+     appOpenInfo, appCloseInfo, appUpdateInfo, appDrawInfo, appKeyInfo},
+    {APP_SETTINGS, "Impostazioni", "settings", UiKit::ICON_SETTINGS, false, true, false, 0,
+     appActiveSettings, appOpenSettings, appCloseSettings, appUpdateSettings, appDrawSettings, appKeySettings},
+    {APP_ASSISTANT, "Assistente AI", "assistant", UiKit::ICON_ASSISTANT, false, false, false, 0,
+     appActiveAssistant, appOpenAssistant, appCloseAssistant, appUpdateAssistant, appDrawAssistant, appKeyAssistant},
+    {APP_DIAGNOSTICS, "Verifica globale", "diag", UiKit::ICON_CHECK, false, false, false, 0, appActiveDiag,
+     appOpenDiag, appCloseDiag, appUpdateDiag, appDrawDiag, appKeyDiag},
+    // Hidden: opened from the settings screen, not from the launcher.
+    {APP_WIFI, "Wi-Fi", "wifi", UiKit::ICON_NETWORK, true, true, false, 0, appActiveWifi, appOpenWifi,
+     appCloseWifi, appUpdateWifi, appDrawWifi, appKeyWifi},
+};
+static const int kAppCount = (int)(sizeof(kApps) / sizeof(kApps[0]));
+
 // Only one app at a time: everything else goes back to the face.
 static void closeAllApps() {
+  for (int i = 0; i < kAppCount; i++)
+    if (kApps[i].isActive()) kApps[i].onClose();
   launcher.close();
-  settingsScreen.close();
-  assistantScreen.close();
-  diagScreen.close();
-  musicScreen.close();
-  galleryScreen.close();
-  wifiSetup.cancel();
   brain.dismissInfo();
 }
 
-static void openApp(Launcher::AppId id) {
+static void openApp(AppId id) {
   closeAllApps();
-  switch (id) {
-    case Launcher::APP_INFO:
-      // Asleep the face would refuse the page: wake it first, then show it.
-      if (brain.activity() == Brain::SLEEPING) brain.force(EX_NORMAL, 1500);
-      // No timeout: the information page stays until the user goes back.
-      brain.requestInfo("launcher", 0);
-      break;
-    case Launcher::APP_SETTINGS: settingsScreen.open(); break;
-    case Launcher::APP_ASSISTANT: assistantScreen.open(); break;
-    case Launcher::APP_MUSIC: musicScreen.open(); break;
-    case Launcher::APP_GALLERY: galleryScreen.open(); break;
-    case Launcher::APP_DIAGNOSTICS: diagScreen.open(); break;
-    default: break;
-  }
+  const App *app = AppRegistry::find(id);
+  if (app && app->onOpen) app->onOpen();
 }
 
 // Every frame goes out through here, so the two activity icons are on top of
@@ -706,6 +836,9 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   settingsScreen.begin(&settings, applySetting);
 
   // ---- the on-glass applications -------------------------------------------------
+  // The registry is what the launcher draws, what the shell dispatches to and what
+  // the web API lists: one table, registered once, at the end of the setup.
+  AppRegistry::begin(kApps, kAppCount);
   launcher.begin(&openApp);
   musicScreen.begin(&settings);
   galleryScreen.begin();
@@ -878,107 +1011,33 @@ void loop() {
     return;
   }
 
-  // Which screen is active?
-  enum Ctx { FACE, LAUNCHER, SETTINGS, WIFI, INFO, ASSISTANT, MUSIC, GALLERY, DIAG };
-  Ctx ctx = FACE;
-  if (wifiSetup.active())
-    ctx = WIFI;
-  else if (settingsScreen.active())
-    ctx = SETTINGS;
-  else if (assistantScreen.active())
-    ctx = ASSISTANT;
-  else if (musicScreen.active())
-    ctx = MUSIC;
-  else if (galleryScreen.active())
-    ctx = GALLERY;
-  else if (diagScreen.active())
-    ctx = DIAG;
-  else if (launcher.active())
-    ctx = LAUNCHER;
-  else if (brain.showInfo())
-    ctx = INFO;
+  // ---- which screen is active ------------------------------------------------------
+  // The launcher is a screen like the others (it is in kApps with a row of its own):
+  // when it is open, nothing else is. The shell asks the registry, so there is no
+  // second list to keep in sync.
+  const App *app = launcher.active() ? AppRegistry::find(APP_LAUNCHER) : AppRegistry::active();
+  // The registry decides which app is in front: the Wi-Fi setup wins over everything
+  // else, exactly as before (it is opened from the settings screen and covers it).
+  if (wifiSetup.active()) {
+    const App *w = AppRegistry::find(APP_WIFI);
+    if (w) app = w;
+  }
 
   // One model for every screen: a long press (either button) is "home": it opens the
   // launcher from the face and closes whatever is open. A short press moves the cursor.
   bool backHome = (bootLong || pwrLong);
-  switch (ctx) {
-    case FACE:
-      // BOOT short: screen on/off. Long press on either button: the launcher.
-      // Nothing else is inert-by-accident: the face is the resting state.
-      if (bootShort) {
-        gScreenOff = true;
-        gScreenOffAt = now;
-        Metrics::log("button", "boot short: screen off");
-        Serial.println("screen: off");
-      } else if (backHome) {
-        launcher.open();
-        Metrics::log("button", "long press: launcher");
-      }
-      break;
-    case LAUNCHER:
-      if (bootShort) launcher.move(-1);
-      else if (pwrShort) launcher.move(1);
-      else if (backHome) {
-        launcher.close();
-        Metrics::log("button", "long press: close launcher");
-      }
-      break;
-    case SETTINGS:
-      if (bootShort) settingsScreen.moveCursor(-1);
-      else if (pwrShort) settingsScreen.moveCursor(1);
-      else if (backHome) {
-        settingsScreen.close();
-        Metrics::log("button", "long press: close settings");
-      }
-      break;
-    case ASSISTANT:
-      if (bootShort) assistantScreen.move(-1);
-      else if (pwrShort) assistantScreen.move(1);
-      else if (backHome) {
-        assistantScreen.close();
-        Metrics::log("button", "long press: close assistant");
-      }
-      break;
-    case MUSIC:
-      // The sides keep their meaning (a long press is home); a short one is volume.
-      if (bootShort) musicVolume(-10);
-      else if (pwrShort) musicVolume(10);
-      else if (backHome) {
-        musicScreen.close();
-        Metrics::log("button", "long press: close player");
-      }
-      break;
-    case GALLERY:
-      // The side buttons zoom, a long press is home.
-      if (bootShort) galleryScreen.zoomBy(-1);
-      else if (pwrShort) galleryScreen.zoomBy(1);
-      else if (backHome) {
-        galleryScreen.close();
-        Metrics::log("button", "long press: close gallery");
-      }
-      break;
-    case DIAG:
-      if (bootShort) diagScreen.move(-1);
-      else if (pwrShort) diagScreen.move(1);
-      else if (backHome) {
-        diagScreen.close();
-        Metrics::log("button", "long press: close diagnostics");
-      }
-      break;
-    case INFO:
-      if (backHome) {
-        brain.dismissInfo();
-        Metrics::log("button", "long press: close info");
-      }
-      break;
-    default:  // WIFI: touch-driven; a long press aborts back to the face
-      if (pwrLong) {
-        wifiSetup.cancel();
-        Metrics::log("button", "long press: cancel wifi");
-      }
-      break;
+  if (backHome) {
+    if (launcher.active()) {
+      launcher.close();
+      Metrics::log("button", "long press: close launcher");
+    } else if (app) {
+      app->onClose();  // releases the resources: one app at a time, nothing left behind
+      Metrics::log("button", "long press: close app");
+    } else {
+      launcher.open();
+      Metrics::log("button", "long press: launcher");
+    }
   }
-
   // PWR held >= 1.5 s = software power off (display off), on any screen.
   // (The hardware also cuts power at ~6 s; this is the earlier software action.)
   if (pwrVery) {
@@ -1018,44 +1077,29 @@ void loop() {
     lastBtn = btn;
   }
   if (pressed) {
-    // Left and right move the cursor, the centre one confirms. Going back is the
-    // long press of a side button, on every screen (it also opens the launcher).
-    if (btn == BTN_LEFT) {
-      if (ctx == LAUNCHER) launcher.move(-1);
-      else if (ctx == SETTINGS) settingsScreen.moveCursor(-1);
-      else if (ctx == ASSISTANT) assistantScreen.move(-1);
-      else if (ctx == MUSIC) musicScreen.prev();
-      else if (ctx == GALLERY) galleryScreen.prev();
-      else if (ctx == DIAG) diagScreen.move(-1);
-      else if (talk.active()) talk.stop();
-    } else if (btn == BTN_RIGHT) {
-      if (ctx == LAUNCHER) launcher.move(1);
-      else if (ctx == SETTINGS) settingsScreen.moveCursor(1);
-      else if (ctx == ASSISTANT) assistantScreen.move(1);
-      else if (ctx == MUSIC) musicScreen.next();
-      else if (ctx == GALLERY) galleryScreen.next();
-      else if (ctx == DIAG) diagScreen.move(1);
-      else if (ctx == FACE) {
-        // The right button on the face = the voice loop: record, transcribe, ask,
-        // speak. The autonomy is on the left when the robot is not talking.
-        if (lv == 0) {
-          brain.say("ascolto...");
-          WebService::voiceSttStart();
-          lv = 1;
-          lvT0 = millis();
-        }
-      } else talk.start("right button");
-    } else if (btn == BTN_OK && ctx != FACE) {
-      if (ctx == LAUNCHER) launcher.activate();
-      else if (ctx == SETTINGS) settingsScreen.activateCursor(1);
-      else if (ctx == ASSISTANT) assistantScreen.activate();
-      else if (ctx == MUSIC) musicScreen.toggle();
-      else if (ctx == GALLERY) galleryScreen.toggle();
-      else if (ctx == INFO) brain.dismissInfo();
-      else if (ctx == DIAG) diagScreen.move(1);  // read-only page: nothing to confirm
-      else if (ctx == WIFI) { /* the keyboard is touch-driven */ }
-      else if (talk.active()) talk.stop();
-      else talk.start("centre button");
+    // The three glass buttons mean the same thing on every screen: previous, confirm,
+    // next. An app that does not use a key lets it fall through to the shell's
+    // default (the voice loop on the face, the conversation elsewhere).
+    AppKey key = (btn == BTN_LEFT) ? KEY_LEFT : (btn == BTN_RIGHT) ? KEY_RIGHT : KEY_OK;
+    bool used = app && app->onKey ? app->onKey(key) : false;
+    if (!used) {
+      if (btn == BTN_LEFT) {
+        if (!app && talk.active()) talk.stop();
+      } else if (btn == BTN_RIGHT) {
+        if (!app) {
+          // The right button on the face = the voice loop: record, transcribe, ask,
+          // speak.
+          if (lv == 0) {
+            brain.say("ascolto...");
+            WebService::voiceSttStart();
+            lv = 1;
+            lvT0 = millis();
+          }
+        } else talk.start("right button");
+      } else if (btn == BTN_OK && !app) {
+        if (talk.active()) talk.stop();
+        else talk.start("centre button");
+      }
     }
   }
 
@@ -1099,10 +1143,10 @@ void loop() {
 
   // The push-to-talk on the bottom-right glass button (the face): hold to record,
   // release to send. One chain: transcribe, ask, speak.
-  if (ctx == FACE) {
-    static bool ptt = false;
+  static bool ptt = false;
+  {
     bool right = (btn == BTN_RIGHT);
-    if (right && !ptt) {
+    if (right && !ptt && !app) {
       ptt = true;
       // One chain for both assistants: record -> STT -> chat (Gemini or LM Studio) ->
       // TTS -> audio. With Gemini the Live WebSocket would be audio-in/audio-out,
@@ -1147,88 +1191,32 @@ void loop() {
     }
   }
 
-  if (settingsScreen.active()) {
-    settingsScreen.setWifiState(gemini.wifiConnected());
-    settingsScreen.update(s, now);  // may close it, or switch to the Wi-Fi setup
-  }
-  if (settingsScreen.active()) {
-    face.update(now);
-    uint32_t _pd = micros();
-    settingsScreen.draw(canvas, now);
-    Perf::add(Perf::S_DRAW, micros() - _pd);
-    drawTouchButtons(canvas, btn, true);
-    pushFrame(canvas);
-    updateBacklight(s);
-    talk.update(now);
-    return;
-  }
-  if (launcher.active()) {
-    launcher.update(s, now);
-    uint32_t _pd = micros();
-    launcher.draw(canvas, now);
-    Perf::add(Perf::S_DRAW, micros() - _pd);
-    drawTouchButtons(canvas, btn, true);
-    pushFrame(canvas);
-    updateBacklight(s);
-    talk.update(now);
-    return;
-  }
-  if (assistantScreen.active()) {
-    assistantScreen.update(s, now);
-    uint32_t _pd = micros();
-    assistantScreen.draw(canvas, now);
-    Perf::add(Perf::S_DRAW, micros() - _pd);
-    drawTouchButtons(canvas, btn, true);
-    pushFrame(canvas);
-    updateBacklight(s);
-    talk.update(now);
-    return;
-  }
-  if (musicScreen.active()) {
-    musicScreen.update(s, now);
-    uint32_t _pd = micros();
-    musicScreen.draw(canvas, now);
-    Perf::add(Perf::S_DRAW, micros() - _pd);
-    drawTouchButtons(canvas, btn, true, true, WebService::musicIsPlaying());
-    pushFrame(canvas);
-    nextFrame = now + 66;  // 15 fps: a push alone costs 27 ms and the decoder needs the CPU
-    updateBacklight(s);
-    talk.update(now);
-    return;
-  }
-  if (galleryScreen.active()) {
-    galleryScreen.update(s, now);
-    uint32_t _pd = micros();
-    galleryScreen.draw(canvas, now);
-    Perf::add(Perf::S_DRAW, micros() - _pd);
-    drawTouchButtons(canvas, btn, true);
-    pushFrame(canvas);
-    nextFrame = now + 50;  // 20 fps: the photo is decoded on the glass
-    updateBacklight(s);
-    talk.update(now);
-    return;
-  }
-  if (diagScreen.active()) {
-    diagScreen.update(s, now);
-    uint32_t _pd = micros();
-    diagScreen.draw(canvas, now);
-    Perf::add(Perf::S_DRAW, micros() - _pd);
-    drawTouchButtons(canvas, btn, true);
-    pushFrame(canvas);
-    updateBacklight(s);
-    talk.update(now);
-    return;
-  }
-  if (wifiSetup.active()) {
-    wifiSetup.update(s, now);
-    face.update(now);
-    if (wifiSetup.active()) {
-      wifiSetup.draw(canvas, now);
+  // ---- one app at a time ------------------------------------------------------------
+  // The shell asks the registry which app is active and drives it through the one
+  // contract: update, draw, push. Everything below (the face, the push-to-talk) is
+  // the resting state, reached when no app is open.
+  if (app) {
+    if (app->id == APP_SETTINGS) settingsScreen.setWifiState(gemini.wifiConnected());
+    app->onUpdate(s, now);
+    // The app may have closed itself (a tap on a "close" row): then it is no longer
+    // active and the frame falls through to the face, as before. The id is re-read
+    // because closing the settings opens the Wi-Fi setup: the shell must follow it,
+    // or the frame would end up on the face with the setup half-drawn.
+    if (app->isActive()) {
+      // The info page and the Wi-Fi setup keep the face alive underneath: it is their
+      // backdrop. The others own the whole glass.
+      if (app->overFace) face.update(now);
+      uint32_t _pd = micros();
+      app->onDraw(canvas, now);
+      Perf::add(Perf::S_DRAW, micros() - _pd);
+      drawTouchButtons(canvas, btn, true, app->playerBar, WebService::musicIsPlaying());
       pushFrame(canvas);
+      if (app->frameMs) nextFrame = now + app->frameMs;  // 15 fps player, 20 fps gallery
       updateBacklight(s);
-      talk.update(now);  // a conversation keeps running behind the setup screen
+      talk.update(now);  // a conversation keeps running behind any screen
       return;
     }
+    // It closed itself: fall through to the face (the rest of the loop draws it).
   }
 
   // a tap on the microphone icon starts or ends the conversation; the Brain does not see it
