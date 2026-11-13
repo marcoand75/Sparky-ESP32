@@ -49,7 +49,7 @@ class DiagnosticsScreen {
 
   struct Check {
     const char *label;
-    char value[20];
+    char value[24];
     Rgb color;
   };
 

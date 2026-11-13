@@ -86,12 +86,16 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
     Rgb col = Net::state() == NetState::CONNECTED ? UiTheme::OK
               : Net::state() == NetState::FAILED    ? UiTheme::ERR
                                                     : UiTheme::WARN;
+    // The counters are single bytes: %hhu keeps the worst case at 3 digits, so the
+    // line cannot overflow the 24-byte buffer (and the compiler can prove it).
+    uint8_t att = (uint8_t)Net::attempts();
+    uint8_t max = (uint8_t)Net::maxAttempts();
     if (Net::connected()) {
-      snprintf(v, sizeof(v), "%s %d dBm", st, (int)Net::rssi());
+      snprintf(v, sizeof(v), "%.10s %d dBm", st, (int)Net::rssi());
     } else if (Net::state() == NetState::FAILED) {
-      snprintf(v, sizeof(v), "%s (%u/%u)", st, (unsigned)Net::attempts(), (unsigned)Net::maxAttempts());
+      snprintf(v, sizeof(v), "%.10s (%hhu/%hhu)", st, att, max);
     } else {
-      snprintf(v, sizeof(v), "%s %u/%u", st, (unsigned)Net::attempts(), (unsigned)Net::maxAttempts());
+      snprintf(v, sizeof(v), "%.10s %hhu/%hhu", st, att, max);
     }
     put("Wi-Fi", v, col);
     if (Net::connected()) put("IP", Net::ip(), UiTheme::OK);
