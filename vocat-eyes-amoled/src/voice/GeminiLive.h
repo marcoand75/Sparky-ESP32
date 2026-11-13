@@ -9,6 +9,8 @@
 #include <WString.h>
 #include <WebSockets.h>
 
+#include "../net/Net.h"
+
 class Player;
 class Listener;
 
@@ -51,27 +53,25 @@ class GeminiLive {
     void setApiKey(const char *k) { apiKey_ = k; }
     const char *apiKey() const { return apiKey_.c_str(); }
 
-    void start();  // connects (Wi-Fi first, if needed) and listens
-  void stop();   // closes the session
-  bool active() const { return active_; }
-  bool connected() const { return connected_; }
-  bool takeEvent(TalkEvent &e);
+    void start();  // opens a session (the network is Net's job)
+    void stop();   // closes the session
+    bool active() const { return active_; }
+    bool connected() const { return connected_; }
+    bool takeEvent(TalkEvent &e);
 
-  // Text turn on the same session: the chat page uses it when the voice session
-  // is up (it works with the ephemeral token, unlike the REST endpoint).
-  bool sendText(const char *text);
-  // Waits for the model's answer (the output transcription) up to timeoutMs.
-  bool takeText(String &out, uint32_t timeoutMs);
+    // Text turn on the same session: the chat page uses it when the voice session
+    // is up (it works with the ephemeral token, unlike the REST endpoint).
+    bool sendText(const char *text);
+    // Waits for the model's answer (the output transcription) up to timeoutMs.
+    bool takeText(String &out, uint32_t timeoutMs);
 
+    // The network is a service of its own (net/Net.h): these are thin shims kept for
+    // the call sites that ask the assistant "is the link up?".
     bool wifiConnected() const;
-    const char *wifiInfo() const;  // IP or the reason it is not up
-    const char *ssid() const { return ssid_; }
-    // New network: saved in the flash, connects right away.
-    void setCredentials(const char *ssid, const char *pass);
-    // Scan for networks. The scan runs in the Wi-Fi task: it stops the connection attempts
-    // while it listens (an ESP32 refuses to scan while it is busy connecting).
+    const char *wifiInfo() const;  // IP, or why it is not up
+    const char *ssid() const { return Net::ssid(); }
+    // Scan: the same service the Wi-Fi setup and the badge use.
     void requestScan();
-    // -1 while the scan runs; then the number of networks copied to `out` (0 = none found).
     int scanResult(WifiNet *out, int max);
     // Console diagnostic: DNS, TLS and the WebSocket handshake, step by step, printed.
     void probe();
@@ -79,11 +79,11 @@ class GeminiLive {
   private:
     static void taskEntry(void *arg);
     void task();
-    void ensureWifi();
+    void startTask();  // creates the worker task on demand (the 24 KB stack)
     bool openSession();
     void closeSession();
     void pumpMic();
-void onMessage(const char *data, size_t len);
+    void onMessage(const char *data, size_t len);
     void sendAudio(const int16_t *pcm, size_t n);
     void sendToolResponse(const char *id, const char *name);
     void emit(uint8_t kind, const char *name, const char *text);
@@ -105,20 +105,12 @@ void onMessage(const char *data, size_t len);
     uint32_t lastServerMs_ = 0, startedMs_ = 0, lastVoiceMs_ = 0;
     String textBuf_;            // the model's answer, as text (the output transcription)
     volatile bool textDone_ = false;
-    bool wifiStarted_ = false;
-    volatile bool reconnect_ = false;
-    volatile uint8_t lastReason_ = 0;  // why the router said no (wifi_err_reason_t)
-  uint32_t wifiSinceMs_ = 0;
-  uint32_t lastWifiOkMs_ = 0;      // last time the link was up (for auto-reconnect)
-  uint32_t lastWifiBeginMs_ = 0;   // throttle forced re-connects
-  char wifiInfo_[40] = "no wifi yet";
-    void doScan();
-    volatile int8_t scanState_ = 0;  // 0 idle, 1 asked, 2 done
-    int scanCount_ = 0;
-    WifiNet scanNets_[20];
+    // The worker task is created on demand and deleted when the conversation has been
+    // idle for IDLE_KEEP_MS: the 24 KB stack goes back to the heap.
+    static const uint32_t IDLE_KEEP_MS = 30000;
+    volatile bool taskStarted_ = false;
+    volatile bool stopRequested_ = false;
     char closeText_[100] = {0};  // what the server said when it closed the socket
-    char ssid_[33] = {0};
-    char pass_[65] = {0};
 };
 
 #endif

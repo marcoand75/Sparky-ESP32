@@ -14,7 +14,7 @@ class GeminiLive;
 
 class WifiSetup {
   public:
-    void begin(GeminiLive *gemini) { gemini_ = gemini; }
+    void begin() {}
     void open();
     void close();
     void cancel() { close(); }  // alias for close()
@@ -25,7 +25,9 @@ class WifiSetup {
 
  private:
   enum Mode : uint8_t { OFF, SCANNING, LIST, KEYBOARD, CONNECTING, DONE };
-  struct Net {
+  // A network as the list shows it. Named WifiAp (not Net) so it cannot be confused
+  // with the Net service: the two used to be the same thing.
+  struct WifiAp {
     char ssid[33];
     int8_t rssi;
     bool open;
@@ -47,9 +49,8 @@ class WifiSetup {
   void drawKeyboard(Canvas &c, uint32_t nowMs);
   void drawStatus(Canvas &c, uint32_t nowMs);
 
-  GeminiLive *gemini_ = nullptr;
   Mode mode_ = OFF;
-  Net nets_[MAX_NETS];
+  WifiAp nets_[MAX_NETS];
   int netCount_ = 0, page_ = 0, picked_ = -1;
   char pass_[64] = {0};
   int passLen_ = 0;

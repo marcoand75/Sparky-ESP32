@@ -8,7 +8,7 @@
 #include "../BuildVersion.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Codec.h"
-#include "../voice/GeminiLive.h"
+#include "../net/Net.h"
 #include "UiKit.h"
 #include "UiTheme.h"
 
@@ -76,16 +76,29 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
     put("Flash", "non montata", UiTheme::WARN);
   }
 
-  // ---- network
-  const SensorState *s = src_.sensors;
-  if (src_.gemini) {
-    bool ok = src_.gemini->wifiConnected();
-    const char *info = src_.gemini->wifiInfo();
-    snprintf(v, sizeof(v), "%.19s", info ? info : "-");
-    put("Wi-Fi", v, ok ? UiTheme::OK : UiTheme::WARN);
+  // ---- network: the same four states as the badge, plus the retry counter
+  {
+    const char *st = Net::state() == NetState::CONNECTED   ? "connected"
+                     : Net::state() == NetState::CONNECTING ? "connecting"
+                     : Net::state() == NetState::SCANNING   ? "searching"
+                     : Net::state() == NetState::FAILED     ? "fail"
+                                                            : "idle";
+    Rgb col = Net::state() == NetState::CONNECTED ? UiTheme::OK
+              : Net::state() == NetState::FAILED    ? UiTheme::ERR
+                                                    : UiTheme::WARN;
+    if (Net::connected()) {
+      snprintf(v, sizeof(v), "%s %d dBm", st, (int)Net::rssi());
+    } else if (Net::state() == NetState::FAILED) {
+      snprintf(v, sizeof(v), "%s (%u/%u)", st, (unsigned)Net::attempts(), (unsigned)Net::maxAttempts());
+    } else {
+      snprintf(v, sizeof(v), "%s %u/%u", st, (unsigned)Net::attempts(), (unsigned)Net::maxAttempts());
+    }
+    put("Wi-Fi", v, col);
+    if (Net::connected()) put("IP", Net::ip(), UiTheme::OK);
   }
 
   // ---- sensors
+  const SensorState *s = src_.sensors;
   if (s) {
     if (s->battery.valid) {
       snprintf(v, sizeof(v), "%u%% %umV", (unsigned)s->battery.percent, (unsigned)s->battery.millivolts);

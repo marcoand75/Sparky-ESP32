@@ -104,18 +104,6 @@ const size_t PCM_BUF = 96 * 1024;
 const size_t CHUNK = 1600;  // 100 ms of microphone per message
 }  // namespace
 
-void GeminiLive::setCredentials(const char *ssid, const char *pass) {
-  strncpy(ssid_, ssid, sizeof(ssid_) - 1);
-  strncpy(pass_, pass, sizeof(pass_) - 1);
-  Preferences prefs;
-  if (prefs.begin("wifi", false)) {
-    prefs.putString("ssid", ssid_);
-    prefs.putString("pass", pass_);
-    prefs.end();
-  }
-  reconnect_ = true;
-}
-
 bool GeminiLive::begin(Player *player, Listener *listener) {
   player_ = player;
   listener_ = listener;
@@ -139,18 +127,8 @@ bool GeminiLive::begin(Player *player, Listener *listener) {
     Serial.println("gemini: the key is an ephemeral token (AQ.xxx): put the API key");
     Serial.println("gemini: (AIza...) in Assistant -> Save key, the Live uses ?key=");
   }
-  // the network: what was typed on the glass, or else secrets.h
-  strncpy(ssid_, WIFI_SSID, sizeof(ssid_) - 1);
-  strncpy(pass_, WIFI_PASS, sizeof(pass_) - 1);
-  Preferences prefs;
-  if (prefs.begin("wifi", true)) {
-    String s = prefs.getString("ssid", "");
-    if (s.length()) {
-      strncpy(ssid_, s.c_str(), sizeof(ssid_) - 1);
-      strncpy(pass_, prefs.getString("pass", "").c_str(), sizeof(pass_) - 1);
-    }
-    prefs.end();
-  }
+  // The network is not managed here: Net owns the link, the retry and the badge.
+  // This class only opens a session when the link is already up.
   events_ = xQueueCreate(8, sizeof(TalkEvent));
   const size_t bytes = 32000 * sizeof(int16_t);  // two seconds of microphone
   uint8_t *storage = (uint8_t *)ps_malloc(bytes);
@@ -159,19 +137,24 @@ bool GeminiLive::begin(Player *player, Listener *listener) {
   pcmBuf = (uint8_t *)ps_malloc(PCM_BUF);
   listener_->setSink(micSink, this);
   listener_->setSinkEnabled(true);  // micSink itself drops everything while no session is open
-  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
-    if (self) self->lastReason_ = info.wifi_sta_disconnected.reason;
-  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  xTaskCreatePinnedToCore(taskEntry, "gemini", 24 * 1024, this, 3, nullptr, 0);
+  // The task exists only while a session is wanted: 24 KB of internal stack are too
+  // much to hold for a transport that is idle most of the time.
+  taskStarted_ = false;
   return true;
 }
 
 void GeminiLive::start() {
   if (active_) return;
   want_ = true;
+  startTask();
 }
 
-void GeminiLive::stop() { want_ = false; }
+void GeminiLive::stop() {
+  want_ = false;
+  // The task closes the session and goes back to sleep; when it has been idle for a
+  // while it deletes itself (the stack goes back to the heap).
+  stopRequested_ = true;
+}
 
 bool GeminiLive::takeEvent(TalkEvent &e) {
   if (!events_) return false;
@@ -186,62 +169,32 @@ void GeminiLive::emit(uint8_t kind, const char *name, const char *text) {
   xQueueSend((QueueHandle_t)events_, &e, 0);
 }
 
-bool GeminiLive::wifiConnected() const { return WiFi.status() == WL_CONNECTED; }
-const char *GeminiLive::wifiInfo() const { return wifiInfo_; }
-
-void GeminiLive::requestScan() {
-  scanCount_ = 0;
-  scanState_ = 1;
+bool GeminiLive::wifiConnected() const { return Net::connected(); }
+const char *GeminiLive::wifiInfo() const {
+  switch (Net::state()) {
+    case NetState::CONNECTED: return Net::ip();
+    case NetState::SCANNING: return "searching";
+    case NetState::CONNECTING: return "connecting";
+    case NetState::FAILED: return Net::reason();
+    default: return "no network";
+  }
 }
+
+// The scan and the credentials belong to the network service: the assistant only
+// asks for them (the same service the Wi-Fi setup and the badge use).
+void GeminiLive::requestScan() { Net::requestScan(); }
 
 int GeminiLive::scanResult(WifiNet *out, int max) {
-  if (scanState_ != 2) return -1;
-  int n = scanCount_ < max ? scanCount_ : max;
-  memcpy(out, scanNets_, n * sizeof(WifiNet));
+  NetAp nets[20];
+  int n = Net::scanResult(nets, 20);
+  if (n < 0) return -1;
+  for (int i = 0; i < n && i < max; i++) {
+    strncpy(out[i].ssid, nets[i].ssid, sizeof(out[i].ssid) - 1);
+    out[i].ssid[sizeof(out[i].ssid) - 1] = 0;
+    out[i].rssi = nets[i].rssi;
+    out[i].open = nets[i].open;
+  }
   return n;
-}
-
-// Runs in the Wi-Fi task. Stops the connection attempts while it scans, then resumes them.
-void GeminiLive::doScan() {
-  bool wasUp = WiFi.status() == WL_CONNECTED;
-  if (!wasUp) {
-    WiFi.setAutoReconnect(false);
-    WiFi.disconnect(false, false);
-    vTaskDelay(pdMS_TO_TICKS(300));
-  }
-  WiFi.mode(WIFI_STA);
-  int n = -1;
-  for (int attempt = 0; attempt < 3 && n < 0; attempt++) {
-    WiFi.scanDelete();
-    n = WiFi.scanNetworks(false, false, false, 300);
-    Serial.printf("wifi: scan %d -> %d networks\n", attempt + 1, n);
-    if (n < 0) vTaskDelay(pdMS_TO_TICKS(500));
-  }
-  int count = 0;
-  for (int i = 0; i < n && count < 20; i++) {
-    String ssid = WiFi.SSID(i);
-    Serial.printf("wifi:   %-24s %4d dBm  ch %d  auth %d  %s\n", ssid.c_str(), (int)WiFi.RSSI(i), (int)WiFi.channel(i), (int)WiFi.encryptionType(i), WiFi.BSSIDstr(i).c_str());
-    if (ssid.length() == 0) continue;
-    bool dup = false;  // the same name on several access points: keep the strongest
-    for (int k = 0; k < count; k++)
-      if (ssid == scanNets_[k].ssid) {
-        dup = true;
-        if (WiFi.RSSI(i) > scanNets_[k].rssi) scanNets_[k].rssi = (int8_t)WiFi.RSSI(i);
-      }
-    if (dup) continue;
-    strncpy(scanNets_[count].ssid, ssid.c_str(), 32);
-    scanNets_[count].ssid[32] = 0;
-    scanNets_[count].rssi = (int8_t)WiFi.RSSI(i);
-    scanNets_[count].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
-    count++;
-  }
-  WiFi.scanDelete();
-  scanCount_ = count;
-  scanState_ = 2;
-  if (!wasUp) {
-    WiFi.setAutoReconnect(true);
-    wifiStarted_ = false;  // connect again right away
-  }
 }
 
 void GeminiLive::probe() {
@@ -559,69 +512,34 @@ void GeminiLive::micSink(void *arg, const int16_t *pcm, size_t n) {
 
 void GeminiLive::taskEntry(void *arg) { ((GeminiLive *)arg)->task(); }
 
+// Creates the worker on demand: the 24 KB of internal stack are the biggest block the
+// assistant needs, and it is needed only while a conversation is open.
+void GeminiLive::startTask() {
+  if (taskStarted_) return;
+  if (xTaskCreatePinnedToCore(taskEntry, "gemini", 24 * 1024, this, 3, nullptr, 0) != pdPASS) {
+    Serial.printf("gemini: task create failed (heap %u)\n", (unsigned)esp_get_free_heap_size());
+    return;
+  }
+  taskStarted_ = true;
+  Serial.println("gemini: task started");
+}
+
+// The task exists only while a conversation is wanted: it opens the session, keeps it
+// alive, and deletes itself when the conversation has been idle for a while. That is
+// what gives the 24 KB of internal stack back to the rest of the system.
 void GeminiLive::task() {
   bool clockSet = false;
+  uint32_t idleSince = millis();
   for (;;) {
-    if (scanState_ == 1 && !active_) doScan();
-    // Wi-Fi management
-    if (reconnect_) {
-      reconnect_ = false;
-      wifiStarted_ = false;
-      WiFi.disconnect(false, true);
-      vTaskDelay(pdMS_TO_TICKS(100));
-    }
-    if (WiFi.status() == WL_CONNECTED) {
-      lastWifiOkMs_ = millis();
-      if (wifiInfo_[0] != '1' && wifiInfo_[0] != '2') snprintf(wifiInfo_, sizeof(wifiInfo_), "%s", WiFi.localIP().toString().c_str());
-      if (!clockSet) {
-        clockSet = true;
-        configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
-      }
-    } else {
-      // Auto-reconnect can silently give up (e.g. the link drops while the
-      // speaker amp is on). If we were up recently but have been down for a
-      // while, force a fresh WiFi.begin().
-      if (wifiStarted_ && lastWifiOkMs_ && (millis() - lastWifiOkMs_ > 5000) &&
-          (millis() - lastWifiBeginMs_ > 6000)) {
-        Serial.println("wifi: link lost, reconnecting");
-        WiFi.disconnect(false, false);
-        wifiStarted_ = false;
-      }
-      if (!wifiStarted_) {
-        wifiStarted_ = true;
-        wifiSinceMs_ = millis();
-        lastWifiBeginMs_ = millis();
-        lastReason_ = 0;
-        WiFi.mode(WIFI_STA);
-        WiFi.setSleep(false);
-        WiFi.setAutoReconnect(true);
-        WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
-        WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-        WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-        WiFi.begin(ssid_, pass_);
-        Serial.printf("wifi: joining %s\n", ssid_);
-      }
-      uint8_t r = lastReason_;
-      if (r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT ||
-          r == WIFI_REASON_MIC_FAILURE || r == WIFI_REASON_802_1X_AUTH_FAILED ||
-          r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY)
-        strcpy(wifiInfo_, "wrong password");
-      else if (r == WIFI_REASON_NO_AP_FOUND ||
-               r == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD || r == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD)
-        strcpy(wifiInfo_, "network not found");
-      else if (r)
-        snprintf(wifiInfo_, sizeof(wifiInfo_), "error (%d)", (int)r);
-      else
-        strcpy(wifiInfo_, "connecting");
-    }
-
     if (want_ && !active_) {
       active_ = true;
-      if (WiFi.status() != WL_CONNECTED) {
-        emit(TE_FAILED, "wifi", wifiInfo_);
+      if (!Net::connected()) {
+        emit(TE_FAILED, "wifi", Net::state() == NetState::FAILED ? Net::reason() : "not connected");
         active_ = want_ = false;
       } else if (!openSession()) {
-        active_ = want_ = false;
+        active_ = false;
+      } else {
+        idleSince = millis();
       }
     }
 
@@ -630,11 +548,25 @@ void GeminiLive::task() {
       pumpMic();
       uint32_t now = millis();
       bool quiet = now - lastServerMs_ > idleEndMs_ && now - lastVoiceMs_ > idleEndMs_ && !player_->playing();
-      if (quiet || now - startedMs_ > TALK_MAX_MS) want_ = false;
+      if (quiet || now - startedMs_ > TALK_MAX_MS) {
+        want_ = false;
+        active_ = false;
+        closeSession();
+      }
+      idleSince = now;
       vTaskDelay(pdMS_TO_TICKS(5));
-    } else {
-      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
     }
+
+    // Idle: the session is closed. Give the stack back after a moment (the user may
+    // start again right away, and a repeated create/delete churns the heap).
+    if (want_ || millis() - idleSince < IDLE_KEEP_MS) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+    Serial.printf("gemini: task done (free heap %u)\n", (unsigned)esp_get_free_heap_size());
+    taskStarted_ = false;
+    vTaskDelete(nullptr);
   }
 }
 #endif

@@ -22,6 +22,7 @@
 #include "../brain/Metrics.h"
 #include "../app/Config.h"
 #include "../app/Registry.h"
+#include "../net/Net.h"
 #include "../ui/Settings.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
@@ -627,6 +628,40 @@ static void handleApiConfigPost() {
   gSettingsCacheVer = 0xFFFFFFFFu;
   if (apply_) apply_(readSettings());
   sendJson(200, String("{\"ok\":true,\"sd\":") + (sd ? "true" : "false") + "}");
+}
+
+// The network state, as the badge sees it: the four states plus the retry counter.
+static void handleApiNet() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  const char *st = Net::state() == NetState::CONNECTED   ? "connected"
+                   : Net::state() == NetState::CONNECTING ? "connecting"
+                   : Net::state() == NetState::SCANNING   ? "searching"
+                   : Net::state() == NetState::FAILED     ? "failed"
+                                                          : "idle";
+  doc["state"] = st;
+  doc["connected"] = Net::connected();
+  doc["ssid"] = Net::ssid();
+  doc["ip"] = Net::ip();
+  doc["rssi"] = (int)Net::rssi();
+  doc["attempts"] = Net::attempts();
+  doc["maxAttempts"] = Net::maxAttempts();
+  doc["reason"] = Net::reason();
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiNetRetry() {
+  NetActivity::wifi();
+  Net::retry();
+  sendJson(200, "{\"ok\":true}");
+}
+
+static void handleApiNetForget() {
+  NetActivity::wifi();
+  Net::clearCredentials();
+  sendJson(200, "{\"ok\":true}");
 }
 
 // ---- one API per app -----------------------------------------------------------------
@@ -3000,6 +3035,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/power", handleApiPower);
   server->on("/api/config", HTTP_GET, handleApiConfigGet);
   server->on("/api/config", HTTP_POST, handleApiConfigPost);
+  server->on("/api/net", handleApiNet);
+  server->on("/api/net/retry", HTTP_POST, handleApiNetRetry);
+  server->on("/api/net/retry", HTTP_GET, handleApiNetRetry);
+  server->on("/api/net/forget", HTTP_POST, handleApiNetForget);
+  server->on("/api/net/forget", HTTP_GET, handleApiNetForget);
   server->on("/api/apps", handleApiApps);
   // The per-app routes: /api/app/<id> (GET and POST). The WebServer matches the
   // longest prefix, so a single wildcard covers every app in the registry.

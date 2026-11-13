@@ -42,9 +42,11 @@
 #include "ui/MusicScreen.h"
 #include "ui/GalleryScreen.h"
 #include "ui/NetActivity.h"
+#include "ui/NetBadge.h"
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
+#include "net/Net.h"
 #include "app/Registry.h"
 
 #ifndef EMULATOR
@@ -169,7 +171,22 @@ static void runCommand(char *line) {
     Serial.printf("slots rms: %.4f %.4f %.4f %.4f | level %.4f floor %.4f voice %d dir %.0f\n", l[0], l[1], l[2], l[3],
                   listener.level(), listener.floor(), (int)listener.voice(), listener.direction());
   } else if (!strcmp(line, "net")) {
+    // The network state, in full: the badge's four states plus the retry counter.
+    const char *st = Net::state() == NetState::CONNECTED   ? "connected"
+                     : Net::state() == NetState::CONNECTING ? "connecting"
+                     : Net::state() == NetState::SCANNING   ? "searching"
+                     : Net::state() == NetState::FAILED     ? "fail"
+                                                            : "idle";
+    Serial.printf("net: %s ssid '%s' ip %s rssi %d dBm attempt %u/%u%s%s\n", st, Net::ssid(), Net::ip(),
+                  (int)Net::rssi(), (unsigned)Net::attempts(), (unsigned)Net::maxAttempts(),
+                  Net::reason()[0] ? " reason=" : "", Net::reason());
     gemini.probe();
+  } else if (!strcmp(line, "netretry")) {
+    Net::retry();
+    Serial.println("net: retry");
+  } else if (!strcmp(line, "netforget")) {
+    Net::clearCredentials();
+    Serial.println("net: credentials cleared");
   } else if (!strcmp(line, "settings")) {
     settingsScreen.open();
   } else if (!strcmp(line, "mstat")) {
@@ -263,10 +280,10 @@ static void runCommand(char *line) {
     char *pass = strchr(ssid, ' ');
     if (pass) *pass++ = 0;
     else pass = (char *)"";
-    gemini.setCredentials(ssid, pass);
+    Net::setCredentials(ssid, pass);
     Serial.printf("wifi: saved %s, connecting\n", ssid);
   } else if (!strcmp(line, "wifi")) {
-    Serial.printf("wifi: %s | talk: %s | wake word: %s\n", gemini.wifiInfo(), talk.stateName(),
+    Serial.printf("wifi: %s | talk: %s | wake word: %s\n", Net::ip(), talk.stateName(),
                   wakeWord.running() ? "on" : "off");
   } else if (!strncmp(line, "time ", 5)) {
     int h = 0, m = 0;
@@ -317,7 +334,24 @@ static void runCommand(char *line) {
     Serial.print(" talk=");
     Serial.print(talk.stateName());
     Serial.print(" wifi=");
-    Serial.print(gemini.wifiInfo());
+    Serial.print(Net::ip());
+    Serial.print(" [");
+    Serial.print(Net::state() == NetState::CONNECTED   ? "connected"
+                   : Net::state() == NetState::CONNECTING ? "connecting"
+                   : Net::state() == NetState::SCANNING   ? "searching"
+                   : Net::state() == NetState::FAILED     ? "fail"
+                                                            : "idle");
+    Serial.print(" ");
+    Serial.print(Net::rssi());
+    Serial.print("dBm attempt ");
+    Serial.print(Net::attempts());
+    Serial.print("/");
+    Serial.print(Net::maxAttempts());
+    if (Net::reason()[0]) {
+      Serial.print(" reason=");
+      Serial.print(Net::reason());
+    }
+    Serial.println("]");
     Serial.print(" clock=");
     Serial.print((int)s.clock.hour);
     Serial.print(":");
@@ -632,10 +666,11 @@ static void openApp(AppId id) {
   if (app && app->onOpen) app->onOpen();
 }
 
-// Every frame goes out through here, so the two activity icons are on top of
-// whatever page is being drawn.
+// Every frame goes out through here, so the network indicator and the two activity
+// icons are on top of whatever page is being drawn.
 static void pushFrame(Canvas &c) {
   uint32_t t = micros();
+  NetBadge::draw(c, UiTheme::W - UiTheme::MARGIN, UiTheme::TOP, millis());
   NetActivity::draw(c, millis());
   lcd.push(c);
   Perf::add(Perf::S_PUSH, micros() - t);
@@ -701,21 +736,14 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
 }
 
 // -------------------------------------------------------------------------------------
-// The voice HUD on the face: the wifi state (top right), an activity dot while the
-// robot is waiting for an answer, and the microphone in the middle blinking while
-// the push-to-talk is recording.
+// The voice HUD on the face: the microphone in the middle blinking while the
+// push-to-talk is recording. The network state is the NetBadge, drawn by pushFrame on
+// every page (top right), so this only adds what is about the conversation.
 static void drawVoiceHud(Canvas &c, uint32_t nowMs) {
-  const float rx = UiTheme::W - 5.0f, ry = UiTheme::TOP + 7.0f;
-  bool wifi = gemini.wifiConnected();
-  uint32_t wc = wifi ? 0x35E07A : 0xE5484D;
-  for (int k = 0; k < 3; k++) {
-    float r = 1.4f + k * 1.5f;
-    c.thickLine(rx - r, ry + r * 0.55f, rx + r, ry + r * 0.55f, 0.7f, Paint(wc));
-  }
-  c.fillCircle(rx, ry + 2.2f, 0.7f, Paint(wc));
   if (WebService::voiceBusy() || WebService::chatBusy()) {
     float a = 0.35f + 0.65f * (0.5f + 0.5f * sinf((float)nowMs * 0.012f));
-    c.fillCircle(rx - 9.0f, ry, 2.0f, Paint(UiTheme::ACCENT, a));
+    const float rx = UiTheme::W - UiTheme::MARGIN - 12.0f;
+    c.fillCircle(rx, UiTheme::TOP + 6.0f, 2.0f, Paint(UiTheme::ACCENT, a));
   }
   if (WebService::voiceRecording()) {
     float a = (sinf((float)nowMs * 0.02f) > 0.0f) ? 1.0f : 0.22f;
@@ -760,8 +788,8 @@ static uint32_t freeInternalKb() {
 // The page never invents a value: what is missing is shown as missing.
 static InfoScreen::InfoData infoData(uint32_t now) {
   InfoScreen::InfoData d;
-  d.net = gemini.wifiInfo();
-  d.netOk = gemini.wifiConnected();
+  d.net = Net::ip();
+  d.netOk = Net::connected();
   d.ip = gIpStr.c_str();
   d.sdMounted = SD_MMC.cardSize() > 0;
   d.sdMb = (uint32_t)(SD_MMC.cardSize() / (1024ULL * 1024ULL));
@@ -861,7 +889,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   wakeWord.begin(&listener);
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
-  wifiSetup.begin(&gemini);
+  Net::begin();  // the network service: it owns the link, the retry and the badge
+  wifiSetup.begin();
   // Note: WebService::begin() is called later in loop(), once WiFi is connected.
   gemini.setVoice(settings.voiceName());
   // The Live VAD ends the turn, not the robot: the session must stay open long enough
@@ -908,9 +937,13 @@ void loop() {
   // Feed Listener's per-frame level/floor/direction into Sensors state.
   sensors.injectAudioLevel(listener.level(), listener.floor(), listener.direction(), millis());
   readSerial();
-  // Start the resident web service once WiFi is connected (one-shot).
+  // The network is the first thing every frame: everything else (the web server, the
+  // chat, the assistant) asks it whether the link is up. It never blocks: the join
+  // is a state machine, and the radio is off when it gives up.
+  Net::poll(millis());
+  // Start the resident web service once the link is up (one-shot).
   static bool webServiceStarted = false;
-  if (!webServiceStarted && gemini.wifiConnected()) {
+  if (!webServiceStarted && Net::connected()) {
     WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen,
                       &listener, appJson);
     webServiceStarted = true;
@@ -1088,7 +1121,7 @@ void loop() {
 
   // Copy the NTP-synced system clock into the PCF85063A once, so the time
   // survives a reboot and the info clock is always plausible.
-  if (!gRtcWritten && gemini.wifiConnected()) {
+  if (!gRtcWritten && Net::connected()) {
     time_t t = time(nullptr);
     struct tm tm;
     localtime_r(&t, &tm);
@@ -1100,7 +1133,7 @@ void loop() {
       Serial.printf("rtc: set from NTP %02d:%02d:%02d\n", ct.hour, ct.minute, ct.second);
     }
   }
-  if (gemini.wifiConnected()) gIpStr = WiFi.localIP().toString();
+  if (Net::connected()) gIpStr = WiFi.localIP().toString();
 
   // Check on-screen buttons. The action runs on the press edge only: keeping
   // the finger down must not toggle the screens over and over, and the next
@@ -1235,7 +1268,7 @@ void loop() {
   // contract: update, draw, push. Everything below (the face, the push-to-talk) is
   // the resting state, reached when no app is open.
   if (app) {
-    if (app->id == APP_SETTINGS) settingsScreen.setWifiState(gemini.wifiConnected());
+    if (app->id == APP_SETTINGS) settingsScreen.setWifiState(Net::connected());
     app->onUpdate(s, now);
     // The app may have closed itself (a tap on a "close" row): then it is no longer
     // active and the frame falls through to the face, as before. The id is re-read

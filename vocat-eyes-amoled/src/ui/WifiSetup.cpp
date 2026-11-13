@@ -6,7 +6,7 @@
 
 #include "../../Config.h"
 #include "../core/MathUtil.h"
-#include "../voice/GeminiLive.h"
+#include "../net/Net.h"
 
 // Everything in face units, like the original: the 128 unit wide stage is
 // centred on (64, 40). Pixel values here would put the whole screen off the
@@ -52,7 +52,7 @@ void WifiSetup::close() {
 void WifiSetup::sortNets() {
   for (int i = 1; i < netCount_; i++)
     for (int j = i; j > 0 && nets_[j].rssi > nets_[j - 1].rssi; j--) {
-      Net t = nets_[j];
+      WifiAp t = nets_[j];
       nets_[j] = nets_[j - 1];
       nets_[j - 1] = t;
     }
@@ -139,7 +139,7 @@ void WifiSetup::pressKey(int row, int col) {
       mode_ = CONNECTING;
       since_ = millis();
       ok_ = false;
-      if (gemini_) gemini_->setCredentials(nets_[picked_].ssid, pass_);
+      Net::setCredentials(nets_[picked_].ssid, pass_);
     }
     return;
   }
@@ -189,7 +189,7 @@ void WifiSetup::update(const SensorState &s, uint32_t nowMs) {
           if (nets_[i].open) {
             mode_ = CONNECTING;
             since_ = nowMs;
-            if (gemini_) gemini_->setCredentials(nets_[i].ssid, "");
+            Net::setCredentials(nets_[i].ssid, "");
           } else {
             mode_ = KEYBOARD;
           }
@@ -215,19 +215,19 @@ void WifiSetup::update(const SensorState &s, uint32_t nowMs) {
       break;
     }
     case CONNECTING:
-      if (gemini_ && gemini_->wifiConnected()) {
+      if (Net::connected()) {
         ok_ = true;
-        snprintf(msg_, sizeof(msg_), "%s", gemini_->wifiInfo());
+        snprintf(msg_, sizeof(msg_), "%s", Net::ip());
         mode_ = DONE;
         since_ = nowMs;
-      } else if (nowMs - since_ > 3000 && gemini_ && !strcmp(gemini_->wifiInfo(), "wrong password")) {
+      } else if (nowMs - since_ > 3000 && !strcmp(Net::reason(), "wrong password")) {
         ok_ = false;  // the router already said no: back to the keyboard sooner
         strcpy(msg_, "wrong password");
         mode_ = DONE;
         since_ = nowMs;
       } else if (nowMs - since_ > 25000) {
         ok_ = false;
-        snprintf(msg_, sizeof(msg_), "%s", gemini_ ? gemini_->wifiInfo() : "could not connect");
+        snprintf(msg_, sizeof(msg_), "%s", Net::reason()[0] ? Net::reason() : "no answer");
         mode_ = DONE;
         since_ = nowMs;
       }
@@ -364,17 +364,14 @@ bool WifiSetup::pollScan() {
 #else
 #include <WiFi.h>
 
-// The Wi-Fi task owns the radio: it does the scan (see GeminiLive::doScan).
-void WifiSetup::startScan() {
-  if (gemini_) gemini_->requestScan();
-}
+// The network service owns the radio: it does the scan (Net::poll).
+void WifiSetup::startScan() { Net::requestScan(); }
 
 bool WifiSetup::pollScan() {
-  if (!gemini_) return true;
-  WifiNet found[MAX_NETS];
-  int n = gemini_->scanResult(found, MAX_NETS);
+  NetAp found[MAX_NETS];
+  int n = Net::scanResult(found, MAX_NETS);
   if (n < 0) {
-    if (millis() - since_ > 20000) {  // a conversation is holding the radio
+    if (millis() - since_ > 20000) {  // the radio is busy (a join in progress)
       netCount_ = 0;
       return true;
     }

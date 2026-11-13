@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "UiKit.h"
 #include "UiTheme.h"
+#include "../net/Net.h"
 #include "../voice/GeminiLive.h"
 
 // ---------------------------------------------------------------------------------
@@ -106,11 +107,14 @@ void AssistantScreen::draw(Canvas &c, uint32_t nowMs) {
   UiKit::listRow(c, x, top + pitch * 2, w, UiTheme::ROW_H, "API key", hasKey ? "ok" : "manca",
                  cursor_ == ROW_KEY, UiKit::ICON_NONE, hasKey ? UiTheme::OK : UiTheme::WARN);
 
-  const char *net = gemini_ ? gemini_->wifiInfo() : "n/d";
-  bool netOk = gemini_ && gemini_->wifiConnected();
-  snprintf(value, sizeof(value), "%.18s", net ? net : "-");
+  const char *net = Net::state() == NetState::CONNECTED   ? "connected"
+                    : Net::state() == NetState::CONNECTING ? "connecting"
+                    : Net::state() == NetState::SCANNING   ? "searching"
+                    : Net::state() == NetState::FAILED     ? "fail"
+                                                           : "idle";
+  snprintf(value, sizeof(value), "%.18s", net);
   UiKit::listRow(c, x, top + pitch * 3, w, UiTheme::ROW_H, "Wi-Fi", value, cursor_ == ROW_NET, UiKit::ICON_NONE,
-                 netOk ? UiTheme::OK : UiTheme::WARN);
+                 Net::connected() ? UiTheme::OK : (Net::state() == NetState::FAILED ? UiTheme::ERR : UiTheme::WARN));
 
   UiKit::listRow(c, x, top + pitch * 4, w, UiTheme::ROW_H, "Modello", GEMINI_MODEL, cursor_ == ROW_MODEL,
                  UiKit::ICON_NONE, UiTheme::MUTED);

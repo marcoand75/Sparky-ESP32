@@ -1,0 +1,71 @@
+// The network, as a state machine.
+//
+// WHY THIS EXISTS
+// The Wi-Fi used to live inside GeminiLive: the task of the AI transport was also the
+// network manager, so the network only existed if the assistant was compiled in, and
+// a failing link retried forever with a fixed 6 s period (the radio never stopped).
+//
+// Now the network is a service of its own, with one owner:
+//
+//   IDLE        no credentials: nothing to join (the badge says "searching")
+//   SCANNING    looking for the configured network
+//   CONNECTING  a join is in progress (with a bounded number of attempts)
+//   CONNECTED   the link is up (the web server and every app are reachable)
+//   FAILED      the attempts are exhausted: the radio stops until the user asks again
+//
+// The retry policy is the one the user asked for: a "reasonable" number of attempts
+// with an exponential backoff, then it stops. Nothing is retried forever.
+#ifndef NET_NET_H
+#define NET_NET_H
+
+#include <stdint.h>
+
+// The four states the badge can show, plus the transient ones.
+enum class NetState : uint8_t {
+  IDLE = 0,      // no credentials configured
+  SCANNING,      // searching for the network
+  CONNECTING,    // join in progress
+  CONNECTED,     // link up
+  FAILED         // gave up (the user has to ask again)
+};
+
+// One network seen by a scan (kept here so the Wi-Fi setup and the badge agree).
+struct NetAp {
+  char ssid[33];
+  int8_t rssi;
+  bool open;
+};
+
+namespace Net {
+
+// Reads the credentials from the NVS ("wifi") and starts the state machine.
+// Without credentials it stays IDLE and the badge shows "searching".
+void begin();
+// Drives the state machine: call it from the loop, it never blocks.
+void poll(uint32_t nowMs);
+
+// New credentials (the Wi-Fi setup on the glass, or the web): saved, and the machine
+// restarts from SCANNING right away.
+void setCredentials(const char *ssid, const char *pass);
+// After a FAILED: clears the failure and tries again now (the user asked for it).
+void retry();
+// Forgets the network and goes back to IDLE (the badge says "searching").
+void clearCredentials();
+
+// ---- state ---------------------------------------------------------------------
+NetState state();
+bool connected();          // state() == CONNECTED
+const char *ssid();
+const char *ip();          // "" when not connected
+int8_t rssi();             // 0 when not connected
+const char *reason();      // why it failed ("" when it did not)
+uint8_t attempts();        // how many joins were tried in this cycle
+uint8_t maxAttempts();     // the cap of the current cycle
+
+// ---- scan ----------------------------------------------------------------------
+void requestScan();                        // ask for a scan (runs in the net task)
+int scanResult(NetAp *out, int max);       // -1 while running, then the count
+
+}  // namespace Net
+
+#endif
