@@ -17,6 +17,7 @@
 #include <WiFiClientSecure.h>
 #include <math.h>
 
+#include "../audio/Listener.h"
 #include "../brain/Sensors.h"
 #include "../brain/Metrics.h"
 #include "../ui/Settings.h"
@@ -1844,7 +1845,7 @@ static bool httpGetJson(const String &url, const String &path, const String &key
 // starts the request and polls /api/chat/status until the reply is there.
 struct ChatProfile {
   String url, key, model;
-  String ttsUrl, ttsModel;
+  String ttsUrl, ttsModel, sttUrl, sttModel;
   bool google = false;
   bool ok = false;
 };
@@ -2119,9 +2120,25 @@ struct VoiceState {
   uint32_t seq = 0;
   char text[300] = {0};
   char err[90] = {0};
+  char heard[120] = {0};  // the last transcription
+  volatile bool stt = false;  // 1 = record and transcribe, 0 = speak
 };
 static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
+static Listener *listener_ = nullptr;
+
+// ---- the recording: 4 s of the microphone, 16 kHz mono, into PSRAM ------------
+constexpr size_t REC_SAMPLES = 16000u * 4u;
+static uint8_t *gRec = nullptr;  // the WAV: 44 bytes of header + the PCM
+static volatile size_t gRecN = 0;
+static volatile bool gRecOn = false;
+
+static void recSink(void *, const int16_t *pcm, size_t n) {
+  if (!gRecOn || !gRec) return;
+  if (gRecN + n > REC_SAMPLES) n = (size_t)(REC_SAMPLES - gRecN);
+  memcpy(gRec + 44 + gRecN * 2, pcm, n * 2);
+  gRecN += n;
+}
 
 // A GET on an explicit base URL (the httpGetJson helper works on a base + path).
 static bool httpGetUrl(const String &url, const String &path, String &body, int &code) {
@@ -2149,6 +2166,77 @@ static ChatProfile voiceProfile() {
   return act;
 }
 
+// POST a WAV as multipart/form-data (the voicebox /transcribe): the body is the
+// model field plus the file, sent in one go with an exact Content-Length.
+static bool httpPostWav(const String &url, const String &path, const uint8_t *wav, size_t wavLen,
+                        const String &model, String &respBody, int &code) {
+  int i = url.indexOf("://");
+  if (i < 0) return false;
+  bool https = url.substring(0, i) == "https";
+  String rest = url.substring(i + 3);
+  String host = rest;
+  int port = https ? 443 : 80;
+  int sl = rest.indexOf('/');
+  if (sl >= 0) host = rest.substring(0, sl);
+  int colon = host.indexOf(':');
+  if (colon >= 0) {
+    int pp = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+    if (pp > 0 && pp <= 65535) port = pp;
+  }
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  Client *wc;
+  if (https) {
+    secure.setInsecure();
+    wc = &secure;
+  } else {
+    wc = &plain;
+  }
+  wc->setTimeout(25000);
+  NetActivity::wifi();
+  if (!wc->connect(host.c_str(), port)) {
+    code = 0;
+    return false;
+  }
+  const char *B = "----vokiVoice";
+  String pre = String("--") + B + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + model + "\r\n" +
+               "--" + B + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.wav\"\r\n"
+               "Content-Type: audio/wav\r\n\r\n";
+  String post = String("\r\n--") + B + "--\r\n";
+  uint32_t len = pre.length() + wavLen + post.length();
+  wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: multipart/form-data; boundary=%s\r\n"
+             "Content-Length: %u\r\nConnection: close\r\n\r\n",
+             path.c_str(), host.c_str(), B, (unsigned)len);
+  wc->print(pre);
+  size_t sent = 0;
+  while (sent < wavLen) {
+    size_t c = wavLen - sent;
+    if (c > 4096) c = 4096;
+    size_t w = wc->write(wav + sent, c);
+    if (!w) break;
+    sent += w;
+  }
+  wc->print(post);
+  String resp;
+  uint32_t t0 = millis();
+  while (millis() - t0 < 25000 && wc->connected()) {
+    while (wc->available()) {
+      int c = wc->read();
+      if (c < 0) break;
+      resp += (char)c;
+    }
+    if (!wc->available() && !wc->connected()) break;
+    delay(5);
+  }
+  wc->stop();
+  int sp = resp.indexOf(' ');
+  code = sp >= 0 ? resp.substring(sp + 1).toInt() : 0;
+  int hdr = resp.indexOf("\r\n\r\n");
+  respBody = hdr >= 0 ? resp.substring(hdr + 4) : resp;
+  return code == 200;
+}
+
 static void voiceTtsTask(void *) {
   for (;;) {
     if (!gVoice.busy) {
@@ -2158,6 +2246,83 @@ static void voiceTtsTask(void *) {
     gVoice.busy = true;
     gVoice.ok = false;
     gVoice.err[0] = 0;
+
+    // ---- the STT: 4 s of the microphone, then /transcribe --------------------
+    if (gVoice.stt) {
+      gVoice.stt = false;
+      if (!gRec) gRec = (uint8_t *)ps_malloc(44 + REC_SAMPLES * 2);
+      if (!gRec || !listener_) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "registrazione non disponibile");
+        gVoice.busy = false;
+        continue;
+      }
+      gRecN = 0;
+      gRecOn = true;
+      listener_->setSink(recSink, nullptr);
+      listener_->setSinkEnabled(true);
+      uint32_t t0 = millis();
+      while (gRecN < REC_SAMPLES && (uint32_t)(millis() - t0) < 7000) vTaskDelay(pdMS_TO_TICKS(20));
+      gRecOn = false;
+      listener_->setSinkEnabled(false);
+      listener_->setSink(nullptr, nullptr);
+      Serial.printf("voice: recorded %u samples\n", (unsigned)gRecN);
+      if (gRecN < 8000) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "audio troppo corto");
+        gVoice.busy = false;
+        continue;
+      }
+      // the canonical 44-byte WAV header
+      uint32_t dataLen = (uint32_t)gRecN * 2u;
+      auto w16 = [](uint8_t *p, uint16_t v) { p[0] = v & 0xff; p[1] = v >> 8; };
+      auto w32 = [](uint8_t *p, uint32_t v) {
+        p[0] = v & 0xff;
+        p[1] = (v >> 8) & 0xff;
+        p[2] = (v >> 16) & 0xff;
+        p[3] = (v >> 24) & 0xff;
+      };
+      uint8_t *h = gRec;
+      memcpy(h, "RIFF", 4);
+      w32(h + 4, 36 + dataLen);
+      memcpy(h + 8, "WAVE", 4);
+      memcpy(h + 12, "fmt ", 4);
+      w32(h + 16, 16);
+      w16(h + 20, 1);
+      w16(h + 22, 1);
+      w32(h + 24, 16000);
+      w32(h + 28, 32000);
+      w16(h + 32, 2);
+      w16(h + 34, 16);
+      memcpy(h + 36, "data", 4);
+      w32(h + 40, dataLen);
+
+      String body;
+      int code = 0;
+      ChatProfile vp = voiceProfile();
+      String model = vp.sttModel.length() ? vp.sttModel : String("turbo");
+      String baseNoSlash = vp.sttUrl.length() ? vp.sttUrl : vp.ttsUrl;
+      while (baseNoSlash.endsWith("/")) baseNoSlash.remove(baseNoSlash.length() - 1);
+      if (!baseNoSlash.length()) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "nessun URL STT nel profilo");
+        gVoice.busy = false;
+        continue;
+      }
+      if (!httpPostWav(baseNoSlash, "/transcribe", gRec, 44 + dataLen, model, body, code)) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "transcribe http %d", code);
+      } else {
+        JsonDocument d;
+        if (deserializeJson(d, body)) {
+          snprintf(gVoice.err, sizeof(gVoice.err), "risposta non valida (http %d)", code);
+        } else {
+          strncpy(gVoice.heard, String(d["text"] | "").c_str(), sizeof(gVoice.heard) - 1);
+          gVoice.heard[sizeof(gVoice.heard) - 1] = 0;
+          gVoice.ok = gVoice.heard[0] != 0;
+          if (!gVoice.ok) snprintf(gVoice.err, sizeof(gVoice.err), "trascrizione vuota");
+          else Serial.printf("voice: stt '%s'\n", gVoice.heard);
+        }
+      }
+      gVoice.busy = false;
+      continue;
+    }
     ChatProfile p = voiceProfile();
     String base = p.ttsUrl;
     while (base.endsWith("/")) base.remove(base.length() - 1);
@@ -2290,6 +2455,22 @@ static void handleApiVoiceTts() {
   sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
 }
 
+// Record 4 s from the microphone and transcribe them with the voicebox STT.
+static void handleApiVoiceStt() {
+  NetActivity::wifi();
+  if (gVoice.busy) {
+    sendJson(400, "{\"ok\":false,\"error\":\"busy\"}");
+    return;
+  }
+  gVoice.seq++;
+  gVoice.stt = true;
+  gVoice.ok = false;
+  gVoice.err[0] = 0;
+  gVoice.heard[0] = 0;
+  gVoice.busy = true;
+  sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
+}
+
 static void handleApiVoiceStatus() {
   NetActivity::wifi();
   JsonDocument doc;
@@ -2297,6 +2478,7 @@ static void handleApiVoiceStatus() {
   doc["ok"] = gVoice.ok;
   doc["error"] = String(gVoice.err);
   doc["seq"] = gVoice.seq;
+  doc["stt"] = String(gVoice.heard);
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -2486,7 +2668,7 @@ static void migrateToSd() {
 }
 
 void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec,
-                       Player *player, LevelsApplyFn levels, ScreenPowerFn screen) {
+                       Player *player, LevelsApplyFn levels, ScreenPowerFn screen, Listener *listener) {
   sensors_ = sensors;
   apply_ = apply;
   levelsApply_ = levels;
@@ -2494,6 +2676,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   gemini_ = gemini;
   codec_ = codec;
   player_ = player;
+  listener_ = listener;
   // The library serves one request at a time (a browser opens several sockets: the
   // others wait in the backlog, they are not refused). 'Connection: close' keeps the
   // sockets from staying idle between one request and the next.
@@ -2534,6 +2717,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/chat", HTTP_POST, handleApiChatSend);
   server->on("/api/chat/status", handleApiChatStatus);
   server->on("/api/voice/tts", HTTP_POST, handleApiVoiceTts);
+  server->on("/api/voice/stt", HTTP_POST, handleApiVoiceStt);
   server->on("/api/voice/status", handleApiVoiceStatus);
   server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/fs/list", handleFsList);
@@ -2773,6 +2957,7 @@ input:checked+.slider:before{transform:translateX(20px)}
 .chatlog .msg{padding:8px 10px;border-radius:10px;max-width:88%;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35}
 .chatlog .me{align-self:flex-end;background:#1d3a5c}
 .chatlog .bot{align-self:flex-start;background:#1b2334}
+.chatlog .say{background:none;border:none;color:#9fd0ff;font-size:14px;cursor:pointer;padding:0 0 0 6px}
 .chatbar{display:flex;gap:8px;align-items:flex-end}
 .chatbar textarea{flex:1;min-width:0;background:#0f131a;color:#e8edf5;border:1px solid #232a36;border-radius:10px;padding:8px;font-size:14px;font-family:inherit;resize:vertical}
 .muted{color:#8fa0b8;font-size:12px}
@@ -3009,9 +3194,10 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     </div>
     <div class="chatbar" style="margin-top:10px">
       <input id="ttsText" type="text" placeholder="Test TTS (voce Voicebox): scrivi e premi Ascolta" style="flex:1">
-      <button onclick="ttsSpeak()">Ascolta</button><span id="ttsStatus" class="muted"></span>
+      <button onclick="ttsSpeak()">Ascolta</button>
+      <button onclick="sttRecord()">Registra 4s</button><span id="ttsStatus" class="muted"></span>
     </div>
-    <p class="muted">La risposta arriva in 2-10 s (TLS + modello). Il test TTS usa il profilo attivo (Voicebox): il robot parla davvero.</p>
+    <p class="muted">La risposta arriva in 2-10 s (TLS + modello). Il test TTS usa il profilo attivo (Voicebox): il robot parla davvero. Il microfono registra 4 s e le trascrive.</p>
   </div>
 </section>
 
@@ -3280,7 +3466,11 @@ setInterval(refreshHdr,5000); refreshHdr();
 // The screen switch: the glass has the same one on the buttons.
 function screenToggle(){ const n=!_screenOn; fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:n})}).then(r=>r.json()).then(d=>{ _screenOn=!!d.on; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); }).catch(()=>{}); }
 // ---- the text chat: the reply comes from the device, in the background ----------
-function chatAdd(who,text){ const el=document.getElementById('chatLog'); if(!el) return; const d=document.createElement('div'); d.className='msg '+(who==='me'?'me':'bot'); d.textContent=text; el.appendChild(d); el.scrollTop=el.scrollHeight; }
+function chatAdd(who,text,sayable){ const el=document.getElementById('chatLog'); if(!el) return; const d=document.createElement('div'); d.className='msg '+(who==='me'?'me':'bot'); d.textContent=text; if(sayable){ const b=document.createElement('button'); b.className='say'; b.title='Ascolta questa risposta'; b.textContent='🔊'; b.onclick=()=>ttsSay(text); d.appendChild(b); } el.appendChild(d); el.scrollTop=el.scrollHeight; }
+// Reads one answer out loud with the Voicebox voice (the icon on the bubble).
+async function ttsSay(t){ const st=document.getElementById('ttsStatus'); if(st) st.textContent='genero la voce...'; try{ const r=await (await fetch('/api/voice/tts?text='+encodeURIComponent(t),{method:'POST'})).json(); if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'?'); return; } for(let i=0;i<130;i++){ await new Promise(res=>setTimeout(res,1000)); const s=await (await fetch('/api/voice/status')).json(); if(!s.busy){ if(st) st.textContent = s.ok ? 'in riproduzione' : ('errore: '+(s.error||'?')); return; } if(i%6===0&&st) st.textContent='attendo il modello...'; } if(st) st.textContent='timeout'; }catch(e){ if(st) st.textContent='errore di rete'; } }
+// Records 4 s and transcribes them: the heard text goes into the composer.
+async function sttRecord(){ const st=document.getElementById('ttsStatus'); if(st) st.textContent='registro 4 s...'; try{ const r=await (await fetch('/api/voice/stt',{method:'POST'})).json(); if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'?'); return; } for(let i=0;i<20;i++){ await new Promise(res=>setTimeout(res,700)); const s=await (await fetch('/api/voice/status')).json(); if(!s.busy){ if(s.ok&&s.stt){ if(st) st.textContent='trascrizione pronta'; chatAdd('me',s.stt); const ci=document.getElementById('chatText'); if(ci){ ci.value=s.stt; ci.focus(); } } else { if(st) st.textContent='errore: '+(s.error||'?'); } return; } if(st) st.textContent='registrazione '+(i+1)+'/12...'; } if(st) st.textContent='timeout'; }catch(e){ if(st) st.textContent='errore di rete'; } }
 async function chatRefresh(){ try{ const s=await (await fetch('/api/chat/status')).json(); const p=document.getElementById('chatProfile'); if(p) p.textContent=s.assistant||'-'; }catch(e){} }
 async function chatSend(){
   const t=document.getElementById('chatText').value.trim(); if(!t) return;
@@ -3293,7 +3483,7 @@ async function chatSend(){
     for(let i=0;i<150;i++){
       await new Promise(res=>setTimeout(res,700));
       const s=await (await fetch('/api/chat/status')).json();
-      if(!s.busy){ pending.textContent = s.ok ? (s.reply||'(vuota)') : ('errore: '+(s.error||'?')); return; }
+      if(!s.busy){ pending.textContent = s.ok ? (s.reply||'(vuota)') : ('errore: '+(s.error||'?')); if(s.ok&&s.reply){ const b=document.createElement('button'); b.className='say'; b.title='Ascolta questa risposta'; b.textContent='🔊'; b.onclick=()=>ttsSay(s.reply); pending.appendChild(b); } return; }
     }
     pending.textContent='timeout: nessun risposta';
   }catch(e){ pending.textContent='errore di rete'; }

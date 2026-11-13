@@ -683,7 +683,7 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen);
+    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen, &listener);
     webServiceStarted = true;
   }
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web

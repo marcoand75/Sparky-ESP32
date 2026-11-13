@@ -20,6 +20,7 @@
 #include <Arduino.h>
 
 class Sensors;
+class Listener;
 class AudioIo;
 class Player;
 class GeminiLive;
@@ -41,7 +42,7 @@ typedef void (*ScreenPowerFn)(bool on);
 // the fast path for /api/levels (the sliders of the top bar).
 void begin(Sensors *sensors, SettingsApplyFn apply = nullptr, GeminiLive *gemini = nullptr,
            Codec *codec = nullptr, Player *player = nullptr, LevelsApplyFn levels = nullptr,
-           ScreenPowerFn screen = nullptr);
+           ScreenPowerFn screen = nullptr, Listener *listener = nullptr);
 // Screen power (the web button and /api/info agree on the state).
 void setScreen(bool on);
 bool screenOn();
