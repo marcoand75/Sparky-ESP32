@@ -39,7 +39,11 @@ bool isPhoto(const char *n) {
 
 }  // namespace
 
-void GalleryScreen::begin() { scan(); }
+void GalleryScreen::begin() {
+  // No scan here: walking the SD at boot costs hundreds of milliseconds on the one-bit
+  // bus and is not needed to show the face. open() scans on the first visit (it checks
+  // count_ == 0), so the gallery is ready when the user asks for it.
+}
 
 void GalleryScreen::release() {
   if (buf_) {
