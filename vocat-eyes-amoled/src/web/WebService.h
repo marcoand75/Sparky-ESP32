@@ -18,6 +18,9 @@
 #define WEB_WEBSERVICE_H
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
+
+#include "../app/App.h"
 
 class Sensors;
 class Listener;
@@ -36,16 +39,26 @@ typedef void (*SettingsApplyFn)(const Settings &s);
 typedef void (*LevelsApplyFn)(const Settings &s);
 // Screen on/off from the web (the same switch as the buttons).
 typedef void (*ScreenPowerFn)(bool on);
+// Adds the app-specific fields to the /api/app/<id> document (the host knows the
+// screens, the web service does not).
+typedef void (*AppJsonFn)(const App &app, JsonObject out);
 
 // Start HTTP + WebSocket on port 80. `apply` is called after settings change from
 // the web UI so the running firmware picks them up (null = NVS only). `levels` is
-// the fast path for /api/levels (the sliders of the top bar).
+// the fast path for /api/levels (the sliders of the top bar). `appJson` adds the
+// per-app fields to /api/app/<id> (the host knows the screens).
 void begin(Sensors *sensors, SettingsApplyFn apply = nullptr, GeminiLive *gemini = nullptr,
            Codec *codec = nullptr, Player *player = nullptr, LevelsApplyFn levels = nullptr,
-           ScreenPowerFn screen = nullptr, Listener *listener = nullptr);
+           ScreenPowerFn screen = nullptr, Listener *listener = nullptr, AppJsonFn appJson = nullptr);
 // Screen power (the web button and /api/info agree on the state).
 void setScreen(bool on);
 bool screenOn();
+// ---- the configuration file (the same /config.json a human edits on the SD) -----
+void configGet(JsonObject out);              // the current settings as JSON
+bool configPost(const String &body, bool &sd);  // applies and saves; sd = written to the card
+// ---- one API per app -----------------------------------------------------------
+// Registers the per-app JSON hook (called by /api/app/<id>).
+void setAppJson(AppJsonFn fn);
 void poll(Sensors *sensors, uint32_t nowMs);
 // Streams the active clip into the player queue; call every loop iteration.
 // Non-blocking: the Player task drains the queue and drives the I2S/PA.

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../../Config.h"
+#include "../app/Config.h"
 #include "UiKit.h"
 #include "UiTheme.h"
 
@@ -28,55 +29,13 @@ void Settings::save() const { Serial.println("settings: saved (emulator: in memo
 #include <Preferences.h>
 
 void Settings::load() {
-  // Reset to the compiled defaults first: load() can be called more than once (web
-  // reload), and without this every key missing from NVS would keep the value it had
-  // in RAM from the previous load instead of falling back to the default.
-  volume = SPEAKER_VOLUME;
-  brightness = 100;
-  wakeWord = WAKE_WORD != 0;
-  sounds = true;
-  autonomous = true;
-  talkEnd = 1;
-  imuEnabled = false;
-  audioEnabled = true;
-  mp3Volume = 60;
-  csvLog = false;
-  for (int i = 0; i < VOICE_COUNT; i++)
-    if (!strcmp(VOICES[i], GEMINI_VOICE)) voice = (uint8_t)i;
-  Preferences p;
-  if (!p.begin("cfg", true)) return;  // nothing saved yet: defaults stand
-  volume = p.getUChar("vol", volume);
-  brightness = p.getUChar("bright", brightness);
-  voice = p.getUChar("voice", voice) % VOICE_COUNT;
-  wakeWord = p.getBool("wake", wakeWord);
-  sounds = p.getBool("sounds", sounds);
-  autonomous = p.getBool("auto", autonomous);
-  talkEnd = p.getUChar("talkend", talkEnd) % TALK_END_COUNT;
-  imuEnabled = p.getBool("imu", imuEnabled);
-  audioEnabled = p.getBool("aud", audioEnabled);
-  mp3Volume = p.getUChar("mp3vol", mp3Volume);
-  csvLog = p.getBool("csv", csvLog);
-  p.end();
+  // The defaults are the struct's own initialisers: Config::load() starts from a
+  // fresh Settings, so a key missing from both NVS and the SD keeps its default
+  // instead of whatever the previous load left in RAM.
+  Config::load(*this);
 }
 
-void Settings::save() const {
-  Preferences p;
-  if (!p.begin("cfg", false)) return;
-  p.putUChar("vol", volume);
-  p.putUChar("bright", brightness);
-  p.putUChar("voice", voice);
-  p.putBool("wake", wakeWord);
-  p.putBool("sounds", sounds);
-  p.putBool("auto", autonomous);
-  p.putUChar("talkend", talkEnd);
-  p.putBool("imu", imuEnabled);
-  p.putBool("aud", audioEnabled);
-  p.putUChar("mp3vol", mp3Volume);
-  p.putBool("csv", csvLog);
-  p.end();
-  sVersion_++;  // the web service caches these: tell it to re-read
-  Serial.println("settings: saved");
-}
+void Settings::save() const { Config::save(*this); }
 #endif
 
 // ---- the screen ---------------------------------------------------------------------------

@@ -774,6 +774,38 @@ static InfoScreen::InfoData infoData(uint32_t now) {
   return d;
 }
 
+// The per-app JSON of /api/app/<id>: the host knows the screens, so it is the one
+// that fills the app-specific fields. The web service only adds id/title/active.
+static void appJson(const App &app, JsonObject out) {
+  switch (app.id) {
+    case APP_MUSIC:
+      out["playing"] = WebService::musicIsPlaying();
+      out["paused"] = WebService::musicIsPaused();
+      out["index"] = musicScreen.index();
+      out["count"] = WebService::musicCount();
+      out["title"] = WebService::musicTitle();
+      out["volume"] = settings.mp3Volume;
+      break;
+    case APP_GALLERY:
+      out["index"] = galleryScreen.cursor();
+      out["count"] = galleryScreen.count();
+      out["slideshow"] = galleryScreen.slideshow();
+      break;
+    case APP_ASSISTANT:
+      out["busy"] = WebService::voiceBusy() || WebService::chatBusy();
+      out["hearing"] = WebService::voiceRecording();
+      break;
+    case APP_SETTINGS:
+      out["volume"] = settings.volume;
+      out["brightness"] = settings.brightness;
+      out["mp3Volume"] = settings.mp3Volume;
+      out["voice"] = settings.voiceName();
+      break;
+    default:
+      break;  // the read-only pages: id/title/active are enough
+  }
+}
+
 void setup() {
   Serial.begin(SERIAL_BAUD);
   
@@ -879,7 +911,8 @@ void loop() {
   // Start the resident web service once WiFi is connected (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && gemini.wifiConnected()) {
-    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen, &listener);
+    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen,
+                      &listener, appJson);
     webServiceStarted = true;
   }
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web

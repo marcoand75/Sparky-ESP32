@@ -11,15 +11,17 @@
 #include "../core/Canvas.h"
 
 struct Settings {
-  uint8_t volume = 60;      // 0..100 - the face and its sounds (codec DAC)
-  uint8_t brightness = 100; // 20..100 %
-  uint8_t voice = 0;        // index in Settings::VOICES
-  bool wakeWord = true;     // listens for "Hi ESP"
-  bool sounds = true;       // the chirps of the face
-  bool autonomous = true;   // looks around, plays, sleeps on its own
-  uint8_t talkEnd = 1;      // index in Settings::TALK_END_S
-  bool imuEnabled = false;  // react to tilt / shake (default off for testing)
-  bool audioEnabled = true; // react to sounds / voice (default on)
+  // The initialisers below are the defaults: Config::load() starts from a fresh
+  // Settings and overlays what was saved, so a missing key falls back to these.
+  uint8_t volume = SPEAKER_VOLUME;  // 0..100 - the face and its sounds (codec DAC)
+  uint8_t brightness = 100;         // 20..100 %
+  uint8_t voice = 0;                // index in Settings::VOICES
+  bool wakeWord = WAKE_WORD != 0;   // listens for "Hi ESP"
+  bool sounds = true;               // the chirps of the face
+  bool autonomous = true;           // looks around, plays, sleeps on its own
+  uint8_t talkEnd = 1;              // index in Settings::TALK_END_S
+  bool imuEnabled = false;          // react to tilt / shake (default off for testing)
+  bool audioEnabled = true;         // react to sounds / voice (default on)
   // Two different volumes: the face has its own, the MP3 player has another one,
   // so listening to music does not change how loud the robot talks.
   uint8_t mp3Volume = 60;   // 0..100 - the MP3 player, persisted
@@ -33,9 +35,12 @@ struct Settings {
   const char *voiceName() const { return VOICES[voice % VOICE_COUNT]; }
   uint32_t talkEndMs() const { return TALK_END_S[talkEnd % TALK_END_COUNT] * 1000UL; }
   void load();  // defaults from Config.h, then what was saved
+  // Persists through Config (NVS cache + /config.json on the SD). Config is the only
+  // writer: this is a thin alias so the call sites keep reading naturally.
   void save() const;
-  // Bumped by save(): consumers that cache the settings in RAM (the web service)
-  // compare it and re-read NVS only when it changed.
+  // Bumped by Config::save(): consumers that cache the settings in RAM (the web
+  // service) compare it and re-read NVS only when it changed.
+  static void touch() { sVersion_++; }
   static uint32_t version() { return sVersion_; }
 
  private:

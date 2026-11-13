@@ -20,6 +20,8 @@
 #include "../audio/Listener.h"
 #include "../brain/Sensors.h"
 #include "../brain/Metrics.h"
+#include "../app/Config.h"
+#include "../app/Registry.h"
 #include "../ui/Settings.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
@@ -42,6 +44,7 @@ static Player *player_ = nullptr;
 static WebService::SettingsApplyFn apply_ = nullptr;
 static WebService::LevelsApplyFn levelsApply_ = nullptr;
 static WebService::ScreenPowerFn screenApply_ = nullptr;
+static WebService::AppJsonFn appJson_ = nullptr;
 static bool gScreenOn = true;
 
 // Defined at the bottom of this file (large PROGMEM page).
@@ -107,6 +110,8 @@ static Settings readSettings() {
   return s;
 }
 
+// The settings the web page can change, all of them: the same struct the glass
+// edits, written through Config (NVS cache + /config.json on the SD).
 static void writeNvs(const String &body) {
   if (!server) return;
   JsonDocument doc;
@@ -114,31 +119,13 @@ static void writeNvs(const String &body) {
     sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
     return;
   }
-  Preferences p;
-  if (!p.begin("cfg", false)) {
-    sendJson(500, "{\"ok\":false,\"error\":\"NVS unavailable\"}");
+  Settings s = readSettings();
+  if (!Config::fromJson(doc.as<JsonObject>(), s)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad document\"}");
     return;
   }
-  if (doc["volume"].is<int>()) p.putUChar("vol", constrain(doc["volume"].as<int>(), 0, 100));
-  if (doc["brightness"].is<int>()) p.putUChar("bright", constrain(doc["brightness"].as<int>(), 20, 100));
-  if (doc["voice"].is<const char *>()) {
-    for (int i = 0; i < Settings::VOICE_COUNT; i++)
-      if (!strcmp(doc["voice"].as<const char *>(), Settings::VOICES[i])) {
-        p.putUChar("voice", (uint8_t)i);
-        break;
-      }
-  }
-  if (doc["wakeWord"].is<bool>()) p.putBool("wake", doc["wakeWord"].as<bool>());
-  if (doc["sounds"].is<bool>()) p.putBool("sounds", doc["sounds"].as<bool>());
-  if (doc["autonomous"].is<bool>()) p.putBool("auto", doc["autonomous"].as<bool>());
-  if (doc["talkEnd"].is<int>())
-    p.putUChar("talkend", (uint8_t)constrain(doc["talkEnd"].as<int>(), 0, Settings::TALK_END_COUNT - 1));
-  if (doc["imuEnabled"].is<bool>()) p.putBool("imu", doc["imuEnabled"].as<bool>());
-  if (doc["audioEnabled"].is<bool>()) p.putBool("aud", doc["audioEnabled"].as<bool>());
-  if (doc["mp3Volume"].is<int>()) p.putUChar("mp3vol", (uint8_t)constrain(doc["mp3Volume"].as<int>(), 0, 100));
-  if (doc["csvLog"].is<bool>()) p.putBool("csv", doc["csvLog"].as<bool>());
-  p.end();
-  gSettingsCacheVer = 0xFFFFFFFFu;  // NVS changed: the next read rebuilds the cache
+  Config::save(s);
+  gSettingsCacheVer = 0xFFFFFFFFu;  // NVS and the SD changed: the cache re-reads
   if (apply_) {
     Settings cur = readSettings();
     apply_(cur);
@@ -606,6 +593,94 @@ static void handleApiPower() {
   NetActivity::wifi();
   if (!server) return;
   sendJson(200, Metrics::powerJson());
+}
+
+// ---- the configuration file ----------------------------------------------------------
+// GET  /api/config          -> the whole /config.json as it is on the SD
+// POST /api/config          -> replaces it (atomic on the SD + NVS cache)
+// The document is the same one a human edits with a text editor: no translation.
+static void handleApiConfigGet() {
+  NetActivity::wifi();
+  Settings s = readSettings();
+  JsonDocument doc;
+  Config::toJson(s, doc.to<JsonObject>());
+  String out;
+  serializeJsonPretty(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiConfigPost() {
+  NetActivity::wifi();
+  if (!server) return;
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  Settings s = readSettings();
+  if (!Config::fromJson(doc.as<JsonObject>(), s)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad document\"}");
+    return;
+  }
+  bool sd = Config::save(s);
+  gSettingsCacheVer = 0xFFFFFFFFu;
+  if (apply_) apply_(readSettings());
+  sendJson(200, String("{\"ok\":true,\"sd\":") + (sd ? "true" : "false") + "}");
+}
+
+// ---- one API per app -----------------------------------------------------------------
+// GET /api/app          -> the registry (id, title, apiPath, active)
+// GET /api/app/<id>     -> the state of one app (a JSON per app, in the app itself)
+// POST /api/app/<id>    -> a command to one app (the app decides what it means)
+// The web page uses this to know what is on the glass and to drive it; the same
+// registry is the one the launcher draws.
+static void handleApiApps() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  JsonArray arr = doc.to<JsonArray>();
+  int n = 0;
+  const App *apps = AppRegistry::all(n);
+  for (int i = 0; i < n; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["id"] = apps[i].id;
+    o["title"] = apps[i].title;
+    o["api"] = apps[i].apiPath;
+    o["hidden"] = apps[i].hidden;
+    o["active"] = apps[i].isActive();
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static const App *appFromPath(const String &path) {
+  // "/api/app/music" -> "music"
+  int s = path.lastIndexOf('/');
+  if (s < 0) return nullptr;
+  return AppRegistry::find(path.substring(s + 1).c_str());
+}
+
+static void handleApiAppState() {
+  NetActivity::wifi();
+  if (!server) return;
+  const App *app = appFromPath(server->uri());
+  if (!app) {
+    sendJson(404, "{\"ok\":false,\"error\":\"no such app\"}");
+    return;
+  }
+  JsonDocument doc;
+  JsonObject o = doc.to<JsonObject>();
+  o["id"] = app->id;
+  o["title"] = app->title;
+  o["api"] = app->apiPath;
+  o["active"] = app->isActive();
+  // The app-specific fields (the song, the photo, the assistant state) are added by
+  // the app itself through the WebService::appJson hook.
+  if (appJson_) appJson_(*app, o);
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 // ---- SD file manager -----------------------------------------------------------------
@@ -2892,11 +2967,13 @@ static void migrateToSd() {
 }
 
 void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemini, Codec *codec,
-                       Player *player, LevelsApplyFn levels, ScreenPowerFn screen, Listener *listener) {
+                       Player *player, LevelsApplyFn levels, ScreenPowerFn screen, Listener *listener,
+                       AppJsonFn appJson) {
   sensors_ = sensors;
   apply_ = apply;
   levelsApply_ = levels;
   screenApply_ = screen;
+  appJson_ = appJson;
   gemini_ = gemini;
   codec_ = codec;
   player_ = player;
@@ -2910,8 +2987,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   // The TTS and the chat tasks are NOT created here: they would hold 44 KB of
   // internal stack forever, and the TLS of Gemini Live cannot find 30 KB contiguous
   // because of them. They are created on the first request (voiceTaskStart /
-    // chatTaskStart) and keep running while the assistant is used: the cost is paid
-    // only by who uses the voice.
+  // chatTaskStart) and keep running while the assistant is used: the cost is paid
+  // only by who uses the voice.
 
   if (!SD_MMC.exists(AUD_DIR)) SD_MMC.mkdir(AUD_DIR);
   migrateToSd();
@@ -2921,6 +2998,13 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/info", handleApiInfo);
   server->on("/api/stats", handleApiStats);
   server->on("/api/power", handleApiPower);
+  server->on("/api/config", HTTP_GET, handleApiConfigGet);
+  server->on("/api/config", HTTP_POST, handleApiConfigPost);
+  server->on("/api/apps", handleApiApps);
+  // The per-app routes: /api/app/<id> (GET and POST). The WebServer matches the
+  // longest prefix, so a single wildcard covers every app in the registry.
+  server->on("/api/app/", handleApiAppState);
+  server->on("/api/app/", HTTP_POST, handleApiAppState);
   server->on("/api/chat", HTTP_POST, handleApiChatSend);
   server->on("/api/chat", HTTP_GET, handleApiChatSend);
   server->on("/api/chat/status", handleApiChatStatus);
