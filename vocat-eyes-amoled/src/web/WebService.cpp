@@ -22,7 +22,13 @@
 #include "../brain/Metrics.h"
 #include "../app/Config.h"
 #include "../app/Registry.h"
+#include "../ble/BleManager.h"
+#include "../ble/VideoStream.h"
+#include "../core/Canvas.h"
 #include "../net/Net.h"
+
+// The framebuffer is owned by the shell (main.cpp): the screenshot reads it from here.
+extern Canvas canvas;
 #include "../ui/Settings.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
@@ -664,6 +670,228 @@ static void handleApiNetForget() {
   NetActivity::wifi();
   Net::clearCredentials();
   sendJson(200, "{\"ok\":true}");
+}
+
+// ---- the glass, remotely: screenshot and input ---------------------------------------
+// The framebuffer is in PSRAM and is 368x448 RGB565: a 24-bit BMP of it is 494 KB.
+// It is streamed (the header first, then the rows), so it never sits in RAM as a
+// whole: the browser gets an image it can show as it is, and the device keeps its
+// 100 KB of internal heap.
+static void handleApiScreenBmp() {
+  NetActivity::wifi();
+  if (!canvas.ready()) {
+    sendJson(503, "{\"ok\":false,\"error\":\"no framebuffer\"}");
+    return;
+  }
+  const int W = SCREEN_W, H = SCREEN_H;
+  const size_t row = (size_t)W * 3;
+  const size_t pixels = row * H;
+  const size_t total = 54 + pixels;
+  // The BMP header (BITMAPFILEHEADER + BITMAPINFOHEADER), little endian.
+  uint8_t hdr[54] = {0};
+  hdr[0] = 'B';
+  hdr[1] = 'M';
+  auto w32 = [&](int off, uint32_t v) {
+    hdr[off] = (uint8_t)v;
+    hdr[off + 1] = (uint8_t)(v >> 8);
+    hdr[off + 2] = (uint8_t)(v >> 16);
+    hdr[off + 3] = (uint8_t)(v >> 24);
+  };
+  auto w16 = [&](int off, uint16_t v) {
+    hdr[off] = (uint8_t)v;
+    hdr[off + 1] = (uint8_t)(v >> 8);
+  };
+  w32(2, (uint32_t)total);   // file size
+  w32(10, 54);               // offset of the pixels
+  w32(14, 40);               // size of the info header
+  w32(18, (uint32_t)W);
+  w32(22, (uint32_t)H);      // positive = bottom-up
+  w16(26, 1);                // planes
+  w16(28, 24);               // bits per pixel
+  w32(34, (uint32_t)pixels); // image size
+
+  server->setContentLength((size_t)total);
+  server->send(200, "image/bmp", "");
+  server->sendContent((const char *)hdr, sizeof(hdr));
+
+  // One row at a time, bottom-up (the BMP order), converted from RGB565 to BGR888.
+  uint8_t *rowBuf = (uint8_t *)ps_malloc(row);
+  if (!rowBuf) {
+    server->client().println();
+    return;
+  }
+  const uint16_t *fb = canvas.pixels();
+  for (int y = H - 1; y >= 0; y--) {
+    const uint16_t *src = fb + (size_t)y * W;
+    for (int x = 0; x < W; x++) {
+      uint16_t p = src[x];
+      uint8_t r = (uint8_t)(((p >> 11) & 0x1F) << 3);
+      uint8_t g = (uint8_t)(((p >> 5) & 0x3F) << 2);
+      uint8_t b = (uint8_t)((p & 0x1F) << 3);
+      rowBuf[x * 3 + 0] = b;  // BMP is BGR
+      rowBuf[x * 3 + 1] = g;
+      rowBuf[x * 3 + 2] = r;
+    }
+    server->sendContent((const char *)rowBuf, row);
+    // Yield every 32 rows: the TCP buffer drains and the loop task does not starve
+    // the rest of the system (the display push, the audio).
+    if ((y & 31) == 0) delay(1);
+  }
+  free(rowBuf);
+  server->client().println();
+}
+
+// A tap injected by the web: the page sends the pixel coordinates (the click on the
+// screenshot), the firmware converts them to face units and the shell sees a tap.
+static void handleApiInputTap() {
+  NetActivity::wifi();
+  int px = server->arg("x").toInt();
+  int py = server->arg("y").toInt();
+  if (px <= 0 && py <= 0) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, server->arg("plain")) && doc["x"].is<int>()) {
+      px = doc["x"].as<int>();
+      py = doc["y"].is<int>();
+    }
+  }
+  if (px < 0 || px >= SCREEN_W || py < 0 || py >= SCREEN_H) {
+    sendJson(400, String("{\"ok\":false,\"error\":\"out of screen\"}"));
+    return;
+  }
+  WebService::injectTap(px, py);
+  sendJson(200, String("{\"ok\":true,\"x\":") + px + ",\"y\":" + py + "}");
+}
+
+// A side button injected by the web: "boot"/"pwr" and "short"/"long".
+static void handleApiInputButton() {
+  NetActivity::wifi();
+  String which = server->arg("btn");
+  if (!which.length()) which = server->arg("button");
+  String kind = server->arg("kind");
+  bool boot = which.startsWith("boot");
+  bool longPress = kind.startsWith("long");
+  WebService::injectSideButton(boot, longPress);
+  sendJson(200, String("{\"ok\":true,\"btn\":\"") + (boot ? "boot" : "pwr") + "\",\"kind\":\"" +
+                     (longPress ? "long" : "short") + "\"}");
+}
+
+// ---- BLE ------------------------------------------------------------------------------
+static void handleApiBle() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  doc["started"] = Ble::started();
+  doc["state"] = Ble::stateName();
+  doc["connected"] = Ble::connected();
+  doc["address"] = Ble::address();
+  doc["heapBefore"] = Ble::heapBeforeInit();
+  doc["heapAfter"] = Ble::heapAfterInit();
+  doc["free"] = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  doc["largest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  doc["scanCount"] = Ble::scanCount();
+  doc["scanBusy"] = Ble::scanBusy();
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiBleScan() {
+  NetActivity::wifi();
+  if (!Ble::started()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"ble is off\"}");
+    return;
+  }
+  int dur = server->arg("ms").toInt();
+  if (dur <= 0) dur = 5000;
+  bool ok = Ble::scanStart((uint32_t)dur);
+  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"scan busy\"}");
+}
+
+static void handleApiBleInspect() {
+  NetActivity::wifi();
+  if (!Ble::started()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"ble is off\"}");
+    return;
+  }
+  String addr = server->arg("addr");
+  if (!addr.length()) {
+    JsonDocument in;
+    if (!deserializeJson(in, server->arg("plain"))) addr = in["addr"] | "";
+  }
+  if (!addr.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"addr required\"}");
+    return;
+  }
+  char *txt = Ble::inspect(addr.c_str());
+  String out = txt ? String(txt) : String("timeout");
+  free(txt);
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["addr"] = addr;
+  doc["services"] = out;
+  String body;
+  serializeJson(doc, body);
+  sendJson(200, body);
+}
+
+// ---- the video stream -----------------------------------------------------------------
+// The stream is a *surface*: it is started by a client (VLC/ffmpeg/OBS) or by the
+// page, and it is the glass while it runs. The status is a normal JSON (the page
+// polls it), the socket is handled by the stream module itself.
+static void handleApiStream() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  doc["state"] = VideoStream::stateName();
+  doc["url"] = VideoStream::url();
+  doc["reason"] = VideoStream::reason();
+  doc["frames"] = VideoStream::frames();
+  doc["bytes"] = VideoStream::bytes();
+  doc["fps"] = VideoStream::fps();
+  doc["w"] = VideoStream::width();
+  doc["h"] = VideoStream::height();
+  doc["push"] = "http://" + WiFi.localIP().toString() + ":8080/mjpe";
+  doc["audio"] = VideoStream::audioActive();
+  doc["audioBytes"] = VideoStream::audioBytes();
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiStreamOpen() {
+  NetActivity::wifi();
+  String url = server->arg("url");
+  if (!url.length()) {
+    JsonDocument in;
+    if (!deserializeJson(in, server->arg("plain"))) url = in["url"] | "";
+  }
+  if (!url.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"url required\"}");
+    return;
+  }
+  bool ok = VideoStream::open(url.c_str());
+  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"connect failed\"}");
+}
+
+static void handleApiStreamClose() {
+  NetActivity::wifi();
+  VideoStream::close();
+  VideoStream::audioClose();
+  sendJson(200, "{\"ok\":true}");
+}
+
+static void handleApiStreamAudio() {
+  NetActivity::wifi();
+  String url = server->arg("url");
+  if (!url.length()) {
+    JsonDocument in;
+    if (!deserializeJson(in, server->arg("plain"))) url = in["url"] | "";
+  }
+  if (url == "-") {
+    VideoStream::audioClose();
+    sendJson(200, "{\"ok\":true,\"audio\":false}");
+    return;
+  }
+  bool ok = VideoStream::audioOpen(url.length() ? url.c_str() : nullptr);
+  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
 }
 
 // ---- one API per app -----------------------------------------------------------------
@@ -3130,7 +3358,26 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/net/retry", HTTP_GET, handleApiNetRetry);
   server->on("/api/net/forget", HTTP_POST, handleApiNetForget);
   server->on("/api/net/forget", HTTP_GET, handleApiNetForget);
+  server->on("/api/stream", handleApiStream);
+  server->on("/api/stream/open", HTTP_POST, handleApiStreamOpen);
+  server->on("/api/stream/open", HTTP_GET, handleApiStreamOpen);
+  server->on("/api/stream/close", HTTP_POST, handleApiStreamClose);
+  server->on("/api/stream/close", HTTP_GET, handleApiStreamClose);
+  server->on("/api/stream/audio", HTTP_POST, handleApiStreamAudio);
+  server->on("/api/stream/audio", HTTP_GET, handleApiStreamAudio);
   server->on("/api/apps", handleApiApps);
+  // The glass, remotely: a screenshot and the input injection (the debug/verification
+  // door of the API: the page can see what the device shows and click on it).
+  server->on("/api/screen.bmp", handleApiScreenBmp);
+  server->on("/api/input/tap", HTTP_POST, handleApiInputTap);
+  server->on("/api/input/tap", HTTP_GET, handleApiInputTap);
+  server->on("/api/input/button", HTTP_POST, handleApiInputButton);
+  server->on("/api/input/button", HTTP_GET, handleApiInputButton);
+  server->on("/api/ble", handleApiBle);
+  server->on("/api/ble/scan", HTTP_POST, handleApiBleScan);
+  server->on("/api/ble/scan", HTTP_GET, handleApiBleScan);
+  server->on("/api/ble/inspect", HTTP_POST, handleApiBleInspect);
+  server->on("/api/ble/inspect", HTTP_GET, handleApiBleInspect);
   // The per-app routes: /api/app/<id> (GET and POST). The WebServer matches the
   // longest prefix, so a single wildcard covers every app in the registry.
   server->on("/api/app/", handleApiAppState);
@@ -3358,6 +3605,22 @@ void WebService::setAppJson(AppJsonFn fn) { appJson_ = fn; }
 void WebService::setAppControl(AppOpenFn open, AppCloseFn close) {
   appOpen_ = open;
   appClose_ = close;
+}
+
+// ---- the glass, remotely: the input injection -----------------------------------------
+// The web does not touch the hardware: it writes into the shell's input latches (the
+// same ones the loop reads for the glass), so an injected tap or button is
+// indistinguishable from a real one for the app under test.
+void WebService::injectTap(int px, int py) {
+  if (!sensors_) return;
+  sensors_->injectTap(px, py, millis());
+  Serial.printf("input: tap %d,%d\n", px, py);
+}
+
+void WebService::injectSideButton(bool boot, bool longPress) {
+  if (!sensors_) return;
+  sensors_->injectSide(boot, longPress);
+  Serial.printf("input: %s %s\n", boot ? "boot" : "pwr", longPress ? "long" : "short");
 }
 
 // A photo requested from the web waits a few seconds: the loop picks it up on the

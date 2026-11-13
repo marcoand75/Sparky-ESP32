@@ -227,3 +227,67 @@ void Sensors::injectAudioLevel(float rms, float floor, float dirDeg, uint32_t no
     state_.audioDirMs_ = nowMs;
   }
 }
+
+// A touch injected by the web. It is latched and applied by the loop after update():
+// update() clears the gesture when the finger is up, so writing the state here would
+// be erased before the app could read it.
+void Sensors::injectTap(float x, float y, uint32_t nowMs) {
+  injTapX_ = x;
+  injTapY_ = y;
+  injTap_ = true;
+  injTapMs_ = nowMs;
+}
+
+// A side button injected by the web: the loop reads the same flags it reads from the
+// hardware (bootShort/bootLong, pwrShort/pwrLong), so the injection is invisible.
+void Sensors::injectSide(bool boot, bool longPress) {
+  if (boot) {
+    if (longPress) latchBootLong_ = true;
+    else latchBootShort_ = true;
+  } else {
+    if (longPress) latchPwrLong_ = true;
+    else latchPwrShort_ = true;
+  }
+}
+
+bool Sensors::takeInjected(bool boot, bool &longPress) {
+  if (boot) {
+    if (latchBootLong_) {
+      latchBootLong_ = false;
+      longPress = true;
+      return true;
+    }
+    if (latchBootShort_) {
+      latchBootShort_ = false;
+      longPress = false;
+      return true;
+    }
+  } else {
+    if (latchPwrLong_) {
+      latchPwrLong_ = false;
+      longPress = true;
+      return true;
+    }
+    if (latchPwrShort_) {
+      latchPwrShort_ = false;
+      longPress = false;
+      return true;
+    }
+  }
+  return false;
+}
+
+// Applies the injected latches to the state, after update(): this is the one place the
+// app sees an injected event, so the injection is indistinguishable from the glass.
+void Sensors::pollInjected(uint32_t nowMs) {
+  if (!injTap_) return;
+  injTap_ = false;
+  state_.gesture = G_TAP;
+  state_.gestureX = injTapX_;
+  state_.gestureY = injTapY_;
+  // The app that reads the gesture also reads the position for the hit-test: set both,
+  // the way a real tap does.
+  state_.touchX = injTapX_;
+  state_.touchY = injTapY_;
+  (void)nowMs;
+}

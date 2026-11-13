@@ -38,6 +38,7 @@ const Key kBool[] = {
     {"imuEnabled", nullptr, &Settings::imuEnabled, false, false},
     {"audioEnabled", nullptr, &Settings::audioEnabled, false, true},
     {"csvLog", nullptr, &Settings::csvLog, false, false},
+    {"bleEnabled", nullptr, &Settings::bleEnabled, false, false},
 };
 const int kBoolCount = (int)(sizeof(kBool) / sizeof(kBool[0]));
 

@@ -144,6 +144,30 @@ uint32_t AmoledLcd::push(const Canvas &c) {
   return bytes;
 }
 
+// Push a whole frame that is not in the Canvas: the video stream decodes into its own
+// PSRAM buffer and the glass is the video (no tile diff, no composition). The
+// panel is written in bands, exactly like push(): one DMA burst per band.
+uint32_t AmoledLcd::pushStream(const uint16_t *pixels, int w, int h) {
+  if (!bus || !pixels || w <= 0 || h <= 0) return 0;
+  if (w > SCREEN_W) w = SCREEN_W;
+  if (h > SCREEN_H) h = SCREEN_H;
+  uint32_t bytes = 0;
+  int y = 0;
+  while (y < h) {
+    int y1 = y + 31;
+    if (y1 >= h) y1 = h - 1;
+    uint32_t count = (uint32_t)(y1 - y + 1) * SCREEN_W;
+    bus->writeC8D16D16(0x2A, LCD_X_GAP, LCD_X_GAP + SCREEN_W - 1);
+    bus->writeC8D16D16(0x2B, y, y1);
+    bus->writeCommand(0x2C);
+    bus->writePixels(const_cast<uint16_t *>(pixels + (size_t)y * SCREEN_W), count);
+    bytes += count * 2;
+    y = y1 + 1;
+    yield();
+  }
+  return bytes;
+}
+
 // ---- JPEG cover (MP3 album art) ------------------------------------------------------
 #include <JPEGDEC.h>
 static JPEGDEC *jpegDec = nullptr;

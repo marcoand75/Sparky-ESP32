@@ -26,6 +26,7 @@ struct Settings {
   // so listening to music does not change how loud the robot talks.
   uint8_t mp3Volume = 60;   // 0..100 - the MP3 player, persisted
   bool csvLog = false;      // write /metrics/events.csv on the SD (off by default)
+  bool bleEnabled = false;  // BLE peripheral on boot (off: it costs internal RAM)
 
   static const char *const VOICES[];
   static const int VOICE_COUNT;
@@ -50,7 +51,7 @@ struct Settings {
 class SettingsScreen {
  public:
   enum Item : uint8_t {
-    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, ITEM_COUNT
+    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, BLE, ITEM_COUNT
   };
   // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);

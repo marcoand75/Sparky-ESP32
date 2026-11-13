@@ -1,0 +1,382 @@
+#include "BleManager.h"
+
+#include <Arduino.h>
+#include <NimBLEDevice.h>
+#include <esp_heap_caps.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+#include "../brain/Metrics.h"
+
+namespace Ble {
+namespace {
+
+// ---- what the module exposes -------------------------------------------------------
+const char *const kName = "Waveshare-S3-BLE";
+const char *const kSvcUuid = "0000FFE0-0000-1000-8000-00805F9B34FB";
+const char *const kChrUuid = "0000FFE1-0000-1000-8000-00805F9B34FB";
+
+// The write ring: the BLE callback fills it, the loop drains it. Sized for a few
+// commands: the callback must never block and the payload is small (a chat line).
+const int WR_N = 8;
+const size_t WR_SZ = 512;
+struct Wr {
+  char b[WR_N][WR_SZ];
+  uint16_t n[WR_N];
+  volatile uint8_t head = 0, tail = 0;
+};
+Wr gWr;
+
+State gState = State::OFF;
+bool gStarted = false;
+uint32_t gHeapBefore = 0, gHeapAfter = 0;
+char gAddr[18] = {0};
+volatile bool gConnected = false;
+volatile bool gAdvRestart = false;  // the disconnect callback only asks for it
+
+NimBLEServer *gServer = nullptr;
+NimBLECharacteristic *gChr = nullptr;
+NimBLEAdvertising *gAdv = nullptr;
+
+// ---- the scan ------------------------------------------------------------------------
+const int SCAN_MAX = 20;
+ScanResult gScan[SCAN_MAX];
+int gScanN = 0;
+volatile bool gScanBusy = false;
+TaskHandle_t gScanTask = nullptr;
+
+// ---- the central (inspect) -------------------------------------------------------------
+volatile bool gInspectBusy = false;
+TaskHandle_t gInspectTask = nullptr;
+
+// The BLE callbacks run in the NimBLE task: no Serial, no allocation, no delay.
+class ServerCallbacks : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer *s, NimBLEConnInfo &) override {
+    gConnected = true;
+    gState = State::CONNECTED;
+    // The loop restarts the advertising when the client leaves: doing it here would
+    // be a NimBLE API call from inside a NimBLE callback (a deadlock).
+    if (s) s->stopAdvertising();
+    Metrics::log("ble", "connected");
+  }
+  void onDisconnect(NimBLEServer *s, NimBLEConnInfo &, int) override {
+    gConnected = false;
+    gAdvRestart = true;
+    if (gState == State::CONNECTED) gState = State::ADVERTISING;
+    Metrics::log("ble", "disconnected");
+    (void)s;
+  }
+};
+
+class ChrCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override {
+    // Copy out and return: the NimBLE stack must not be blocked here.
+    std::string v = c->getValue();
+    if (v.empty()) return;
+    uint8_t h = gWr.head;
+    uint8_t next = (uint8_t)((h + 1) % WR_N);
+    if (next == gWr.tail) return;  // full: drop the oldest policy would need a lock
+    size_t n = v.size() < WR_SZ - 1 ? v.size() : WR_SZ - 1;
+    memcpy(gWr.b[h], v.data(), n);
+    gWr.b[h][n] = 0;
+    gWr.n[h] = (uint16_t)n;
+    gWr.head = next;
+  }
+  void onSubscribe(NimBLECharacteristic *, NimBLEConnInfo &, uint16_t) override {}
+};
+
+ServerCallbacks gServerCb;
+ChrCallbacks gChrCb;
+
+// ---- the scan task --------------------------------------------------------------------
+void scanTask(void *) {
+  NimBLEScan *scan = NimBLEDevice::getScan();
+  gScanN = 0;
+  NimBLEScanResults res = scan->getResults();
+  int n = res.getCount();
+  int c = 0;
+  for (int i = 0; i < n && c < SCAN_MAX; i++) {
+    const NimBLEAdvertisedDevice *d = res.getDevice(i);
+    if (!d) continue;
+    ScanResult &r = gScan[c];
+    r.name[0] = 0;
+    r.addr[0] = 0;
+    r.rssi = d->getRSSI();
+    r.uuid = 0;
+    r.connectable = true;
+    std::string nm = d->getName();
+    snprintf(r.name, sizeof(r.name), "%.31s", nm.empty() ? "?" : nm.c_str());
+    snprintf(r.addr, sizeof(r.addr), "%s", d->getAddress().toString().c_str());
+    if (d->getServiceUUIDCount() > 0) {
+      // The 16-bit UUID is the first four hex digits of the full one
+      // ("0000FFE0-..."): the API exposes the UUID, not the handle, so parse it.
+      std::string u = d->getServiceUUID(0).toString();
+      if (u.size() >= 8 && u[0] == '0' && u[1] == '0' && u[2] == '0' && u[3] == '0')
+        r.uuid = (uint16_t)strtol(u.substr(4, 4).c_str(), nullptr, 16);
+    }
+    c++;
+  }
+  gScanN = c;
+  gScanBusy = false;
+  gScanTask = nullptr;
+  Serial.printf("ble: scan done, %d devices\n", c);
+  vTaskDelete(nullptr);
+}
+
+// ---- the inspect task ------------------------------------------------------------------
+char *gInspectResult = nullptr;
+
+void inspectTask(void *arg) {
+  char *addr = (char *)arg;
+  char *out = nullptr;
+  NimBLEClient *client = NimBLEDevice::createClient();
+  if (!client) {
+    out = strdup("no client");
+  } else {
+    // The address comes from the scan as text; NimBLEAddress wants a std::string.
+    NimBLEAddress peer(std::string(addr), BLE_ADDR_PUBLIC);
+    if (!client->connect(peer, true, false, true)) {
+      out = strdup("connect failed");
+    } else {
+      // Build the list by hand: the answer is read on the glass too, and a plain text
+      // list is enough for both.
+      std::string txt;
+      auto svcs = client->getServices(true);
+      if (svcs.empty()) txt = "no services\n";
+      for (auto *s : svcs) {
+        if (!s) continue;
+        char line[160];
+        snprintf(line, sizeof(line), "%s  h=%u\n", s->getUUID().toString().c_str(),
+                 (unsigned)s->getHandle());
+        txt += line;
+        auto chars = s->getCharacteristics();
+        for (auto *c : chars) {
+          if (!c) continue;
+          // The remote characteristic exposes the properties as predicates, not as a
+          // mask: build the mask for the printout.
+          uint16_t props = 0;
+          if (c->canRead()) props |= 0x02;
+          if (c->canWrite()) props |= 0x08;
+          if (c->canWriteNoResponse()) props |= 0x04;
+          if (c->canNotify()) props |= 0x10;
+          if (c->canIndicate()) props |= 0x20;
+          char cl[200];
+          snprintf(cl, sizeof(cl), "    %s  h=%u  props=0x%02x\n", c->getUUID().toString().c_str(),
+                   (unsigned)c->getHandle(), (unsigned)props);
+          txt += cl;
+        }
+      }
+      out = strdup(txt.c_str());
+      NimBLEDevice::deleteClient(client);
+    }
+  }
+  gInspectResult = out;
+  gInspectBusy = false;
+  gInspectTask = nullptr;
+  free(addr);
+  vTaskDelete(nullptr);
+}
+
+}  // namespace
+
+// ---- lifecycle -----------------------------------------------------------------------
+bool begin() {
+  if (gStarted) return gState != State::FAILED;
+  gHeapBefore = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  Serial.printf("ble: init (free internal heap %u, largest %u)\n", gHeapBefore,
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  // NimBLE needs one contiguous block for the controller and the host. The framebuffer
+  // is already in PSRAM, but the TLS-style fragmentation still bites: refuse to start
+    // rather than crash the boot.
+  if (gHeapBefore < 32000) {
+    Serial.printf("ble: not enough internal heap (%u < 32000), skipped\n", gHeapBefore);
+    gState = State::FAILED;
+    gHeapAfter = gHeapBefore;
+    return false;
+  }
+  NimBLEDevice::init(kName);
+  NimBLEDevice::setMTU(185);  // the config allows 256; 185 is the usual negotiated value
+  gServer = NimBLEDevice::createServer();
+  if (!gServer) {
+    Serial.println("ble: no server");
+    gState = State::FAILED;
+    gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    return false;
+  }
+  gServer->setCallbacks(&gServerCb);
+  gServer->advertiseOnDisconnect(false);  // we restart it from the loop
+  NimBLEService *svc = gServer->createService(kSvcUuid);
+  if (!svc) {
+    Serial.println("ble: no service");
+    gState = State::FAILED;
+    gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    return false;
+  }
+  gChr = svc->createCharacteristic(kChrUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE |
+                                                NIMBLE_PROPERTY::NOTIFY);
+  if (!gChr) {
+    Serial.println("ble: no characteristic");
+    gState = State::FAILED;
+    gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    return false;
+  }
+  gChr->setCallbacks(&gChrCb);
+  NimBLEDevice::startSecurity(0, nullptr);  // no pairing: it is a debug/verification door
+  gStarted = true;
+  gState = State::IDLE;
+  gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  const char *a = NimBLEDevice::getAddress().toString().c_str();
+  snprintf(gAddr, sizeof(gAddr), "%s", a);
+  Serial.printf("ble: ready, MAC %s (heap %u -> %u, %ld bytes)\n", gAddr, gHeapBefore, gHeapAfter,
+                (long)((int32_t)gHeapAfter - (int32_t)gHeapBefore));
+  return true;
+}
+
+void end() {
+  if (!gStarted) return;
+  if (gAdv) gAdv->stop();
+  NimBLEDevice::deinit(true);  // release the controller and the host
+  gStarted = false;
+  gServer = nullptr;
+  gChr = nullptr;
+  gAdv = nullptr;
+  gConnected = false;
+  gState = State::OFF;
+  Serial.printf("ble: stopped (free internal heap %u)\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+}
+
+bool startAdvertising() {
+  if (!gStarted || !gServer) return false;
+  gAdv = NimBLEDevice::getAdvertising();
+  if (!gAdv) return false;
+  gAdv->reset();
+  gAdv->setName(kName);
+  gAdv->addServiceUUID(kSvcUuid);
+  gAdv->setAppearance(0x03C0);  // generic tag
+  if (!gAdv->start(0)) {
+    Serial.println("ble: advertising failed");
+    gState = State::FAILED;
+    return false;
+  }
+  gState = gConnected ? State::CONNECTED : State::ADVERTISING;
+  Serial.println("ble: advertising started");
+  return true;
+}
+
+bool stopAdvertising() {
+  if (!gAdv) return false;
+  bool ok = gAdv->stop();
+  if (ok && !gConnected) gState = State::IDLE;
+  Serial.println("ble: advertising stopped");
+  return ok;
+}
+
+// ---- state ------------------------------------------------------------------------------
+State state() { return gState; }
+
+const char *stateName() {
+  switch (gState) {
+    case State::OFF: return "off";
+    case State::IDLE: return "idle";
+    case State::ADVERTISING: return "advertising";
+    case State::CONNECTED: return "connected";
+    case State::FAILED: return "failed";
+  }
+  return "?";
+}
+
+bool connected() { return gConnected; }
+const char *address() { return gAddr; }
+uint32_t heapBeforeInit() { return gHeapBefore; }
+uint32_t heapAfterInit() { return gHeapAfter; }
+bool started() { return gStarted; }
+
+// ---- the custom characteristic -------------------------------------------------------------
+void notify(const char *text) {
+  if (!gChr || !gConnected || !text) return;
+  size_t n = strlen(text);
+  if (n > 240) n = 240;  // one notification, MTU 185: the rest would be fragmented
+  gChr->setValue((const uint8_t *)text, n);
+  gChr->notify();
+}
+
+char *takeWrite() {
+  if (gWr.head == gWr.tail) return nullptr;
+  uint8_t t = gWr.tail;
+  char *out = strdup(gWr.b[t]);
+  gWr.n[t] = 0;
+  gWr.tail = (uint8_t)((t + 1) % WR_N);
+  return out;
+}
+
+// ---- scan -----------------------------------------------------------------------------------
+bool scanStart(uint32_t durationMs) {
+  if (!gStarted) return false;
+  if (gScanBusy) return false;
+  if (durationMs < 1000) durationMs = 1000;
+  if (durationMs > 10000) durationMs = 10000;
+  gScanN = 0;
+  gScanBusy = true;
+  NimBLEScan *scan = NimBLEDevice::getScan();
+  scan->clearResults();
+  scan->setActiveScan(true);
+  scan->setInterval(160);
+  scan->setWindow(160);
+  // The scan is blocking in the caller: run it in a task of ours (the loop must not
+    // stop for 5 s, and a scan needs the NimBLE host to keep running).
+  if (xTaskCreatePinnedToCore(scanTask, "ble_scan", 6144, nullptr, 2, &gScanTask, 0) != pdPASS) {
+    gScanTask = nullptr;
+    gScanBusy = false;
+    Serial.println("ble: scan task create failed");
+    return false;
+  }
+  return true;
+}
+
+bool scanBusy() { return gScanBusy; }
+
+int scanResults(ScanResult *out, int max) {
+  int n = gScanN < max ? gScanN : max;
+  if (out && n > 0) memcpy(out, gScan, n * sizeof(ScanResult));
+  return gScanN;
+}
+
+int scanCount() { return gScanN; }
+
+// ---- central -------------------------------------------------------------------------------
+char *inspect(const char *addr, uint32_t timeoutMs) {
+  if (!gStarted || !addr) return nullptr;
+  if (gInspectBusy) return strdup("busy");
+  if (timeoutMs < 1000) timeoutMs = 1000;
+  if (timeoutMs > 15000) timeoutMs = 15000;
+  gInspectBusy = true;
+  char *a = strdup(addr);
+  if (xTaskCreatePinnedToCore(inspectTask, "ble_insp", 8192, a, 2, &gInspectTask, 0) != pdPASS) {
+    gInspectTask = nullptr;
+    gInspectBusy = false;
+    free(a);
+    return strdup("task create failed");
+  }
+  // Wait for the task: the answer is copied out, the caller frees it.
+  uint32_t t0 = millis();
+  while (gInspectBusy && (uint32_t)(millis() - t0) < timeoutMs + 2000) vTaskDelay(pdMS_TO_TICKS(20));
+  char *out = gInspectResult ? strdup(gInspectResult) : strdup("timeout");
+  free(gInspectResult);
+  gInspectResult = nullptr;
+  gInspectBusy = false;
+  return out;
+}
+
+void disconnect() {
+  if (!gStarted || !gServer) return;
+  // The server knows the connections: it is the only handle the loop has (NimBLE
+  // 2.x removed the "client by id" of the older releases).
+  std::vector<uint16_t> peers = gServer->getPeerDevices();
+  for (uint16_t h : peers) gServer->disconnect(h);
+  gConnected = false;
+  gAdvRestart = true;
+}
+
+}  // namespace Ble

@@ -13,6 +13,9 @@ class AmoledLcd {
   bool begin();
   // Sends the tiles that changed since the last push. Returns the bytes sent.
   uint32_t push(const Canvas &c);
+  // Pushes a whole frame that is not in the Canvas (the video stream): the panel is
+  // the frame, written in bands. `pixels` is w*h RGB565 with stride w (w <= 368).
+  uint32_t pushStream(const uint16_t *pixels, int w, int h);
   void setBacklight(uint8_t level);
   uint8_t backlight() const { return level_; }
   int width() const { return SCREEN_W; }

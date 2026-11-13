@@ -65,6 +65,7 @@ const RowDef kRows[] = {
     {SettingsScreen::WIFI, "Wi-Fi"},
     {-1, "Sistema"},
     {SettingsScreen::CSV, "CSV log (SD)"},
+    {SettingsScreen::BLE, "BLE"},
 };
 const int kRowCount = (int)(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -140,6 +141,7 @@ void SettingsScreen::change(int item, int dir) {
     case AUDIO: c.audioEnabled = !c.audioEnabled; break;
     case TALK_END: c.talkEnd = (uint8_t)((c.talkEnd + Settings::TALK_END_COUNT + dir) % Settings::TALK_END_COUNT); break;
     case CSV: c.csvLog = !c.csvLog; break;
+    case BLE: c.bleEnabled = !c.bleEnabled; break;
     default: break;
   }
   flashItem_ = item;
@@ -196,6 +198,7 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "yes" : "no"); break;
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
     case CSV: snprintf(out, n, "%s", c.csvLog ? "yes" : "no"); break;
+    case BLE: snprintf(out, n, "%s", c.bleEnabled ? "on" : "off"); break;
     default: out[0] = 0; break;
   }
 }

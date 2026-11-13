@@ -47,6 +47,8 @@
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
 #include "net/Net.h"
+#include "ble/BleManager.h"
+#include "ble/VideoStream.h"
 #include "app/Registry.h"
 
 #ifndef EMULATOR
@@ -476,6 +478,16 @@ static void applySetting(SettingsScreen::Item item) {
     case SettingsScreen::CSV:
       Metrics::setEnabled(settings.csvLog);
       Serial.printf("settings: csv %s\n", settings.csvLog ? "on" : "off");
+      break;
+    case SettingsScreen::BLE:
+      // The stack is up or down right now: begin() checks the internal heap and can
+      // refuse (it says so on the serial). The NVS value is already saved.
+      if (settings.bleEnabled) {
+        if (Ble::begin()) Ble::startAdvertising();
+      } else {
+        Ble::end();
+      }
+      Serial.printf("settings: ble %s\n", Ble::stateName());
       break;
     default: break;  // brightness: updateBacklight reads it every frame
   }
@@ -917,6 +929,13 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   Net::begin();  // the network service: it owns the link, the retry and the badge
+  // BLE last: NimBLE takes internal RAM for the controller, and it must not compete
+  // with the framebuffer or the I2S DMA. It is off unless the user turns it on (a
+  // phone connecting is a debug/verification door, not a default).
+  if (settings.bleEnabled) Ble::begin();
+  // The stream listens from boot (a client may connect at any time), but every buffer
+  // is in PSRAM: the 322 KB frame and the 18 KB decoder cost nothing in internal RAM.
+  VideoStream::begin();
   wifiSetup.begin();
   // Note: WebService::begin() is called later in loop(), once WiFi is connected.
   gemini.setVoice(settings.voiceName());
@@ -1022,6 +1041,10 @@ void loop() {
   uint32_t _ps = micros();
   sensors.update(now);
   Perf::add(Perf::S_SENSORS, micros() - _ps);
+  // A touch or a button injected by the web is applied after the real sensors, so the
+  // glass sees it in this frame (the injection is a debug/verification tool, not a
+  // second input device: it goes through the same path as the hardware).
+  sensors.pollInjected(now);
   const SensorState &s = sensors.state();
 
   // Power history: one sample every 10 s, plus one immediately when the USB or the
@@ -1092,6 +1115,19 @@ void loop() {
   bool pwrShort = false, pwrLong = false, pwrVery = false;
   pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery);
   pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong, pwrVery);
+  // The buttons injected by the web join the hardware ones: an injected press is
+  // indistinguishable from a real one for everything below.
+  {
+    bool injLong = false;
+    if (sensors.takeInjected(true, injLong)) {
+      if (injLong) bootLong = true;
+      else bootShort = true;
+    }
+    if (sensors.takeInjected(false, injLong)) {
+      if (injLong) pwrLong = true;
+      else pwrShort = true;
+    }
+  }
   if (s.gesture == G_TAP) Metrics::log("touch", "tap", Canvas::toPxX(s.gestureX));
   else if (s.gesture == G_STROKE) Metrics::log("touch", "stroke");
   else if (s.gesture == G_SWIPE_UP) Metrics::log("touch", "swipe up");
@@ -1307,6 +1343,12 @@ void loop() {
       else if (now == 4) brain.say("sintesi...");
     }
   }
+
+  // The stream comes before the screen: while a client is pushing video, the glass is
+  // the video (the pump decodes one frame and pushes it; the shell draws nothing).
+  // The audio is drained on the same turn (16 kHz PCM, no decoder).
+  VideoStream::audioPump();
+  if (VideoStream::pump(now)) return;
 
   // ---- one app at a time ------------------------------------------------------------
   // The shell asks the registry which app is active and drives it through the one

@@ -82,9 +82,18 @@ class Sensors {
    void noteNoise(float dirDeg, float level);
    void noteWakeWord(float dirDeg);
    void setClock(const ClockTime &t);
-   // Feed Listener's per-frame level/floor/direction into sensors_state_.
-   void injectAudioLevel(float rms, float floor, float dirDeg, uint32_t nowMs);
-   bool rtcValid() const { return state_.rtcValid; }
+    // Feed Listener's per-frame level/floor/direction into sensors_state_.
+    void injectAudioLevel(float rms, float floor, float dirDeg, uint32_t nowMs);
+  // A touch injected by the web (a tap on the page, a button simulated): it produces
+  // the same SensorState the glass would have produced, so the app under test does not
+  // know the difference. Called from the loop, after poll().
+  void injectTap(float x, float y, uint32_t nowMs);
+  // A short/long press of a side button, injected: the loop reads these latches
+  // together with the hardware ones, so the injection is invisible to the app.
+  void injectSide(bool boot, bool longPress);
+  bool rtcValid() const { return state_.rtcValid; }
+  // Applies the injected touch/side latches to state_ (called by the loop after update).
+  void pollInjected(uint32_t nowMs);
 
  private:
   SensorState state_;
@@ -106,6 +115,20 @@ class Sensors {
   float strokeLen_ = 0.0f;      // cumulative travel while finger is down
   float lastTouchX_ = 0, lastTouchY_ = 0;  // previous touch pos for per-frame delta
   bool touchWasDown_ = false;
+
+  // Latches for the side buttons injected by the web: the loop reads them together
+  // with the hardware flags, so an injected press is indistinguishable from a real one.
+  volatile bool latchBootShort_ = false, latchBootLong_ = false;
+  volatile bool latchPwrShort_ = false, latchPwrLong_ = false;
+
+  // The touch injected by the web: applied after update() (which clears the gesture).
+  volatile bool injTap_ = false;
+  float injTapX_ = 0.0f, injTapY_ = 0.0f;
+  uint32_t injTapMs_ = 0;
+
+ public:
+  // Consumed by the loop: true when the web injected a press for that button.
+  bool takeInjected(bool boot, bool &longPress);
 };
 
 #endif

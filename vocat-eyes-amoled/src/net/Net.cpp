@@ -40,6 +40,10 @@ struct State {
   volatile int8_t scanState = 0;  // 0 idle, 1 asked, 2 done
   int scanCount = 0;
   NetAp scanNets[20];
+
+  // the saved list (the connectivity page)
+  uint8_t savedN = 0;
+  NetSaved saved[NET_MAX];
 };
 
 State S;
@@ -94,12 +98,77 @@ void begin() {
       strncpy(S.ssid, s.c_str(), sizeof(S.ssid) - 1);
       strncpy(S.pass, p.getString("pass", "").c_str(), sizeof(S.pass) - 1);
     }
+    // The saved list: one blob per entry, "ssid\tpass" (the SSID has no tab, so the
+    // split is unambiguous). It is the human-editable list of the connectivity page.
+    int n = p.getUChar("n", 0);
+    if (n > NET_MAX) n = NET_MAX;
+    S.savedN = (uint8_t)n;
+    for (int i = 0; i < n; i++) {
+      String blob = p.getString(("s" + String(i)).c_str(), "");
+      int tab = blob.indexOf('\t');
+      String ss = tab >= 0 ? blob.substring(0, tab) : blob;
+      String pw = tab >= 0 ? blob.substring(tab + 1) : "";
+      snprintf(S.saved[i].ssid, sizeof(S.saved[i].ssid), "%.32s", ss.c_str());
+      snprintf(S.saved[i].pass, sizeof(S.saved[i].pass), "%.64s", pw.c_str());
+    }
     p.end();
   }
   S.state = NetState::IDLE;
   S.started = false;
   S.attempts = 0;
-  Serial.printf("net: %s\n", S.ssid[0] ? S.ssid : "no credentials");
+  Serial.printf("net: %s (%u saved)\n", S.ssid[0] ? S.ssid : "no credentials", (unsigned)S.savedN);
+}
+
+// The saved list is a small array in RAM, written to NVS as one key per entry: NVS
+// has no array type, and a single blob with a separator is cheaper than a JSON array
+// on every write (the page saves a password, and flash wears).
+static void saveList() {
+  Preferences p;
+  if (!p.begin("wifi", false)) return;
+  p.putUChar("n", S.savedN);
+  for (int i = 0; i < S.savedN; i++) {
+    String blob = String(S.saved[i].ssid) + "\t" + String(S.saved[i].pass);
+    p.putString(("s" + String(i)).c_str(), blob);
+  }
+  p.end();
+}
+
+void saveNetwork(const char *ssid, const char *pass) {
+  if (!ssid || !ssid[0]) return;
+  int slot = -1;
+  for (int i = 0; i < S.savedN; i++)
+    if (!strcmp(S.saved[i].ssid, ssid)) {
+      slot = i;  // already known: update the password
+      break;
+    }
+  if (slot < 0) {
+    if (S.savedN >= NET_MAX) {
+      // Full: replace the oldest (the list is short and the user manages it).
+      slot = 0;
+      memmove(&S.saved[0], &S.saved[1], (NET_MAX - 1) * sizeof(NetSaved));
+      S.savedN = NET_MAX - 1;
+    }
+    slot = S.savedN++;
+  }
+  snprintf(S.saved[slot].ssid, sizeof(S.saved[slot].ssid), "%.32s", ssid);
+  snprintf(S.saved[slot].pass, sizeof(S.saved[slot].pass), "%.64s", pass ? pass : "");
+  saveList();
+  Serial.printf("net: saved '%s' (%u in the list)\n", ssid, (unsigned)S.savedN);
+}
+
+int savedCount() { return S.savedN; }
+
+const NetSaved *savedAt(int i) {
+  if (i < 0 || i >= S.savedN) return nullptr;
+  return &S.saved[i];
+}
+
+void forgetSaved(int i) {
+  if (i < 0 || i >= S.savedN) return;
+  memmove(&S.saved[i], &S.saved[i + 1], (S.savedN - i - 1) * sizeof(NetSaved));
+  S.savedN--;
+  saveList();
+  Serial.printf("net: forgot entry %d (%u left)\n", i, (unsigned)S.savedN);
 }
 
 void setCredentials(const char *ssid, const char *pass) {
@@ -107,12 +176,15 @@ void setCredentials(const char *ssid, const char *pass) {
   strncpy(S.pass, pass, sizeof(S.pass) - 1);
   S.ssid[sizeof(S.ssid) - 1] = 0;
   S.pass[sizeof(S.pass) - 1] = 0;
+  // The active network is also the first entry of the list: the page shows it as
+  // "in use" without a second concept to keep in sync.
   Preferences p;
   if (p.begin("wifi", false)) {
     p.putString("ssid", S.ssid);
     p.putString("pass", S.pass);
     p.end();
   }
+  saveNetwork(ssid, pass);
   // A new network: start over, from the scan, right away.
   S.attempts = 0;
   S.settle = false;

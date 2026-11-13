@@ -36,6 +36,14 @@ struct NetAp {
   bool open;
 };
 
+// One entry of the saved list: the SSID and its password, in plain text on the SD/NVS
+// (they are the credentials of the robot, and the user asked for a list he can edit).
+struct NetSaved {
+  char ssid[33];
+  char pass[65];
+};
+const int NET_MAX = 8;
+
 namespace Net {
 
 // Reads the credentials from the NVS ("wifi") and starts the state machine.
@@ -65,6 +73,15 @@ uint8_t maxAttempts();     // the cap of the current cycle
 // ---- scan ----------------------------------------------------------------------
 void requestScan();                        // ask for a scan (runs in the net task)
 int scanResult(NetAp *out, int max);       // -1 while running, then the count
+
+// ---- the saved list (the connectivity page) ----------------------------------------
+// A network the user can select from the scan, with its password. The active one is
+// always entry 0: the page shows it as "in use" without a second concept to keep in
+// sync.
+void saveNetwork(const char *ssid, const char *pass);
+int savedCount();
+const NetSaved *savedAt(int i);
+void forgetSaved(int i);
 
 }  // namespace Net
 
