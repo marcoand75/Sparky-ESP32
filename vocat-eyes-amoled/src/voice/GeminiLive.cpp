@@ -286,7 +286,17 @@ void wsEvent(WStype_t type, uint8_t *payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
       self->connected_ = false;
-      Serial.println("gemini: socket closed");
+      // The payload of the close event is the reason the server gave (often the
+      // HTTP status line of the rejected upgrade, e.g. "HTTP/1.1 401 Unauthorized").
+      if (length) {
+        char r[160];
+        size_t k = length < sizeof(r) - 1 ? length : sizeof(r) - 1;
+        memcpy(r, payload, k);
+        r[k] = 0;
+        Serial.printf("gemini: socket closed: %s\n", r);
+      } else {
+        Serial.println("gemini: socket closed (no reason)");
+      }
       break;
     case WStype_CONNECTED:
       self->setupDone_ = false;
@@ -295,6 +305,15 @@ void wsEvent(WStype_t type, uint8_t *payload, size_t length) {
       if (length > 0) self->onMessage((const char *)payload, length);
       break;
     case WStype_ERROR:
+      if (length) {
+        char r[160];
+        size_t k = length < sizeof(r) - 1 ? length : sizeof(r) - 1;
+        memcpy(r, payload, k);
+        r[k] = 0;
+        Serial.printf("gemini: ws error: %s\n", r);
+      } else {
+        Serial.println("gemini: ws error");
+      }
       break;
     default:
       break;
