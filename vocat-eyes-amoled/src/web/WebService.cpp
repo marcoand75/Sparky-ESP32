@@ -1943,7 +1943,7 @@ static bool httpPostJson(const ChatProfile &p, const String &path, const String 
   while (!wc->available() && millis() - t0 < 25000) delay(5);
   String resp;
   t0 = millis();
-  while (millis() - t0 < 25000 && wc->connected()) {
+  while (millis() - t0 < 90000 && wc->connected()) {
     while (wc->available()) {
       int c = wc->read();
       if (c < 0) break;
@@ -2193,7 +2193,7 @@ static bool httpPostWav(const String &url, const String &path, const uint8_t *wa
   } else {
     wc = &plain;
   }
-  wc->setTimeout(25000);
+  wc->setTimeout(90000);
   NetActivity::wifi();
   if (!wc->connect(host.c_str(), port)) {
     code = 0;
@@ -2220,7 +2220,7 @@ static bool httpPostWav(const String &url, const String &path, const uint8_t *wa
   wc->print(post);
   String resp;
   uint32_t t0 = millis();
-  while (millis() - t0 < 25000 && wc->connected()) {
+  while (millis() - t0 < 90000 && wc->connected()) {
     while (wc->available()) {
       int c = wc->read();
       if (c < 0) break;
@@ -2307,8 +2307,26 @@ static void voiceTtsTask(void *) {
         continue;
       }
       if (!httpPostWav(baseNoSlash, "/transcribe", gRec, 44 + dataLen, model, body, code)) {
-        snprintf(gVoice.err, sizeof(gVoice.err), "transcribe http %d", code);
-      } else {
+        // 202 = the Whisper model is downloading (the first use): retry the same
+        // WAV until it is ready. It can take several minutes, so the task waits.
+        bool downloading = code == 202 && body.indexOf("downloading") >= 0;
+        int tries = 0;
+        while (downloading && tries < 40) {
+          tries++;
+          Serial.printf("voice: stt model downloading, retry %d\n", tries);
+          vTaskDelay(pdMS_TO_TICKS(10000));
+          body = "";
+          code = 0;
+          if (httpPostWav(baseNoSlash, "/transcribe", gRec, 44 + dataLen, model, body, code)) downloading = false;
+          else if (code != 202) downloading = false;
+        }
+        if (downloading) {
+          snprintf(gVoice.err, sizeof(gVoice.err), "modello STT in download (riprova)");
+          gVoice.busy = false;
+          continue;
+        }
+      }
+      if (code == 200) {
         JsonDocument d;
         if (deserializeJson(d, body)) {
           snprintf(gVoice.err, sizeof(gVoice.err), "risposta non valida (http %d)", code);
@@ -2482,6 +2500,90 @@ static void handleApiVoiceStatus() {
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
+}
+
+// A GET that does not wait for the peer to close: uvicorn (the voicebox) keeps the
+// connection alive, so waiting would take the full 20 s. It stops after 1.5 s of
+// silence, which is when the body is complete.
+static bool vbHttpGet(const String &base, const String &path, String &body) {
+  int i = base.indexOf("://");
+  if (i < 0) return false;
+  bool https = base.substring(0, i) == "https";
+  String rest = base.substring(i + 3);
+  String host = rest;
+  int port = https ? 443 : 80;
+  int sl = rest.indexOf('/');
+  if (sl >= 0) host = rest.substring(0, sl);
+  int colon = host.indexOf(':');
+  if (colon >= 0) {
+    int pp = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+    if (pp > 0 && pp <= 65535) port = pp;
+  }
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  Client *wc;
+  if (https) {
+    secure.setInsecure();
+    wc = &secure;
+  } else {
+    wc = &plain;
+  }
+  wc->setTimeout(8000);
+  NetActivity::wifi();
+  if (!wc->connect(host.c_str(), port)) return false;
+  wc->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: application/json\r\n"
+             "Connection: close\r\n\r\n",
+             path.c_str(), host.c_str());
+  String resp;
+  uint32_t t0 = millis(), last = millis();
+  while (millis() - t0 < 12000) {
+    bool got = false;
+    while (wc->available()) {
+      int c = wc->read();
+      if (c < 0) break;
+      resp += (char)c;
+      last = millis();
+      got = true;
+    }
+    if (!got && millis() - last > 1500) break;
+    if (!wc->available()) delay(2);
+  }
+  wc->stop();
+  int sp = resp.indexOf(' ');
+  int code = sp >= 0 ? resp.substring(sp + 1).toInt() : 0;
+  int hdr = resp.indexOf("\r\n\r\n");
+  body = hdr >= 0 ? resp.substring(hdr + 4) : resp;
+  return code == 200 && body.length() > 0;
+}
+
+// The voicebox catalogues: GET <base>/profiles (the voices) and <base>/models
+// (the Whisper models). The answer is passed through untouched, the page parses it.
+static void handleAssistantVoicebox() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["base"].is<const char *>() || !doc["what"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"base and what required\"}");
+    return;
+  }
+  String base(doc["base"].as<const char *>());
+  String what(doc["what"].as<const char *>());
+  if (what != "profiles" && what != "models") {
+    sendJson(400, "{\"ok\":false,\"error\":\"what must be profiles or models\"}");
+    return;
+  }
+  String b = base;
+  while (b.endsWith("/")) b.remove(b.length() - 1);
+  // /models alone is a 404: the status of the Whisper models is /models/status.
+  String path = what == "models" ? String("/models/status") : (String("/") + what);
+  String body;
+  if (!vbHttpGet(b, path, body)) {
+    sendJson(200, "[]");
+    return;
+  }
+  server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->sendHeader("Connection", "close");
+  server->send(200, "application/json", body);
 }
 
 static void handleAssistantGet() {
@@ -2730,6 +2832,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/assistant", HTTP_POST, handleAssistantSave);
   server->on("/api/assistant/verify", HTTP_POST, handleAssistantVerify);
   server->on("/api/assistant/models", HTTP_POST, handleAssistantModels);
+  server->on("/api/assistant/voicebox", HTTP_POST, handleAssistantVoicebox);
   server->on("/api/assistant/start", HTTP_POST, handleAssistantStart);
   server->on("/api/assistant/stop", HTTP_POST, handleAssistantStop);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);
@@ -3127,9 +3230,11 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div style="margin-top:8px"><button onclick="asLoadModels()">Load models</button></div>
     <label>Model</label><select id="asModel"></select>
     <label>STT URL (voicebox)</label><input id="asSttUrl" type="text">
-    <label>STT model</label><input id="asSttModel" type="text">
+    <label>Modello STT (Whisper)</label><select id="asSttModel"></select>
+    <div style="margin-top:8px"><button onclick="asLoadSttModels()">Load STT models</button></div>
     <label>TTS URL (voicebox)</label><input id="asTtsUrl" type="text">
-    <label>TTS model</label><input id="asTtsModel" type="text">
+    <label>Voce TTS</label><select id="asTtsModel"></select>
+    <div style="margin-top:8px"><button onclick="asLoadVoices()">Load voices</button></div>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
       <button onclick="asSaveProfile()">Save profile</button>
       <button onclick="asVerifyProfile()">Verify</button>
@@ -3452,13 +3557,24 @@ async function loadAssistant(){ await asLoad(); }
 async function asSaveGem(){ const k=document.getElementById('asGemKey').value; if(!k) return; await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({geminiKey:k})}); document.getElementById('asGemKey').value=''; flash(); }
 async function asVerifyGem(){ const k=document.getElementById('asGemKey').value; const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:'https://generativelanguage.googleapis.com/v1beta',key:k||((window._as&&window._as.geminiKey)||'')})})).json(); alert('Gemini verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
 async function asToggleGem(a){ await fetch('/api/assistant/'+a,{method:'POST'}); flash(); asLoad(); }
-async function asLoadModels(){ const url=document.getElementById('asChatUrl').value; const key=document.getElementById('asChatKey').value; if(!url){alert('Chat URL first');return;} const r=await (await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,key})})).json(); const s=document.getElementById('asModel'); s.innerHTML=''; (r||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}); if(!r||!r.length) alert('No models returned'); }
+// Load the voicebox catalogues: the voices (TTS) and the Whisper models (STT).
+async function vbGet(base,what){ const b=(base||'').trim(); if(!b){ alert('URL voicebox mancante'); return null; }
+  try{ const r=await (await fetch('/api/assistant/voicebox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:b,what:what})})).json(); return r; }catch(e){ alert('Errore: '+e); return null; } }
+async function asLoadVoices(){ const r=await vbGet(document.getElementById('asTtsUrl').value,'profiles'); const s=document.getElementById('asTtsModel'); if(!s||!r) return; s.innerHTML='';
+  const cur=s.dataset.cur||''; (Array.isArray(r)?r:[]).forEach(v=>{ const o=document.createElement('option'); o.value=v.name||v.id; o.textContent=(v.name||v.id)+(v.language?' ('+v.language+')':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
+  if(!r||!r.length) alert('Nessuna voce'); }
+async function asLoadSttModels(){ const base=document.getElementById('asSttUrl').value||document.getElementById('asTtsUrl').value; const r=await vbGet(base,'models'); const s=document.getElementById('asSttModel'); if(!s||!r) return; s.innerHTML='';
+  const cur=s.dataset.cur||''; const all=(r&&r.models)?r.models:(Array.isArray(r)?r:[]);
+  const arr=all.filter(m=>String(m.model_name||'').indexOf('whisper')===0);
+  arr.forEach(m=>{ const o=document.createElement('option'); const v=String(m.model_name).replace(/^whisper-/,''); o.value=v||'turbo'; o.textContent=(m.display_name||v)+((m.downloaded===false)?' (da scaricare)':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
+  if(!arr.length) alert('Nessun modello STT'); }async function asLoadModels(){ const url=document.getElementById('asChatUrl').value; const key=document.getElementById('asChatKey').value; if(!url){alert('Chat URL first');return;} const r=await (await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,key})})).json(); const s=document.getElementById('asModel'); s.innerHTML=''; (r||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}); if(!r||!r.length) alert('No models returned'); }
 function asFormProfile(){ const id=window._asEdit||('p'+Date.now()); return {id,name:document.getElementById('asName').value,chatUrl:document.getElementById('asChatUrl').value,chatKey:document.getElementById('asChatKey').value,model:document.getElementById('asModel').value,sttUrl:document.getElementById('asSttUrl').value,sttModel:document.getElementById('asSttModel').value,ttsUrl:document.getElementById('asTtsUrl').value,ttsModel:document.getElementById('asTtsModel').value}; }
 async function asSaveProfile(){ const p=asFormProfile(); const list=(window._as&&window._as.profiles)||[]; const i=list.findIndex(x=>x.id===p.id); if(i>=0) list[i]=p; else list.push(p); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); window._asEdit=null; flash(); asLoad(); }
 async function asDel(id){ const list=((window._as&&window._as.profiles)||[]).filter(x=>x.id!==id); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); asLoad(); }
 async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activeId:id})}); asLoad(); }
-function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asSttModel','asTtsUrl','asTtsModel'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
-function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; document.getElementById('asSttModel').value=p.sttModel||''; document.getElementById('asTtsUrl').value=p.ttsUrl||''; document.getElementById('asTtsModel').value=p.ttsModel||''; const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
+function asSetSel(id,val){ const s=document.getElementById(id); if(!s) return; s.innerHTML=''; const o=document.createElement('option'); o.value=val||''; o.textContent=val||'(nessuno)'; s.appendChild(o); s.dataset.cur=val||''; }
+function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asTtsUrl'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); asSetSel('asSttModel',''); asSetSel('asTtsModel',''); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
+function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; asSetSel('asSttModel',p.sttModel||''); document.getElementById('asTtsUrl').value=p.ttsUrl||''; asSetSel('asTtsModel',p.ttsModel||''); const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
 async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); if(typeof d.screenOn==='boolean'){ _screenOn=d.screenOn; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); } }catch(e){} }
 let _screenOn=true;
