@@ -397,7 +397,7 @@ static void applySetting(SettingsScreen::Item item) {
     case SettingsScreen::AUTONOMOUS: brain.setAutonomous(settings.autonomous); break;
     case SettingsScreen::IMU: brain.setImuEnabled(settings.imuEnabled); break;
     case SettingsScreen::AUDIO: brain.setAudioEnabled(settings.audioEnabled); break;
-    case SettingsScreen::TALK_END: gemini.setIdleEndMs(settings.talkEndMs()); break;
+    case SettingsScreen::TALK_END: gemini.setIdleEndMs(30000); break;  // the Live VAD decides
     case SettingsScreen::CSV:
       Metrics::setEnabled(settings.csvLog);
       Serial.printf("settings: csv %s\n", settings.csvLog ? "on" : "off");
@@ -685,7 +685,9 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   wifiSetup.begin(&gemini);
   // Note: WebService::begin() is called later in loop(), once WiFi is connected.
   gemini.setVoice(settings.voiceName());
-  gemini.setIdleEndMs(settings.talkEndMs());
+  // The Live VAD ends the turn, not the robot: the session must stay open long enough
+  // for the model to answer (with 1 s it closed before the reply).
+  gemini.setIdleEndMs(30000);
   talk.setSounds(settings.sounds);
   brain.setAutonomous(settings.autonomous);
   brain.setImuEnabled(settings.imuEnabled);

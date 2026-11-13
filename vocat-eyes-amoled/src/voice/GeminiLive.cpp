@@ -130,6 +130,13 @@ bool GeminiLive::begin(Player *player, Listener *listener) {
     }
   }
   if (!apiKey_.length()) apiKey_ = GEMINI_API_KEY;
+  // The Live URL uses ?key=<API key>. An ephemeral token (AQ.xxx, from
+  // /v1beta/authTokens) is NOT valid there: the handshake answers 401/403 and the
+  // session never opens. Say it clearly instead of failing silently.
+  if (apiKey_.startsWith("AQ.") || apiKey_.startsWith("aq.")) {
+    Serial.println("gemini: the key is an ephemeral token (AQ.xxx): put the API key");
+    Serial.println("gemini: (AIza...) in Assistant -> Save key, the Live uses ?key=");
+  }
   // the network: what was typed on the glass, or else secrets.h
   strncpy(ssid_, WIFI_SSID, sizeof(ssid_) - 1);
   strncpy(pass_, WIFI_PASS, sizeof(pass_) - 1);
