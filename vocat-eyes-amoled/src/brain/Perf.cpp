@@ -1,4 +1,5 @@
 #include "Perf.h"
+#include <esp_heap_caps.h>
 
 #include <Arduino.h>
 #include <stdio.h>
@@ -59,7 +60,8 @@ void report(char *out, int n) {
     if (cnt_[i] == 0) continue;
     p += snprintf(out + p, n - p, " %s %u/%u", NAMES[i], (unsigned)(acc_[i] / cnt_[i]), (unsigned)max_[i]);
   }
-  snprintf(out + p, n - p, " (us avg/max)");
+  snprintf(out + p, n - p, " (us avg/max) | heap %u largest %u", (unsigned)ESP.getFreeHeap(),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }
 
 }  // namespace Perf

@@ -206,6 +206,17 @@ static void runCommand(char *line) {
     Metrics::setEnabled(!Metrics::enabled());
     Serial.printf("csv logging: %s\n", Metrics::enabled() ? "on" : "off");
   } else if (!strcmp(line, "tasks")) {
+  } else if (!strcmp(line, "heap")) {
+    // The number that decides whether the TLS can open: mbedTLS wants a ~30 KB
+    // contiguous block, not just 30 KB free.
+    Serial.printf("heap: free %u largest %u min %u (psram %u)\n", (unsigned)ESP.getFreeHeap(),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)ESP.getMinFreeHeap(),
+                  (unsigned)ESP.getFreePsram());
+    // and the biggest internal consumers, so a regression is visible immediately
+    Serial.printf("heap: dram %u largest_dram %u | heap32 %u\\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_32BIT));
     UBaseType_t n = uxTaskGetNumberOfTasks();
     TaskStatus_t *st = (TaskStatus_t *)malloc(n * sizeof(TaskStatus_t));
     if (!st) {

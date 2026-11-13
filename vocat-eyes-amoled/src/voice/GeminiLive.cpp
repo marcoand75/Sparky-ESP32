@@ -320,7 +320,6 @@ bool GeminiLive::openSession() {
   // free the audio ring and release the SD cache first, otherwise the handshake
   // dies with 'SSL - Memory allocation failed'.
   if (player_) player_->clear();
-  Serial.setTxBufferSize(0);  // release the 4 KB serial buffer for the TLS handshake
   Serial.printf("probe: largest free block %u\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
   // No CA list: with the chain the handshake needs more RAM than the device has
   // left (SSL - Memory allocation failed) and the session never opens. The same
