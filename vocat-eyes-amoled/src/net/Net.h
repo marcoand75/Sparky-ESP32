@@ -73,6 +73,8 @@ uint8_t maxAttempts();     // the cap of the current cycle
 // ---- scan ----------------------------------------------------------------------
 void requestScan();                        // ask for a scan (runs in the net task)
 int scanResult(NetAp *out, int max);       // -1 while running, then the count
+bool scanDone();                           // the last scan is complete (the page polls this)
+bool scanBusy();                           // a scan is running (the radio is busy)
 
 // ---- the saved list (the connectivity page) ----------------------------------------
 // A network the user can select from the scan, with its password. The active one is

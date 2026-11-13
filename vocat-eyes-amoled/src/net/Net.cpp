@@ -358,6 +358,10 @@ void requestScan() {
   if (S.scanState == 0) {
     S.scanState = 1;
     S.scanCount = 0;
+  } else if (S.scanState == 2) {
+    // A second request right after a scan: run it again (the page's "Scansiona").
+    S.scanState = 1;
+    S.scanCount = 0;
   }
 }
 int scanResult(NetAp *out, int max) {
@@ -366,5 +370,8 @@ int scanResult(NetAp *out, int max) {
   for (int i = 0; i < n; i++) out[i] = S.scanNets[i];
   return n;
 }
+
+bool scanDone() { return S.scanState == 2; }
+bool scanBusy() { return S.scanState != 0; }
 
 }  // namespace Net

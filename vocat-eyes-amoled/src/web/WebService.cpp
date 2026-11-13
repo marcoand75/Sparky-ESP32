@@ -672,6 +672,77 @@ static void handleApiNetForget() {
   sendJson(200, "{\"ok\":true}");
 }
 
+// ---- Wi-Fi: scan and the saved list (the connectivity page) -----------------------------
+// The scan is the one of the Net service: the page asks, then polls. The results are
+// copied out of the service (it owns the radio), so the page never touches WiFi.
+static void handleApiWifiScan() {
+  NetActivity::wifi();
+  if (server->method() == HTTP_POST) {
+    Net::requestScan();
+    sendJson(200, "{\"ok\":true}");
+    return;
+  }
+  NetAp nets[24];
+  int n = Net::scanResult(nets, 24);
+  JsonDocument doc;
+  doc["done"] = Net::scanDone();
+  doc["busy"] = Net::scanBusy();
+  JsonArray arr = doc["nets"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["ssid"] = nets[i].ssid;
+    o["rssi"] = (int)nets[i].rssi;
+    o["open"] = nets[i].open;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// Saves a network (the password is sent by the page, never stored in the clear on the
+// glass) and connects to it.
+static void handleApiWifiConnect() {
+  NetActivity::wifi();
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc["ssid"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  String ssid = doc["ssid"].as<String>();
+  String pass = doc["pass"] | "";
+  if (!ssid.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"ssid required\"}");
+    return;
+  }
+  Net::setCredentials(ssid.c_str(), pass.c_str());
+  sendJson(200, "{\"ok\":true}");
+}
+
+static void handleApiWifiSaved() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  JsonArray arr = doc["list"].to<JsonArray>();
+  int n = Net::savedCount();
+  for (int i = 0; i < n; i++) {
+    const NetSaved *e = Net::savedAt(i);
+    if (!e) continue;
+    JsonObject o = arr.add<JsonObject>();
+    o["ssid"] = e->ssid;
+    o["active"] = (i == 0 && Net::connected());
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiWifiForget() {
+  NetActivity::wifi();
+  int i = server->arg("i").toInt();
+  Net::forgetSaved(i);
+  sendJson(200, "{\"ok\":true}");
+}
+
 // ---- the glass, remotely: screenshot and input ---------------------------------------
 // The framebuffer is in PSRAM and is 368x448 RGB565: a 24-bit BMP of it is 494 KB.
 // It is streamed (the header first, then the rows), so it never sits in RAM as a
@@ -789,9 +860,41 @@ static void handleApiBle() {
   doc["largest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   doc["scanCount"] = Ble::scanCount();
   doc["scanBusy"] = Ble::scanBusy();
+  // The scan results, in the same document: the page polls one endpoint.
+  JsonArray nets = doc["nets"].to<JsonArray>();
+  Ble::ScanResult found[16];
+  int n = Ble::scanResults(found, 16);
+  for (int i = 0; i < n; i++) {
+    JsonObject o = nets.add<JsonObject>();
+    o["addr"] = found[i].addr;
+    o["name"] = found[i].name;
+    o["rssi"] = found[i].rssi;
+    o["uuid"] = found[i].uuid;
+  }
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
+}
+
+// Turns the BLE stack on/off. The stack costs internal RAM: it is off at boot and the
+// user decides when to pay for it (the setting persists in NVS).
+static void handleApiBleToggle() {
+  NetActivity::wifi();
+  Settings s = readSettings();
+  s.bleEnabled = !s.bleEnabled;
+  Config::save(s);
+  gSettingsCacheVer = 0xFFFFFFFFu;
+  if (s.bleEnabled) {
+    if (Ble::begin()) {
+      Ble::startAdvertising();
+      sendJson(200, "{\"ok\":true,\"on\":true}");
+    } else {
+      sendJson(500, "{\"ok\":false,\"error\":\"no memory for the BLE stack\"}");
+    }
+  } else {
+    Ble::end();
+    sendJson(200, "{\"ok\":true,\"on\":false}");
+  }
 }
 
 static void handleApiBleScan() {
@@ -3358,6 +3461,15 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/net/retry", HTTP_GET, handleApiNetRetry);
   server->on("/api/net/forget", HTTP_POST, handleApiNetForget);
   server->on("/api/net/forget", HTTP_GET, handleApiNetForget);
+  // Wi-Fi: the scan and the saved list (the connectivity page).
+  server->on("/api/wifi/scan", handleApiWifiScan);
+  server->on("/api/wifi/connect", HTTP_POST, handleApiWifiConnect);
+  server->on("/api/wifi/saved", handleApiWifiSaved);
+  server->on("/api/wifi/forget", HTTP_POST, handleApiWifiForget);
+  server->on("/api/wifi/forget", HTTP_GET, handleApiWifiForget);
+  // BLE: the stack on/off (the page's switch).
+  server->on("/api/ble/toggle", HTTP_POST, handleApiBleToggle);
+  server->on("/api/ble/toggle", HTTP_GET, handleApiBleToggle);
   server->on("/api/stream", handleApiStream);
   server->on("/api/stream/open", HTTP_POST, handleApiStreamOpen);
   server->on("/api/stream/open", HTTP_GET, handleApiStreamOpen);
@@ -3795,6 +3907,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-assistant" onclick="showTab('assistant')">Assistant</button>
   <button id="tab-api" onclick="showTab('api')">API</button>
   <button id="tab-chat" onclick="showTab('chat')">Chat</button>
+  <button id="tab-conn" onclick="showTab('conn')">Connettività</button>
 </nav>
 
 <section id="settings">
@@ -3999,13 +4112,56 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="conn" hidden>
+  <div class="card">
+    <label>Reti Wi-Fi</label>
+    <div class="barRow">
+      <button onclick="wifiScan()">Scansiona</button>
+      <span id="wifiState" class="pill">idle</span>
+      <span id="wifiCount" class="muted"></span>
+    </div>
+    <div id="wifiList" class="list"></div>
+    <p class="muted">Tocca una rete per salvarla (la password viene chiesta). Le reti salvate restano anche senza SD: la prima e' quella attiva.</p>
+    <div id="savedList" class="list"></div>
+  </div>
+
+  <div class="card">
+    <label>Bluetooth Low Energy</label>
+    <div class="barRow">
+      <button id="btnBle" onclick="bleToggle()">Attiva BLE</button>
+      <button onclick="bleScan()">Scansiona</button>
+      <span id="bleState" class="pill">off</span>
+    </div>
+    <div id="bleInfo" class="kpis"></div>
+    <div id="bleList" class="list"></div>
+    <p class="muted">Servizio GATT: <code>0000FFE0-0000-1000-8000-00805F9B34FB</code> — caratteristica <code>FFE1</code> (read/write/notify). Nome: <code>Waveshare-S3-BLE</code>.</p>
+  </div>
+
+  <div class="card">
+    <label>Streaming video (MJPEG) e audio (PCM)</label>
+    <div class="barRow">
+      <input id="streamUrl" type="text" placeholder="http://192.168.100.68:8080/" style="flex:1">
+      <button onclick="streamOpen()">Apri</button>
+      <button class="del" onclick="streamClose()">Chiudi</button>
+    </div>
+    <div class="barRow">
+      <input id="audioUrl" type="text" placeholder="http://192.168.100.68:8080/pcm (vuoto = in attesa)" style="flex:1">
+      <button onclick="streamAudio()">Audio on</button>
+      <button onclick="streamAudioClose()">Audio off</button>
+    </div>
+    <div id="streamInfo" class="kpis"></div>
+    <p class="muted">Il vetro diventa lo stream: <code>ffmpeg -i in.mp4 -f mpjpeg -q:v 6 -r 10 http://&lt;device&gt;:8080/mjpe</code>. In pull: <code>ffmpeg -re -i in.mp4 -f mpjpeg -q:v 6 http://&lt;device&gt;:8080/mjpe</code>, oppure VLC con uscita HTTP. Audio: <code>ffmpeg -i in.mp4 -f s16le -ar 16000 -ac 1 http://&lt;device&gt;:8081/pcm</code>.</p>
+  </div>
+</section>
+
 <script src="/app/chart.umd.min.js"></script>
 <script>
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  if(t==='conn') loadConn();
   if(t==='tools') loadList();
   if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
   if(t==='chat') chatRefresh();
@@ -4274,6 +4430,96 @@ let _screenOn=true;
 setInterval(refreshHdr,5000); refreshHdr();
 // The screen switch: the glass has the same one on the buttons.
 function screenToggle(){ const n=!_screenOn; fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:n})}).then(r=>r.json()).then(d=>{ _screenOn=!!d.on; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); }).catch(()=>{}); }
+
+// =====================================================================================
+// Connettivita': Wi-Fi (informativo + reti salvate) e BLE (scansione, servizi).
+// =====================================================================================
+const BLE_SVC='0000FFE0-0000-1000-8000-00805F9B34FB';
+const BLE_CHR='0000FFE1-0000-1000-8000-00805F9B34FB';
+function row(k,v){ return '<div class="row"><span>'+k+'</span><span>'+(v==null?'-':v)+'</span></div>'; }
+async function loadConn(){
+  await loadBle();
+  await loadStream();
+  const s=await (await fetch('/api/net')).json();
+  const el=document.getElementById('wifiState'); if(el) el.textContent=s.state||'idle';
+  document.getElementById('wifiCount').textContent=(s.ssid?('ssid '+(s.ssid||'-')+'  '+(s.ip||'no ip')+'  '+(s.rssi||0)+' dBm'):'nessuna rete configurata');
+  loadSaved();
+}
+async function wifiScan(){
+  const el=document.getElementById('wifiList'); el.innerHTML='<p class="muted">scansione...</p>';
+  await fetch('/api/wifi/scan',{method:'POST'});
+  let tries=0;
+  const iv=setInterval(async()=>{
+    tries++;
+    const r=await (await fetch('/api/wifi/scan')).json();
+    if(r.done||tries>25){
+      clearInterval(iv);
+      const list=r.nets||[];
+      el.innerHTML=list.length?list.map(n=>'<div class="row" style="cursor:pointer" onclick="wifiPick('+JSON.stringify(n.ssid)+','+(n.open?'true':'false')+')"><span>'+n.ssid+'</span><span>'+(n.rssi||0)+' dBm'+(n.open?'':' 🔒')+'</span></div>').join(''):'<p class="muted">nessuna rete trovata</p>';
+    } else el.innerHTML='<p class="muted">scansione... ('+tries+')</p>';
+  },1000);
+}
+async function wifiPick(ssid,open){
+  let pass='';
+  if(!open) pass=prompt('Password per '+ssid)||'';
+  if(!open && !pass) return;
+  const r=await (await fetch('/api/wifi/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid,pass:pass})})).json();
+  alert(r.ok?('Salvata '+ssid+': connetto...'):('Errore: '+(r.error||'?')));
+  loadConn();
+}
+async function loadSaved(){
+  const r=await (await fetch('/api/wifi/saved')).json();
+  const el=document.getElementById('savedList');
+  const list=r.list||[];
+  el.innerHTML='<label>Reti salvate</label>'+(list.length?list.map((n,i)=>row((n.ssid||'?')+(n.active?' (in uso)':''),'<button class="del" onclick="wifiForget('+i+')">dimentica</button>')).join(''):'<p class="muted">nessuna rete salvata</p>');
+}
+async function wifiForget(i){ await fetch('/api/wifi/forget?i='+i,{method:'POST'}); loadConn(); }
+async function bleToggle(){
+  const r=await (await fetch('/api/ble/toggle',{method:'POST'})).json();
+  await loadBle();
+  if(!r.ok) alert('BLE: '+(r.error||'non disponibile'));
+}
+async function loadBle(){
+  const d=await (await fetch('/api/ble')).json();
+  document.getElementById('bleState').textContent=d.state||'off';
+  const b=document.getElementById('btnBle');
+  if(b) b.textContent=(d.state==='off')?'Attiva BLE':'Disattiva BLE';
+  document.getElementById('bleInfo').innerHTML=
+    '<div class="kpi"><span>MAC</span><b style="font-size:13px">'+(d.mac||'-')+'</b></div>'+
+    '<div class="kpi"><span>Heap libero</span><b style="font-size:13px">'+((d.heap||0)/1024).toFixed(1)+' KB</b></div>'+
+    '<div class="kpi"><span>Dopo init</span><b style="font-size:13px">'+((d.heapAfter||0)/1024).toFixed(1)+' KB</b></div>';
+}
+async function bleScan(){
+  const el=document.getElementById('bleList'); el.innerHTML='<p class="muted">scansione... (5 s)</p>';
+  await fetch('/api/ble/scan',{method:'POST'});
+  let tries=0;
+  const iv=setInterval(async()=>{
+    tries++;
+    const d=await (await fetch('/api/ble')).json();
+    if(d.scanBusy&&tries<20) return;
+    clearInterval(iv);
+    const list=d.nets||[];
+    el.innerHTML=list.length?list.map(n=>'<div class="row"><span>'+(n.name||'?')+'<br><span class="muted">'+n.addr+'</span></span><span>'+(n.rssi||0)+' dBm <button onclick="bleInspect('+JSON.stringify(n.addr)+')">servizi</button></span></div>').join(''):'<p class="muted">nessun dispositivo</p>';
+  },1000);
+}
+async function bleInspect(addr){
+  const r=await (await fetch('/api/ble/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addr:addr})})).json();
+  alert('Servizi di '+addr+':\n\n'+(r.services||r.error||'?'));
+}
+async function loadStream(){
+  const d=await (await fetch('/api/stream')).json();
+  document.getElementById('streamInfo').innerHTML=
+    '<div class="kpi"><span>Stato</span><b style="font-size:13px">'+d.state+'</b></div>'+
+    '<div class="kpi"><span>FPS</span><b style="font-size:13px">'+(d.fps||0)+'</b></div>'+
+    '<div class="kpi"><span>Risoluzione</span><b style="font-size:13px">'+(d.w||0)+'x'+(d.h||0)+'</b></div>'+
+    '<div class="kpi"><span>Frame</span><b style="font-size:13px">'+(d.frames||0)+'</b></div>'+
+    '<div class="kpi"><span>MB</span><b style="font-size:13px">'+((d.bytes||0)/1048576).toFixed(1)+'</b></div>'+
+    '<div class="kpi"><span>Audio</span><b style="font-size:13px">'+(d.audio?'on':'off')+'</b></div>';
+}
+async function streamOpen(){ const u=document.getElementById('streamUrl').value; if(!u) return; const r=await (await fetch('/api/stream/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u})})).json(); if(!r.ok) alert('Stream: '+(r.error||'errore')); loadStream(); }
+async function streamClose(){ await fetch('/api/stream/close',{method:'POST'}); loadStream(); }
+async function streamAudio(){ const u=document.getElementById('audioUrl').value; await fetch('/api/stream/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u})}); loadStream(); }
+async function streamAudioClose(){ await fetch('/api/stream/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:'-'})}); loadStream(); }
 // ---- the text chat: the reply comes from the device, in the background ----------
 function chatAdd(who,text,sayable){ const el=document.getElementById('chatLog'); if(!el) return; const d=document.createElement('div'); d.className='msg '+(who==='me'?'me':'bot'); d.textContent=text; if(sayable){ const b=document.createElement('button'); b.className='say'; b.title='Ascolta questa risposta'; b.textContent='🔊'; b.onclick=()=>ttsSay(text); d.appendChild(b); } el.appendChild(d); el.scrollTop=el.scrollHeight; }
 // Reads one answer out loud with the Voicebox voice (the icon on the bubble).
