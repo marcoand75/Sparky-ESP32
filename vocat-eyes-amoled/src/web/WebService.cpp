@@ -2017,6 +2017,9 @@ static void chatTask(void *) {
           "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
       req["messages"][1]["role"] = "user";
       req["messages"][1]["content"] = String(gChat.ask);
+      // The chat URL is the base (e.g. http://host:1234/v1): the endpoint is
+      // /chat/completions, otherwise the server answers "unexpected endpoint".
+      path = "/chat/completions";
     }
     String payload;
     serializeJson(req, payload);
