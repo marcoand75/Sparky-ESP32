@@ -1844,6 +1844,7 @@ static bool httpGetJson(const String &url, const String &path, const String &key
 // starts the request and polls /api/chat/status until the reply is there.
 struct ChatProfile {
   String url, key, model;
+  String ttsUrl, ttsModel;
   bool google = false;
   bool ok = false;
 };
@@ -1870,6 +1871,8 @@ static ChatProfile activeChatProfile() {
     p.url = String(o["chatUrl"] | "");
     p.key = String(o["chatKey"] | "");
     p.model = String(o["model"] | "");
+    p.ttsUrl = String(o["ttsUrl"] | "");
+    p.ttsModel = String(o["ttsModel"] | "");
     p.google = p.url.indexOf("googleapis") >= 0;
     p.ok = p.url.length() > 0;
     return p;
@@ -2105,6 +2108,200 @@ static void handleApiChatStatus() {
   sendJson(200, out);
 }
 
+// ---- voice test: TTS through the Voicebox profile --------------------------------
+// The voicebox server (profile ttsUrl) answers POST /speak with {id}, then the
+// audio is ready at /audio/{id}. The generation is asynchronous and the model can
+// take a while to load, so the task polls the history and only then fetches the
+// WAV (24 kHz mono) and hands it to the Player, which resamples to 16 kHz.
+struct VoiceState {
+  volatile bool busy = false;
+  volatile bool ok = false;
+  uint32_t seq = 0;
+  char text[300] = {0};
+  char err[90] = {0};
+};
+static VoiceState gVoice;
+static TaskHandle_t gVoiceTask = nullptr;
+
+// A GET on an explicit base URL (the httpGetJson helper works on a base + path).
+static bool httpGetUrl(const String &url, const String &path, String &body, int &code) {
+  String base = url;
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  // httpGetJson splits the URL itself: pass the base as url and the path apart.
+  return httpGetJson(base, path, "", body, code);
+}
+
+// The profile that carries the voicebox URL: the active one if it has it, otherwise
+// the first profile that has one (the chat profile and the voice profile can be
+// different: the NITRO5 profile has both, but the active one may be LM Studio).
+static ChatProfile voiceProfile() {
+  ChatProfile act = activeChatProfile();
+  if (act.ttsUrl.length()) return act;
+  JsonDocument d;
+  if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return act;
+  for (JsonObject o : d.as<JsonArray>()) {
+    String u = String(o["ttsUrl"] | "");
+    if (!u.length()) continue;
+    act.ttsUrl = u;
+    act.ttsModel = String(o["ttsModel"] | "");
+    return act;
+  }
+  return act;
+}
+
+static void voiceTtsTask(void *) {
+  for (;;) {
+    if (!gVoice.busy) {
+      vTaskDelay(pdMS_TO_TICKS(120));
+      continue;
+    }
+    gVoice.busy = true;
+    gVoice.ok = false;
+    gVoice.err[0] = 0;
+    ChatProfile p = voiceProfile();
+    String base = p.ttsUrl;
+    while (base.endsWith("/")) base.remove(base.length() - 1);
+    if (!base.length()) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "nessun URL TTS nel profilo attivo");
+      gVoice.busy = false;
+      continue;
+    }
+    // 1) ask for the generation
+    JsonDocument req;
+    req["text"] = String(gVoice.text);
+    String voice = p.ttsModel.length() ? p.ttsModel : String("Marco Andreacchio");
+    req["profile"] = voice;
+    String payload;
+    serializeJson(req, payload);
+    String body;
+    int code = 0;
+    String baseNoSlash = base;
+    ChatProfile pp;
+    pp.url = baseNoSlash;
+    pp.google = false;
+    if (!httpPostJson(pp, "/speak", payload, body, code)) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "speak http %d", code);
+      gVoice.busy = false;
+      continue;
+    }
+    JsonDocument d;
+    String id;
+    if (deserializeJson(d, body)) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "risposta non valida (http %d)", code);
+      gVoice.busy = false;
+      continue;
+    }
+    id = String(d["id"] | "");
+    if (!id.length()) {
+      String det = String(d["detail"] | "");
+      snprintf(gVoice.err, sizeof(gVoice.err), "%.70s", det.c_str());
+      gVoice.busy = false;
+      continue;
+    }
+    Serial.printf("voice: generation %s\n", id.c_str());
+    // 2) wait for the model and the audio (the model can take a minute)
+    for (int i = 0; i < 90; i++) {
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      String hb;
+      int hc = 0;
+      if (!httpGetUrl(base, "/history?limit=1", hb, hc)) continue;
+      JsonDocument hd;
+      if (deserializeJson(hd, hb)) continue;
+      String st = String(hd["items"][0]["status"] | "");
+      String gid = String(hd["items"][0]["id"] | "");
+      if (gid != id) continue;
+      if (st == "completed") {
+        gVoice.ok = true;
+        break;
+      }
+      if (st == "failed") {
+        String err = String(hd["items"][0]["error"] | "");
+        snprintf(gVoice.err, sizeof(gVoice.err), "%.80s", err.c_str());
+        break;
+      }
+    }
+    if (!gVoice.ok) {
+      if (!gVoice.err[0]) snprintf(gVoice.err, sizeof(gVoice.err), "timeout (modello non pronto)");
+      gVoice.busy = false;
+      continue;
+    }
+    // 3) the audio
+    String wav;
+    int wc = 0;
+    if (!httpGetUrl(base, "/audio/" + id, wav, wc) || wav.length() < 64) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "audio http %d (%u bytes)", wc, (unsigned)wav.length());
+      gVoice.busy = false;
+      continue;
+    }
+    // 4) play: find the data chunk (the header is not always 44 bytes)
+    const uint8_t *b = (const uint8_t *)wav.c_str();
+    const uint32_t n = wav.length();
+    uint32_t pos = 12, off = 0, len = 0;
+    while (pos + 8 <= n) {
+      uint32_t csz = (uint32_t)b[pos + 4] | ((uint32_t)b[pos + 5] << 8) | ((uint32_t)b[pos + 6] << 16) |
+                     ((uint32_t)b[pos + 7] << 24);
+      if (!memcmp(b + pos, "data", 4)) {
+        off = pos + 8;
+        len = csz;
+        break;
+      }
+      pos += 8 + csz + (csz & 1);
+    }
+    if (!off || off + 2 > n) {
+      snprintf(gVoice.err, sizeof(gVoice.err), "wav senza dati");
+      gVoice.busy = false;
+      continue;
+    }
+    size_t total = (len > n - off) ? (n - off) / 2 : len / 2;
+    Serial.printf("voice: playing %u samples (wav %u bytes)\n", (unsigned)total, (unsigned)n);
+    if (player_) player_->clear();
+    size_t done = 0;
+    while (done < total) {
+      size_t chunk = total - done;
+      if (chunk > 4096) chunk = 4096;
+      if (player_) player_->push24k((const int16_t *)(b + off + done * 2), chunk);
+      done += chunk;
+      vTaskDelay(pdMS_TO_TICKS(180));  // 4096 samples at 24 kHz
+    }
+    gVoice.busy = false;
+  }
+}
+
+static void handleApiVoiceTts() {
+  NetActivity::wifi();
+  String text = server->arg("text");
+  if (!text.length()) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, server->arg("plain")) || !doc["text"].is<const char *>()) {
+      sendJson(400, "{\"ok\":false,\"error\":\"text required\"}");
+      return;
+    }
+    text = doc["text"].as<const char *>();
+  }
+  if (!text.length() || gVoice.busy) {
+    sendJson(400, gVoice.busy ? "{\"ok\":false,\"error\":\"busy\"}" : "{\"ok\":false,\"error\":\"empty\"}");
+    return;
+  }
+  if (text.length() > sizeof(gVoice.text) - 1) text = text.substring(0, sizeof(gVoice.text) - 1);
+  strncpy(gVoice.text, text.c_str(), sizeof(gVoice.text) - 1);
+  gVoice.text[sizeof(gVoice.text) - 1] = 0;
+  gVoice.seq++;
+  gVoice.busy = true;
+  sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
+}
+
+static void handleApiVoiceStatus() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  doc["busy"] = gVoice.busy;
+  doc["ok"] = gVoice.ok;
+  doc["error"] = String(gVoice.err);
+  doc["seq"] = gVoice.seq;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
 static void handleAssistantGet() {
   String gk = nvsGet("assist", "gkey");
   String profs = nvsGet("assist", "prof", "[]");
@@ -2303,6 +2500,17 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server = new WebServer(80);
   Spectrum::begin();  // the player's spectrogram has to be zero before the first song
 
+  // The TTS test runs in its own task: the voicebox model can take a minute to
+  // load and the audio is played sample by sample, none of that on the loop.
+  if (!gVoiceTask) {
+    if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 20480, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
+      gVoiceTask = nullptr;
+      Serial.println("voice: task create failed");
+    } else {
+      Serial.println("voice: task ready");
+    }
+  }
+
   // The text chat calls the LLM from its own task (a TLS handshake and a long
   // answer must not touch the glass, the decoder or the audio). 24 KB stack: the
   // TLS session lives here.
@@ -2325,6 +2533,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/power", handleApiPower);
   server->on("/api/chat", HTTP_POST, handleApiChatSend);
   server->on("/api/chat/status", handleApiChatStatus);
+  server->on("/api/voice/tts", HTTP_POST, handleApiVoiceTts);
+  server->on("/api/voice/status", handleApiVoiceStatus);
   server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/fs/list", handleFsList);
   server->on("/api/fs/upload", HTTP_POST, handleFsUploadDone, handleFsUploadChunk);
@@ -2797,7 +3007,11 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <button onclick="chatSend()">Invia</button>
       <button class="del" onclick="chatClear()">Pulisci</button>
     </div>
-    <p class="muted">La risposta arriva in 2-10 s (TLS + modello). Se il profilo non risponde vedi l'errore qui sopra.</p>
+    <div class="chatbar" style="margin-top:10px">
+      <input id="ttsText" type="text" placeholder="Test TTS (voce Voicebox): scrivi e premi Ascolta" style="flex:1">
+      <button onclick="ttsSpeak()">Ascolta</button><span id="ttsStatus" class="muted"></span>
+    </div>
+    <p class="muted">La risposta arriva in 2-10 s (TLS + modello). Il test TTS usa il profilo attivo (Voicebox): il robot parla davvero.</p>
   </div>
 </section>
 
@@ -3084,7 +3298,22 @@ async function chatSend(){
     pending.textContent='timeout: nessun risposta';
   }catch(e){ pending.textContent='errore di rete'; }
 }
-function chatClear(){ const el=document.getElementById('chatLog'); if(el) el.innerHTML=''; }function rebootDevice(){ if(!confirm('Riavviare il robot?')) return; fetch('/api/reboot',{method:'POST'}).catch(()=>{}); document.body.innerHTML='<p style="padding:24px;font-size:16px">Riavvio in corso...</p>'; }
+// TTS test: the device speaks the text with the Voicebox voice of the active profile.
+async function ttsSpeak(){
+  const t=(document.getElementById('ttsText').value||'Ciao, sono il robot ESP32').trim();
+  const st=document.getElementById('ttsStatus'); if(st) st.textContent='...';
+  try{
+    const r=await (await fetch('/api/voice/tts?text='+encodeURIComponent(t),{method:'POST'})).json();
+    if(!r||!r.ok){ if(st) st.textContent='errore: '+((r&&r.error)||'invio'); return; }
+    for(let i=0;i<130;i++){
+      await new Promise(res=>setTimeout(res,1000));
+      const s=await (await fetch('/api/voice/status')).json();
+      if(!s.busy){ if(st) st.textContent = s.ok ? 'in riproduzione' : ('errore: '+(s.error||'?')); return; }
+      if(i%6===0 && st) st.textContent='attendo il modello...';
+    }
+    if(st) st.textContent='timeout';
+  }catch(e){ if(st) st.textContent='errore di rete'; }
+}function chatClear(){ const el=document.getElementById('chatLog'); if(el) el.innerHTML=''; }function rebootDevice(){ if(!confirm('Riavviare il robot?')) return; fetch('/api/reboot',{method:'POST'}).catch(()=>{}); document.body.innerHTML='<p style="padding:24px;font-size:16px">Riavvio in corso...</p>'; }
 mp3VolLoad();
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
