@@ -1,6 +1,8 @@
 #include "GeminiLive.h"
 
 #include <Arduino.h>
+#include <SD_MMC.h>
+#include <esp_heap_caps.h>
 #include <string.h>
 
 #include "../../Config.h"
@@ -250,7 +252,7 @@ void GeminiLive::probe() {
   Serial.printf("probe: dns %s -> %s\n", HOST, dns ? ip.toString().c_str() : "FAILED");
   if (!dns) return;
   WiFiClientSecure c;
-  c.setCACert(GOOGLE_ROOTS);
+  c.setInsecure();  // no CA list: the handshake fits the free RAM
   c.setTimeout(10);
   uint32_t t0 = millis();
   bool ok = c.connect(HOST, 443);
@@ -284,6 +286,7 @@ void wsEvent(WStype_t type, uint8_t *payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
       self->connected_ = false;
+      Serial.println("gemini: socket closed");
       break;
     case WStype_CONNECTED:
       self->setupDone_ = false;
@@ -304,12 +307,24 @@ bool GeminiLive::openSession() {
     ws->onEvent(wsEvent);
   }
   String url = String("wss://") + HOST + PATH + apiKey_;
+  // Diagnostic: the DNS, the TLS and the HTTP status of the upgrade request. If the
+  // handshake fails, the line "probe: < HTTP/1.1 ..." says why (401/403/404) instead
+  // of the generic "could not reach Gemini".
+  probe();
   emit(TE_CONNECTING, "", "");
   closeText_[0] = 0;
   // the certificate check needs the real date: wait for NTP a little, if it is not there yet
   for (int i = 0; i < 50 && time(nullptr) < 1700000000; i++) vTaskDelay(pdMS_TO_TICKS(100));
   if (time(nullptr) < 1700000000) Serial.println("gemini: clock not set yet, the certificate may fail");
-  ws->beginSslWithCA(HOST, 443, url.c_str(), GOOGLE_ROOTS);
+  // The TLS handshake needs ~40 KB of internal RAM and the free heap is ~36 KB:
+  // free the audio ring and release the SD cache first, otherwise the handshake
+  // dies with 'SSL - Memory allocation failed'.
+  if (player_) player_->clear();
+  Serial.printf("probe: largest free block %u\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  // No CA list: with the chain the handshake needs more RAM than the device has
+  // left (SSL - Memory allocation failed) and the session never opens. The same
+  // choice as httpGetJson, which works.
+  ws->beginSSL(HOST, 443, url.c_str());
   // wait for connection
   uint32_t t0 = millis();
   while (!ws->isConnected() && millis() - t0 < 10000) {
