@@ -183,13 +183,17 @@ void record(const char *type, const char *detail, float val) {
 
 void flush() {
   // Static (not stack) buffer: flush() runs from setup() on a small stack.
-  static char lines[MAXBUF][LINE_LEN];
-  static int lens[MAXBUF];
+  // In PSRAM: 6 KB of internal RAM are worth more than a fast snprintf.
+  static char *lines = nullptr;
+  static int *lens = nullptr;
+  if (!lines) lines = (char *)ps_malloc((size_t)MAXBUF * LINE_LEN);
+  if (!lens) lens = (int *)ps_malloc((size_t)MAXBUF * sizeof(int));
+  if (!lines || !lens) return;
   int n = 0;
   portENTER_CRITICAL(&mux_);
   while (tail_ != head_ && n < MAXBUF) {
     Ev &e = buf_[tail_];
-    lens[n] = snprintf(lines[n], LINE_LEN, "%lu,%lu,%s,%s,%.2f\n",
+    lens[n] = snprintf(lines + (size_t)n * LINE_LEN, LINE_LEN, "%lu,%lu,%s,%s,%.2f\n",
                        (unsigned long)time(nullptr), (unsigned long)e.up, e.type, e.detail, e.val);
     if (lens[n] > 0) n++;
     tail_ = (tail_ + 1) & (MAXBUF - 1);
@@ -198,7 +202,7 @@ void flush() {
   if (n == 0) return;
   File f = openLog(true);
   if (f) {
-    for (int i = 0; i < n; i++) f.write((const uint8_t *)lines[i], lens[i]);
+    for (int i = 0; i < n; i++) f.write((const uint8_t *)(lines + (size_t)i * LINE_LEN), lens[i]);
     f.close();
   }
 }

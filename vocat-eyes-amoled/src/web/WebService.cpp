@@ -1958,6 +1958,7 @@ static bool httpPostJson(const ChatProfile &p, const String &path, const String 
   unsigned long t0 = millis();
   while (!wc->available() && millis() - t0 < 25000) delay(5);
   String resp;
+  resp.reserve(8192);
   t0 = millis();
   while (millis() - t0 < 90000 && wc->connected()) {
     while (wc->available()) {
@@ -2239,6 +2240,7 @@ static bool httpPostWav(const String &url, const String &path, const uint8_t *wa
   }
   wc->print(post);
   String resp;
+  resp.reserve(8192);  // one allocation: the per-char += used to reallocate the heap
   uint32_t t0 = millis();
   while (millis() - t0 < 90000 && wc->connected()) {
     while (wc->available()) {
@@ -2587,6 +2589,7 @@ static bool vbHttpGet(const String &base, const String &path, String &body) {
              "Connection: close\r\n\r\n",
              path.c_str(), host.c_str());
   String resp;
+  resp.reserve(8192);
   uint32_t t0 = millis(), last = millis();
   while (millis() - t0 < 12000) {
     bool got = false;
