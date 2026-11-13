@@ -210,5 +210,5 @@ void DiagnosticsScreen::draw(Canvas &c, uint32_t nowMs) {
     UiKit::statusRow(c, x, y, w, UiTheme::ROW_H, checks_[i].label, checks_[i].value, checks_[i].color, i == cursor_);
   }
 
-  UiKit::footer(c, "swipe: scorri  -  hold: home");
+  UiKit::footer(c);
 }

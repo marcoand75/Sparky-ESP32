@@ -119,5 +119,5 @@ void AssistantScreen::draw(Canvas &c, uint32_t nowMs) {
   UiKit::listRow(c, x, top + pitch * 4, w, UiTheme::ROW_H, "Modello", GEMINI_MODEL, cursor_ == ROW_MODEL,
                  UiKit::ICON_NONE, UiTheme::MUTED);
 
-  UiKit::footer(c, "tap: avvia/ferma  -  hold: home");
+  UiKit::footer(c, "tap: avvia/ferma");
 }

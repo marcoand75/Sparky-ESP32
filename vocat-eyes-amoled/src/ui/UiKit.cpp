@@ -1,6 +1,7 @@
 #include "UiKit.h"
 
 #include <math.h>
+#include <stdio.h>
 
 namespace UiKit {
 
@@ -25,9 +26,16 @@ void header(Canvas &c, const char *title, const char *right) {
   }
 }
 
-void footer(Canvas &c, const char *text) {
-  if (!text || !text[0]) return;
-  const float y = UiTheme::FOOTER_Y;
+void footer(Canvas &c, const char *hint, float fy) {
+  // The same two facts on every page, in the same words: the page's own action and
+  // that a long press is home. The gesture wording is the same everywhere, so the
+  // glass always teaches the same thing.
+  char text[96];
+  if (hint && hint[0])
+    snprintf(text, sizeof(text), "%s  -  hold: home", hint);
+  else
+    snprintf(text, sizeof(text), "swipe: scroll  -  hold: home");
+  const float y = fy;
   c.fillRect(UiTheme::MARGIN, y - 3.0f, UiTheme::W - 2.0f * UiTheme::MARGIN, 0.4f, Paint(UiTheme::LINE));
   c.textCentered(UiTheme::W * 0.5f, y, text, UiTheme::TEXT_MD, Paint(UiTheme::MUTED, 0.9f));
 }

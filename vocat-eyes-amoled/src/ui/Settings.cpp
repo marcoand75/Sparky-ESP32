@@ -244,7 +244,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
     }
   }
 
-  UiKit::footer(c, "tap: cambia  -  swipe: scorri");
+  UiKit::footer(c, "tap: cambia");
 }
 
 // Colour of a value: cyan when it flashes, green/orange for yes/no, sky otherwise.

@@ -1119,6 +1119,20 @@ void loop() {
     Serial.println("screen: off (PWR 1.5s)");
   }
 
+  // A short press on a side button is "one step of the primary axis" on every screen:
+  // volume in the player, zoom in the gallery, cursor everywhere else. The app decides
+  // what the step means (AppKey::KEY_UP / KEY_DOWN), the shell only routes it.
+  if (app) {
+    if (bootShort) app->onKey(KEY_UP);
+    else if (pwrShort) app->onKey(KEY_DOWN);
+  } else if (bootShort) {
+    // The face: the left button turns the screen off (it is the "power" of the glass).
+    gScreenOff = true;
+    gScreenOffAt = now;
+    Metrics::log("button", "boot short: screen off");
+    Serial.println("screen: off");
+  }
+
   // Copy the NTP-synced system clock into the PCF85063A once, so the time
   // survives a reboot and the info clock is always plausible.
   if (!gRtcWritten && Net::connected()) {

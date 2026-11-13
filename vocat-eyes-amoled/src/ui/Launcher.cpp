@@ -150,5 +150,5 @@ void Launcher::draw(Canvas &c, uint32_t nowMs) {
     UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, apps[i].title, nullptr, selected, apps[i].icon);
   }
 
-  UiKit::footer(c, "tap: apri  -  swipe: scorri");
+  UiKit::footer(c, "tap: apri");
 }

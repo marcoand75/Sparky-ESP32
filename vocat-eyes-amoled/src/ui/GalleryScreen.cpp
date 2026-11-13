@@ -389,4 +389,7 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
     snprintf(bar, sizeof(bar), "-");
   }
   c.text(UiTheme::MARGIN, 90.0f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  // The same footer as every other page, on the dark strip at the bottom (the photo is
+  // full screen: the hint goes where it stays readable).
+  UiKit::footer(c, "ok: slideshow  -  tap: zoom", 104.0f);
 }

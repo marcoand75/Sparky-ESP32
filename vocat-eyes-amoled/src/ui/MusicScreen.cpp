@@ -609,4 +609,7 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   float tw = Canvas::textWidth(t2, UiTheme::TEXT_MD);
   c.fillRect(x + w - tw - 0.5f, py + 4.2f, tw + 1.0f, 8.0f, Paint(UiTheme::BG));
   c.text(x + w - tw, py + 5.0f, t2, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+
+  // The same footer as every other page: the action, then "hold: home".
+  UiKit::footer(c, playing ? "ok: play/pausa" : "ok: play");
 }

@@ -29,10 +29,15 @@ enum Icon : uint8_t {
 void beginPage(Canvas &c);
 
 // Title bar with a small accent tab; `right` is an optional counter on the right.
+// The network badge is drawn by the shell (pushFrame), so no screen draws it itself.
 void header(Canvas &c, const char *title, const char *right = nullptr);
 
 // Centred hint at the bottom of the page (what the gestures do here).
-void footer(Canvas &c, const char *text);
+// Every page uses the same facts, in the same order, so the glass always teaches the
+// same thing: the page's own action, then that a long press is home. `hint` is the
+// page-specific part, or null for the default "swipe: scroll". `y` overrides the
+// default row (the full-bleed pages, e.g. the gallery, have their own strip).
+void footer(Canvas &c, const char *hint = nullptr, float y = UiTheme::FOOTER_Y);
 
 // Icon centred on (cx, cy) with radius r, in face units.
 void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alpha = 1.0f);
