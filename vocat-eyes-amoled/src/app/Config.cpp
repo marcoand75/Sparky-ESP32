@@ -41,15 +41,22 @@ const Key kBool[] = {
 };
 const int kBoolCount = (int)(sizeof(kBool) / sizeof(kBool[0]));
 
-// The NVS key of each field: the same name as the JSON one, so the migration is a
-// straight copy and the web page can show the two side by side.
+// The NVS key of each field. They are NOT all the same as the JSON name: the old
+// NVS layout (see Settings.cpp before this module) used short keys, and a wrong
+// mapping would silently reset that setting on the first boot after the migration.
+// Keep this table complete: a field missing here reads/writes the JSON name, which
+// is a different key from the one the previous firmware wrote.
 const char *nvsKey(const char *json) {
-  // A tiny map, not a table: the names are the same, only a few differ.
+  if (!strcmp(json, "volume")) return "vol";
   if (!strcmp(json, "brightness")) return "bright";
   if (!strcmp(json, "wakeWord")) return "wake";
+  if (!strcmp(json, "autonomous")) return "auto";
+  if (!strcmp(json, "talkEnd")) return "talkend";
+  if (!strcmp(json, "imuEnabled")) return "imu";
   if (!strcmp(json, "audioEnabled")) return "aud";
   if (!strcmp(json, "mp3Volume")) return "mp3vol";
-  return json;
+  if (!strcmp(json, "csvLog")) return "csv";
+  return json;  // voice, sounds: the same name in both layouts
 }
 
 }  // namespace
@@ -64,15 +71,32 @@ void toJson(const Settings &s, JsonObject out) {
 
 bool fromJson(JsonObject in, Settings &s) {
   if (!in) return false;
+  // The numeric fields have a range of their own: a hand-edited file (or a web client)
+  // must not be able to push the volume to 255 or the brightness out of 20..100, which
+  // the old NVS writer clamped and this path would not.
   for (int i = 0; i < kNumCount; i++) {
-    if (in[kNum[i].name].is<int>()) {
-      int v = in[kNum[i].name].as<int>();
-      (s.*(kNum[i].u8)) = (uint8_t)constrain(v, 0, 255);
+    if (in[kNum[i].name].is<const char *>() && !strcmp(kNum[i].name, "voice")) {
+      // /api/settings returns the voice as a NAME (the web page shows it), while a
+      // hand-written file may use the index. Accept both: a name is resolved here, an
+      // index is used as it is.
+      const char *name = in["voice"].as<const char *>();
+      int idx = -1;
+      for (int v = 0; v < Settings::VOICE_COUNT; v++)
+        if (!strcmp(name, Settings::VOICES[v])) idx = v;
+      if (idx < 0) idx = atoi(name);
+      (s.*(kNum[i].u8)) = (uint8_t)(idx < 0 ? 0 : idx % Settings::VOICE_COUNT);
+      continue;
     }
+    if (!in[kNum[i].name].is<int>()) continue;
+    int v = in[kNum[i].name].as<int>();
+    if (!strcmp(kNum[i].name, "volume")) v = constrain(v, 0, 100);
+    else if (!strcmp(kNum[i].name, "brightness")) v = constrain(v, 20, 100);
+    else if (!strcmp(kNum[i].name, "mp3Volume")) v = constrain(v, 0, 100);
+    (s.*(kNum[i].u8)) = (uint8_t)v;
   }
   for (int i = 0; i < kBoolCount; i++)
     if (in[kBool[i].name].is<bool>()) (s.*(kBool[i].b)) = in[kBool[i].name].as<bool>();
-  // The two fields with a range of their own (the others are clamped to 0..255 above).
+  // The two fields with a range of their own (the others are clamped above).
   s.voice = (uint8_t)(s.voice % Settings::VOICE_COUNT);
   s.talkEnd = (uint8_t)(s.talkEnd % Settings::TALK_END_COUNT);
   return true;

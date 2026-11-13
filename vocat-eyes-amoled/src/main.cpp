@@ -1135,6 +1135,7 @@ void loop() {
     } else if (app) {
       app->onClose();  // releases the resources: one app at a time, nothing left behind
       Metrics::log("button", "long press: close app");
+      app = nullptr;  // it is closed: nothing else in this frame may touch it
     } else {
       launcher.open();
       Metrics::log("button", "long press: launcher");
@@ -1314,10 +1315,15 @@ void loop() {
   if (app) {
     if (app->id == APP_SETTINGS) settingsScreen.setWifiState(Net::connected());
     app->onUpdate(s, now);
-    // The app may have closed itself (a tap on a "close" row): then it is no longer
-    // active and the frame falls through to the face, as before. The id is re-read
-    // because closing the settings opens the Wi-Fi setup: the shell must follow it,
-    // or the frame would end up on the face with the setup half-drawn.
+    // The app may have closed itself (a tap on "close") and opened another one (the
+    // settings open the Wi-Fi setup). Re-read the registry: without this the shell would
+    // fall through to the face with the setup half-drawn.
+    const App *cur = launcher.active() ? AppRegistry::find(APP_LAUNCHER) : AppRegistry::active();
+    if (wifiSetup.active()) {
+      const App *w = AppRegistry::find(APP_WIFI);
+      if (w) cur = w;
+    }
+    if (cur) app = cur;
     if (app->isActive()) {
       // The info page and the Wi-Fi setup keep the face alive underneath: it is their
       // backdrop. The others own the whole glass.

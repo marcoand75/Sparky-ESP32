@@ -48,6 +48,15 @@ void GalleryScreen::release() {
   }
   loaded_ = false;
   imgW_ = imgH_ = 0;
+  // The draw cache too: the next open() reloads the same photo (index_ and count_ are
+  // unchanged), and with a stale drawn_ the page would be considered "already drawn"
+  // and the glass would keep showing whatever was there before the app.
+  drawn_ = false;
+  dIndex_ = dCount_ = dFailed_ = -1;
+  dZoom_ = 0.0f;
+  dPanX_ = dPanY_ = 0.0f;
+  tapPending_ = false;
+  dragging_ = false;
 }
 
 void GalleryScreen::scan() {

@@ -114,6 +114,12 @@ void MusicScreen::release() {
   gBOf[0] = 0;
   coverFull_ = false;
   coverDrawn_ = false;
+  // The draw cache too: the next open() has the same song and the same state, so a
+  // stale drawn_ would make the page think it is already on the glass.
+  drawn_ = false;
+  dIndex_ = dCount_ = dVol_ = -1;
+  dPlay_ = dPause_ = dShuffle_ = false;
+  dTitle_[0] = 0;
 }
 
 static void bigPathOf(const char *cover, char *out, int n) {
