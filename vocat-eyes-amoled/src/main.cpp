@@ -265,7 +265,7 @@ static void runCommand(char *line) {
     int n = 0;
     const App *a = AppRegistry::all(n);
     for (int i = 0; i < n; i++)
-      Serial.printf("app %d: %s (%s) icon %u%s\n", i, a[i].title, a[i].apiPath, a[i].icon,
+      Serial.printf("app %u: %s (%s) icon %u%s\n", (unsigned)a[i].id, a[i].title, a[i].apiPath, a[i].icon,
                     a[i].hidden ? " [hidden]" : "");
   } else if (!strcmp(line, "diag")) {
     diagScreen.open();  // the "Verifica globale" page
@@ -283,8 +283,35 @@ static void runCommand(char *line) {
     Net::setCredentials(ssid, pass);
     Serial.printf("wifi: saved %s, connecting\n", ssid);
   } else if (!strcmp(line, "wifi")) {
-    Serial.printf("wifi: %s | talk: %s | wake word: %s\n", Net::ip(), talk.stateName(),
-                  wakeWord.running() ? "on" : "off");
+    const char *st = Net::state() == NetState::CONNECTED   ? "connected"
+                     : Net::state() == NetState::CONNECTING ? "connecting"
+                     : Net::state() == NetState::SCANNING   ? "searching"
+                     : Net::state() == NetState::FAILED     ? "fail"
+                                                            : "idle";
+    Serial.printf("wifi: %s [%s] %s | talk: %s | wake word: %s\n", Net::ssid(), st, Net::ip(),
+                  talk.stateName(), wakeWord.running() ? "on" : "off");
+  } else if (!strncmp(line, "app ", 4)) {
+    // The generic way to open an app: by id ("app 4") or by api path ("app music").
+    if (!strcmp(line + 4, "close")) {
+      closeAllApps();
+      Serial.println("app: closed");
+    } else {
+      int idx = atoi(line + 4);
+      const App *found = nullptr;
+      if (idx >= 0 && idx < APP_COUNT) {
+        int n = 0;
+        const App *apps = AppRegistry::all(n);
+        for (int i = 0; i < n; i++)
+          if (apps[i].id == (AppId)idx) found = &apps[i];
+      }
+      if (!found) found = AppRegistry::find(line + 4);
+      if (found) {
+        openApp(found->id);
+        Serial.printf("app: opened %s\n", found->title);
+      } else {
+        Serial.println("app: not found (try: apps)");
+      }
+    }
   } else if (!strncmp(line, "time ", 5)) {
     int h = 0, m = 0;
     if (sscanf(line + 5, "%d:%d", &h, &m) == 2) {
