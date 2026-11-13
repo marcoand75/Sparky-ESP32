@@ -314,14 +314,23 @@ String statsJson() {
     o["name"] = topName_[order[i]];
     o["count"] = topCount_[order[i]];
   }
+  // Copy the ring under the lock: record() runs from other tasks (the audio, the
+  // web) and the JSON build must never see a half-written entry.
+  Ev recentCopy[NRECENT];
+  int rn = 0, rh = 0;
+  portENTER_CRITICAL(&mux_);
+  rn = recentN_;
+  rh = recentHead_;
+  if (rn > 0) memcpy(recentCopy, recent_, sizeof(Ev) * (size_t)rn);
+portEXIT_CRITICAL(&mux_);
   JsonArray recent = doc["recent"].to<JsonArray>();
-  for (int k = 0; k < recentN_; k++) {
-    int i = (recentHead_ - 1 - k + NRECENT * 2) % NRECENT;
+  for (int k = 0; k < rn; k++) {
+    int i = (rh - 1 - k + NRECENT * 2) % NRECENT;
     JsonObject o = recent.add<JsonObject>();
-    o["up"] = recent_[i].up;
-    o["type"] = recent_[i].type;
-    o["detail"] = recent_[i].detail;
-    o["value"] = recent_[i].val;
+    o["up"] = recentCopy[i].up;
+    o["type"] = recentCopy[i].type;
+    o["detail"] = recentCopy[i].detail;
+    o["value"] = recentCopy[i].val;
   }
   String out;
   serializeJson(doc, out);
@@ -362,15 +371,22 @@ String powerJson() {
     serializeJson(doc, out);
     return out;
   }
-  // No SD (or no file yet): the live ring.
-  for (int k = 0; k < pwrN_; k++) {
-    int i = (pwrHead_ - pwrN_ + k + NPWR * 2) % NPWR;
+  // No SD (or no file yet): the live ring (a copy under the lock, like statsJson).
+  Pwr pwrCopy[NPWR];
+  int pn = 0, ph = 0;
+  portENTER_CRITICAL(&mux_);
+  pn = pwrN_;
+  ph = pwrHead_;
+  if (pn > 0) memcpy(pwrCopy, pwr_, sizeof(Pwr) * (size_t)pn);
+  portEXIT_CRITICAL(&mux_);
+  for (int k = 0; k < pn; k++) {
+    int i = (ph - pn + k + NPWR * 2) % NPWR;
     JsonObject o = a.add<JsonObject>();
-    o["up"] = pwr_[i].up;
-    o["pct"] = pwr_[i].pct;
-    o["ma"] = pwr_[i].ma;
-    o["usb"] = (pwr_[i].flags & 1) != 0;
-    o["chg"] = (pwr_[i].flags & 2) != 0;
+    o["up"] = pwrCopy[i].up;
+    o["pct"] = pwrCopy[i].pct;
+    o["ma"] = pwrCopy[i].ma;
+    o["usb"] = (pwrCopy[i].flags & 1) != 0;
+    o["chg"] = (pwrCopy[i].flags & 2) != 0;
   }
   String out;
   serializeJson(doc, out);
