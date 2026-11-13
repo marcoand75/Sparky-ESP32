@@ -1093,23 +1093,17 @@ void loop() {
     bool right = (btn == BTN_RIGHT);
     if (right && !ptt) {
       ptt = true;
-      if (WebService::assistantIsGemini()) {
-        // Gemini: the audio goes straight to the Live session and the answer comes
-        // back as audio. No Voicebox, no STT/chat/TTS chain.
-        brain.say("ascolto...");
-        if (!talk.active()) talk.start("right button");
-      } else {
-        brain.say("ascolto...");
-        WebService::voiceRecordStart();
-      }
+      // One chain for both assistants: record -> STT -> chat (Gemini or LM Studio) ->
+      // TTS -> audio. With Gemini the Live WebSocket would be audio-in/audio-out,
+      // but its TLS needs a 30 KB contiguous block that the fragmented heap has not
+      // got (SSL - Memory allocation failed): the REST + the Voicebox voice is the
+      // path that works.
+      brain.say("ascolto...");
+      WebService::voiceRecordStart();
     } else if (!right && ptt) {
       ptt = false;
-      if (!WebService::assistantIsGemini()) {
-        brain.say("un attimo...");
-        WebService::voiceRecordStop();
-      }
-      // With Gemini the session stays open: the Live VAD decides when the turn is
-      // over and answers with audio. The left button / the mic icon close it.
+      brain.say("un attimo...");
+      WebService::voiceRecordStop();
     }
   }
 
