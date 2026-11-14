@@ -834,25 +834,34 @@ static void handleApiScreenBmp() {
   server->client().println();
 }
 
-// A tap injected by the web: the page sends the pixel coordinates (the click on the
-// screenshot), the firmware converts them to face units and the shell sees a tap.
+// A tap injected by the web. The coordinates are FACE UNITS, the same space the apps
+// hit-test in: y runs from Canvas::fromPxY(0) (-44.9, the top of the panel) to
+// fromPxY(448) (111). The old code validated against the pixel size and cast y to int,
+// so a tap on the upper half of the glass could not be injected at all.
 static void handleApiInputTap() {
   NetActivity::wifi();
-  int px = server->arg("x").toInt();
-  int py = server->arg("y").toInt();
-  if (px <= 0 && py <= 0) {
+  bool have = false;
+  float fx = 0.0f, fy = 0.0f;
+  if (server->hasArg("x") || server->hasArg("y")) {
+    fx = server->arg("x").toFloat();
+    fy = server->arg("y").toFloat();
+    have = true;
+  } else {
     JsonDocument doc;
-    if (!deserializeJson(doc, server->arg("plain")) && doc["x"].is<int>()) {
-      px = doc["x"].as<int>();
-      py = doc["y"].is<int>();
+    if (!deserializeJson(doc, server->arg("plain")) && doc["x"].is<float>() && doc["y"].is<float>()) {
+      fx = doc["x"].as<float>();
+      fy = doc["y"].as<float>();
+      have = true;
     }
   }
-  if (px < 0 || px >= SCREEN_W || py < 0 || py >= SCREEN_H) {
+  const float minX = Canvas::fromPxX(0.0f), maxX = Canvas::fromPxX((float)SCREEN_W);
+  const float minY = Canvas::fromPxY(0.0f), maxY = Canvas::fromPxY((float)SCREEN_H);
+  if (!have || fx < minX || fx > maxX || fy < minY || fy > maxY) {
     sendJson(400, String("{\"ok\":false,\"error\":\"out of screen\"}"));
     return;
   }
-  WebService::injectTap(px, py);
-  sendJson(200, String("{\"ok\":true,\"x\":") + px + ",\"y\":" + py + "}");
+  WebService::injectTap((int)fx, (int)fy);
+  sendJson(200, String("{\"ok\":true,\"x\":") + (int)fx + ",\"y\":" + (int)fy + "}");
 }
 
 // A side button injected by the web: "boot"/"pwr" and "short"/"long".

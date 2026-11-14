@@ -122,8 +122,10 @@ void SettingsScreen::activateCursor(int dir) {
 
 int SettingsScreen::rowAt(float x, float y) const {
   (void)x;
-  for (int i = 0; i < kRowCount; i++) {
-    float y0 = kTop + i * kPitch;
+  // Same mapping as the draw: the visible list starts at `scroll_`, so the hit test used
+  // to land on a row that was no longer on the glass once the page had scrolled.
+  for (int i = scroll_; i < kRowCount; i++) {
+    float y0 = kTop + (i - scroll_) * kPitch;
     if (y >= y0 && y < y0 + UiTheme::ROW_H) return i;
   }
   return -1;

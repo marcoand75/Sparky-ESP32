@@ -78,6 +78,7 @@ class MusicScreen {
   bool dPlay_ = false, dPause_ = false, dShuffle_ = false;
   char dTitle_[48] = {0};  // the title on the glass, to know when it changes
   char curSeen_[64] = {0}; // the file the decoder last reported ("" when stopped)
+  bool dBigValid_ = false; // the big cover state the full screen page was drawn with
 };
 
 #endif

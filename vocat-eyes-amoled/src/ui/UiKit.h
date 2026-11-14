@@ -4,6 +4,7 @@
 #ifndef UI_UIKIT_H
 #define UI_UIKIT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "../core/Canvas.h"
@@ -38,6 +39,10 @@ void header(Canvas &c, const char *title, const char *right = nullptr);
 // page-specific part, or null for the default "swipe: scroll". `y` overrides the
 // default row (the full-bleed pages, e.g. the gallery, have their own strip).
 void footer(Canvas &c, const char *hint = nullptr, float y = UiTheme::FOOTER_Y);
+
+// Cut the END of `s` in place until it fits `maxW` at `scale`, marking the cut with "..".
+// The 5x7 font is ASCII only, so a UTF-8 ellipsis is not an option (it prints as "???").
+void elideTail(char *s, size_t cap, float maxW, int scale = UiTheme::TEXT_MD);
 
 // Icon centred on (cx, cy) with radius r, in face units.
 void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alpha = 1.0f);

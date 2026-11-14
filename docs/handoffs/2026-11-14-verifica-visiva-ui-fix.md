@@ -107,3 +107,56 @@ Tutte le correzioni sono state compilate, flashate su COM10 e verificate con scr
 - L'anteprima della galleria resta a metà risoluzione al primo ingresso (è una 2x step
   della miniatura): comportamento voluto e ora corretto.
 - Restano aperti i punti P8/P9/P10 della analisi architetturale.
+
+## Seconda passata — tocco, player MP3, galleria (segnalazioni dell'utente)
+
+### La causa comune: il tap non esisteva
+`hw/Touch.cpp` — quando il dito si alza, il controller non riporta coordinate e `read()`
+restituiva un punto azzerato. `Sensors` misura il movimento proprio su quel frame, quindi
+ogni tap risultava uno swipe da (0, -44.9): nessuna pagina vedeva mai `G_TAP`. Ora il
+punto resta l'ultimo valido e viene azzerato solo il flag `down`.
+Effetti collaterali spariti: tap sulle righe delle impostazioni, tap sull'immagine in
+galleria, tap sulla copertina, tap sullo schermo intero, e il "doppio movimento" del tasto
+sinistro (il tap generava anche uno swipe che spostava il cursore).
+
+- `main.cpp` — i tre tasti di vetro ora usano un latch per pressione: si arma al tocco e
+  si azzera solo al rilascio, quindi un dito che oscilla fra due zone non fa più partire
+  due volte lo stesso tasto.
+- `ui/Settings.cpp` — `rowAt()` non considerava lo scroll: dopo una pagina il tap cadeva
+  sulla riga sbagliata (o su un titolo di categoria, che non fa nulla).
+- `ui/Launcher.cpp` — stesso errore: `rowAt()` restituiva l'indice *visibile*, non quello
+  dell'app, quindi dopo lo scroll si apriva un'altra voce.
+- `web/WebService.cpp` — `/api/input/tap` accettava solo pixel positivi (la metà alta del
+  vetro non era iniettabile) e il fallback JSON assegnava un bool a y. Ora le coordinate
+  sono face units valide su tutto il pannello.
+
+### Player MP3
+- Copertina e titolo seguono la **selezione**, non solo il brano in riproduzione:
+  `ensureLoaded()`/`ensureBig()` ricavano il percorso dal file selezionato.
+- Le cache su SD si chiamano `<base>..thumb` / `<base>..big` (doppio punto, effetto di un
+  off-by-one storico): la derivazione del percorso ora produce esattamente quei nomi, e
+  la cache grande accetta anche la magia `VTH2` dei primi build. Prima il percorso
+  risultava `<base>..jpg` (inesistente) e la copertina grande non si trovava mai.
+- La pagina grande non restava più bloccata sul segnaposto: `drawCoverFull()` si ridisegna
+  quando lo stato della cache cambia (la decodifica arriva un istante dopo il tap).
+- Il titolo nel fullscreen veniva tagliato ai due lati ("fera Ebbasta - Bancom"):
+  ora è accorciato con `..` e centrato.
+- `toggle()`: se il brano è in pausa e le frecce hanno spostato la selezione, OK avvia il
+  brano selezionato (prima riprendeva sempre quello caricato).
+- La selezione si allinea al brano avviato da fuori (web/assistente).
+- Il tempo trascorso non lascia più un blocco bianco (il clear era largo 16 FU fissi).
+
+### Galleria
+- Tap = zoom 1x/2x centrato (il footer prometteva "tap: zoom" ma il tap passava alla foto
+  successiva); doppio tap = schermo intero; trascinamento = pan quando è ingrandita.
+- `zoomBy()` non riscalava il pan: ogni zoom apriva l'angolo in alto a sinistra. Ora il
+  punto sotto il centro del vetro resta fermo.
+- Il tap sulla striscia in basso (o sui tre tasti) non fa più zoom.
+- La riga del nome mostra prima il fattore (`x2  IMG-...`) perché viene accorciata a destra.
+
+### Verifica
+- Build RAM 45.3% / Flash 37.0%, boot test 5/5 puliti, `api_sweep` 38 ok / 0 not ok.
+- Perf a riposo: 19-24 fps, heap 88 KB / 47 KB largest.
+- Provati con tap iniettati: tap su riga impostazioni (30% -> 40%), tap copertina ->
+  fullscreen con art, tap foto -> x2 centrato, pausa + next + play -> parte il brano
+  selezionato, copertina visibile prima del play.

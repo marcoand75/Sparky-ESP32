@@ -285,13 +285,16 @@ void GalleryScreen::zoomBy(int step) {
   i += step;
   if (i < 0) i = 0;
   if (i > ZOOM_N - 1) i = ZOOM_N - 1;
-  float cx = panX_ + VIEW_W * 0.5f;  // keep the centre under the finger
-  float cy = panY_ + VIEW_H * 0.5f;
+  // Keep the point under the centre of the glass: convert it to image coordinates with
+  // the OLD scale, then back with the new one. The old code subtracted the same
+  // half-view twice, so pan never moved and a zoom always opened on the top-left corner.
+  float k0 = fitScale() * zoom_;
+  float cx = (panX_ + VIEW_W * 0.5f) / k0;
+  float cy = (panY_ + VIEW_H * 0.5f) / k0;
   zoom_ = ZOOM_LEVELS[i];
   float k = fitScale() * zoom_;
-  panX_ = cx - VIEW_W * 0.5f;
-  panY_ = cy - VIEW_H * 0.5f;
-  (void)k;
+  panX_ = cx * k - VIEW_W * 0.5f;
+  panY_ = cy * k - VIEW_H * 0.5f;
   clampPan();
 }
 
@@ -342,31 +345,44 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
     dragging_ = false;
   }
 
-  // A tap on the photo: the first of a double tap zooms, a single one goes to the
-  // next picture. The single tap waits 300 ms, so the two never fight.
+  // A tap on the photo: the first of a double tap starts the timer, the second opens the
+  // full screen view. A single tap zooms in, and the next single tap zooms back out —
+  // the footer has always promised "tap: zoom", and with the finger on a zoomed photo
+  // the drag above pans it.
   if (s.gesture == G_TAP) {
-    // Full screen: the first tap leaves it (there is nothing else to do with a tap).
-    if (full_) {
-      tapPending_ = false;
-      setFull(false);
-      return;
-    }
-    if (tapPending_ && (uint32_t)(nowMs - tapAt_) <= 400 && fabsf(s.gestureX - tapX_) < 8.0f &&
-        fabsf(s.gestureY - tapY_) < 8.0f) {
-      tapPending_ = false;
-      // The double tap is the full screen (not a 2.5x zoom: the whole point is to see the
-      // photo with nothing on top of it). A second double tap comes back.
-      setFull(true);
-    } else {
-      tapPending_ = true;
-      tapAt_ = nowMs;
-      tapX_ = s.gestureX;
-      tapY_ = s.gestureY;
+    // Only the picture: a tap on the bottom strip (or on the three glass buttons under
+    // it) must not zoom or start a double tap.
+    if (s.gestureY < 66.0f) {
+      // Full screen: the first tap leaves it (there is nothing else to do with a tap).
+      if (full_) {
+        tapPending_ = false;
+        setFull(false);
+        return;
+      }
+      if (tapPending_ && (uint32_t)(nowMs - tapAt_) <= 400 && fabsf(s.gestureX - tapX_) < 8.0f &&
+          fabsf(s.gestureY - tapY_) < 8.0f) {
+        tapPending_ = false;
+        // The double tap is the full screen (not a 2.5x zoom: the whole point is to see the
+        // photo with nothing on top of it). A second double tap comes back.
+        setFull(true);
+      } else {
+        tapPending_ = true;
+        tapAt_ = nowMs;
+        tapX_ = s.gestureX;
+        tapY_ = s.gestureY;
+      }
     }
   }
   if (tapPending_ && (uint32_t)(nowMs - tapAt_) > 400) {
     tapPending_ = false;
-    next();
+    // A single tap toggles the zoom: 1x -> 2x centred, then back to fit.
+    if (zoom_ > 1.01f) {
+      zoom_ = 1.0f;
+      panX_ = panY_ = 0.0f;
+      clampPan();
+    } else {
+      zoomBy(1);
+    }
   }
 
   if (slide_ && count_ > 1 && (uint32_t)(nowMs - lastAdvance_) >= 4000) next();
@@ -434,10 +450,13 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   // Filename and zoom, above the footer line.
   char bar[40];
   if (count_) {
-    snprintf(bar, sizeof(bar), "%.18s  x%.0f", names_[index_], zoom_);
+    // The zoom comes first: the line is elided on the right, and the factor is the part
+    // that must survive ("IMG-2026... x2" used to lose the x2).
+    snprintf(bar, sizeof(bar), "x%.0f  %.18s", zoom_, names_[index_]);
   } else {
     snprintf(bar, sizeof(bar), "-");
   }
+  UiKit::elideTail(bar, sizeof(bar), UiTheme::W - 2.0f * UiTheme::MARGIN);
   c.text(UiTheme::MARGIN, 72.0f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   // The same footer as every other page, on the dark strip at the bottom (the photo is
   // full screen: the hint goes where it stays readable).

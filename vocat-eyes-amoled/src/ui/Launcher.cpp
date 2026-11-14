@@ -67,9 +67,11 @@ int Launcher::rowAt(float x, float y) const {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
   const int rows = visibleCount();
-  for (int i = 0; i < rows; i++) {
-    float y0 = top + (i - scroll_) * pitch;
-    if (y >= y0 && y < y0 + UiTheme::ROW_H_LG) return i;
+  for (int k = 0; k < rows; k++) {
+    // k is the row on the glass, the cursor counts from the first app: after a scroll
+    // the two differ, and a tap used to select (and open) the wrong entry.
+    float y0 = top + k * pitch;
+    if (y >= y0 && y < y0 + UiTheme::ROW_H_LG) return scroll_ + k;
   }
   return -1;
 }

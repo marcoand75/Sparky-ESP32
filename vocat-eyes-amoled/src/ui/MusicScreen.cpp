@@ -27,10 +27,20 @@ char gThumbOf[80] = {0};  // last cover we tried
 bool gThumbValid = false;  // ... and whether the decode worked
 
 void fmtTime(uint32_t sec, char *out, int n) {
+  // The intermediate is 24 bytes: snprintf() into the caller's 12-byte buffer made
+  // -Wformat-truncation fire (an hour and 59 minutes is the widest case: "1:59:59").
+  char tmp[24];
   if (sec >= 3600)
-    snprintf(out, n, "%u:%02u:%02u", (unsigned)(sec / 3600), (unsigned)((sec / 60) % 60), (unsigned)(sec % 60));
+    snprintf(tmp, sizeof(tmp), "%u:%02u:%02u", (unsigned)(sec / 3600), (unsigned)((sec / 60) % 60),
+             (unsigned)(sec % 60));
   else
-    snprintf(out, n, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
+    snprintf(tmp, sizeof(tmp), "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
+  // bounded copy: a second snprintf() here keeps -Wformat-truncation guessing at `n`
+  size_t len = strlen(tmp);
+  if (n <= 0) return;
+  if (len > (size_t)(n - 1)) len = (size_t)(n - 1);
+  memcpy(out, tmp, len);
+  out[len] = 0;
 }
 
 }  // namespace
@@ -159,11 +169,21 @@ static void bigWrite(const char *path) {
 }
 
 void MusicScreen::ensureBig() {
-  const char *cover = WebService::coverPath();
-  if (!cover || !cover[0]) return;
-  if (gBOf[0] && !strcmp(cover, gBOf)) return;  // already done (or given up)
-  gBValid = false;
-  snprintf(gBOf, sizeof(gBOf), "%s", cover);
+  // Same rule as the small cover: the art of the SELECTED song, so the full screen view
+  // matches the row the page is showing.
+  char cover[96] = {0};
+  const char *path = WebService::musicPathAt(index_);
+  if (path && path[0]) {
+    int dot0 = (int)strlen(path);
+    while (dot0 > 0 && path[dot0 - 1] != '.') dot0--;
+    // dot0 is one past the dot: the base ends there. Keeping the dot produced
+    // "...Bancomat..jpg", a file that does not exist (and bigPathOf() would then look
+    // for "...Bancomat...big").
+    if (dot0 > 1) snprintf(cover, sizeof(cover), "%.*s.jpg", dot0 - 1, path);
+  }
+  if (!cover[0]) return;
+  if (gBOf[0] && !strcmp(cover, gBOf)) return;  // already loaded for this song
+  gBValid = false;                              // the art in RAM is another song's
   if (!gB) {
     gB = (uint16_t *)ps_malloc((size_t)BIG * BIG * 2);
     if (!gB) return;
@@ -177,23 +197,35 @@ void MusicScreen::ensureBig() {
   File f = SD_MMC.open(big);
   if (f) {
     uint8_t hdr[8];
-    if (f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH3", 4)) {
+    // VTH2 (the first builds) and VTH3 hold the same 8-byte header + RGB565 square:
+    // both are valid caches, and the JPEG they came from is often no longer on the card.
+    if (f.read(hdr, 8) == 8 && (!memcmp(hdr, "VTH3", 4) || !memcmp(hdr, "VTH2", 4))) {
       int w = hdr[4] | (hdr[5] << 8), h = hdr[6] | (hdr[7] << 8);
       size_t need = (size_t)w * h * 2;
       if (w == BIG && h == BIG && need <= (size_t)BIG * BIG * 2) {
         memset(gB, 0, (size_t)BIG * BIG * 2);
         gBValid = f.read((uint8_t *)gB, need) == need;
       }
+    } else {
+      Serial.println("music: big cache header not VTH2/VTH3");
     }
     f.close();
-    if (gBValid) return;
+    if (gBValid) {
+      snprintf(gBOf, sizeof(gBOf), "%s", cover);
+      return;
+    }
   }
 
   File j = SD_MMC.open(cover);
-  if (!j) return;
+  if (!j) {
+    // No art for this song: remember it, so an open does not retry the SD every time.
+    snprintf(gBOf, sizeof(gBOf), "%s", cover);
+    return;
+  }
   uint32_t len = j.size();
   if (len == 0 || len > 512u * 1024) {
     j.close();
+    snprintf(gBOf, sizeof(gBOf), "%s", cover);
     return;
   }
   uint8_t *buf = (uint8_t *)ps_malloc(len);
@@ -218,7 +250,10 @@ void MusicScreen::ensureBig() {
   if (rd == len) {
     int dw = 0, dh = 0;
     if (AmoledLcd::decodeThumb(buf, rd, gB, BIG, BIG, &dw, &dh)) gBValid = true;
-    if (gBValid) bigWrite(big);
+    if (gBValid) {
+      bigWrite(big);
+      snprintf(gBOf, sizeof(gBOf), "%s", cover);  // only a real decode counts
+    }
   }
   free(buf);
   Serial.printf("music: big cover %s\n", gBValid ? "ok" : "failed");
@@ -264,11 +299,15 @@ void MusicScreen::drawSpectrogram(Canvas &c) {
 // leaves at the bottom. A tap closes it (see update()). The cover is drawn once,
 // the spectrogram on every frame.
 void MusicScreen::drawCoverFull(Canvas &c) {
-  if (coverDrawn_) {
+  // The art is decoded on the first tap, which can take a second: until it is in RAM the
+  // page shows the note. The old flag drew the page once and then only the spectrogram,
+  // so the cover never appeared even after the decode finished.
+  if (coverDrawn_ && dBigValid_ == gBValid) {
     drawSpectrogram(c);
     return;
   }
   coverDrawn_ = true;
+  dBigValid_ = gBValid;
   const float top = Canvas::fromPxY(0);  // -44.9, the top of the panel
   const float side = COVER_FULL;         // the cover is square, centred, 112 FU
   const float x0 = (UiTheme::W - side) * 0.5f;
@@ -281,9 +320,12 @@ void MusicScreen::drawCoverFull(Canvas &c) {
     c.fillRect(x0, top, side, side, Paint(UiTheme::ROW));
     UiKit::icon(c, UiKit::ICON_MUSIC, UiTheme::W * 0.5f, top + side * 0.5f, 14.0f, UiTheme::ACCENT, 0.8f);
   }
-  // The title, over the bottom of the cover: it is what you are looking at.
+  // The title, over the bottom of the cover: it is what you are looking at. Centred but
+  // cut to the glass: "Sfera Ebbasta - Bancomat" is 143 FU, and it used to lose a letter
+  // at each end with nothing marking the cut.
   char title[48];
   titleAt(index_, title, sizeof(title));
+  UiKit::elideTail(title, sizeof(title), UiTheme::W - 2.0f * UiTheme::MARGIN - 2.0f);
   c.fillRect(0.0f, top + side - 10.0f, UiTheme::W, 10.0f, Paint(UiTheme::BG, 0.55f));
   c.textCentered(UiTheme::W * 0.5f, top + side - 9.0f, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   drawSpectrogram(c);
@@ -330,6 +372,13 @@ void MusicScreen::prev() {
 void MusicScreen::toggle() {
   if (!WebService::musicIsPlaying()) {
     if (index_ < 0) index_ = 0;
+    play(index_);
+    return;
+  }
+  // Paused and the arrows moved the selection to another song: OK starts THAT song.
+  // It used to just resume whatever was loaded, so "pause, pick another, play" played
+  // the old track.
+  if (WebService::musicIsPaused() && index_ != currentIndex()) {
     play(index_);
     return;
   }
@@ -410,8 +459,18 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
 
 // ---------------------------------------------------------------------------------
 void MusicScreen::ensureLoaded(uint32_t nowMs) {
-  const char *cover = WebService::coverPath();
-  if (!cover || !cover[0]) return;
+  // The art belongs to the SELECTED song, not only to the one that is playing: while
+  // browsing with the arrows the cover must follow the row under the cursor. The file
+  // is <track>.jpg, written by the decoder the first time the song is played.
+  char cover[96] = {0};
+  const char *path = WebService::musicPathAt(index_);
+  if (path && path[0]) {
+    int dot = (int)strlen(path);
+    while (dot > 0 && path[dot - 1] != '.') dot--;
+    // dot is one past the dot: keep the base only (see ensureBig).
+    if (dot > 1) snprintf(cover, sizeof(cover), "%.*s.jpg", dot - 1, path);
+  }
+  if (!cover[0]) return;
   if (gThumbOf[0] && !strcmp(cover, gThumbOf)) return;  // done (or given up) for this cover
   if (lastTry_ != 0 && (uint32_t)(nowMs - lastTry_) < 500) return;
   lastTry_ = nowMs;
@@ -451,7 +510,14 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
   // 2) no cache yet: decode the JPEG here, on the glass. This is the 91a909c
   //    behaviour: the decoder task must never read the cover, or the audio stutters.
   File f = SD_MMC.open(cover);
-  if (!f) return;
+  if (!f) {
+    // No art for this song (never played, or no embedded cover): remember it so the
+    // page does not retry the SD twice a second while the user browses, and clear the
+    // flag so the previous song's cover is not shown for this one.
+    gThumbValid = false;
+    snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+    return;
+  }
   uint32_t len = f.size();
   if (len == 0 || len > 512u * 1024) {
     // Not a cover we can decode: remember it, so this file is not retried forever.

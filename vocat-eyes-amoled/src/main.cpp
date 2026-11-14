@@ -1347,20 +1347,19 @@ void loop() {
   }
   if (Net::connected()) gIpStr = WiFi.localIP().toString();
 
-  // Check on-screen buttons. The action runs on the press edge only: keeping
-  // the finger down must not toggle the screens over and over, and the next
-  // tap on the same button has to be seen as a new press.
+  // Check on-screen buttons. The action runs once per finger-down: the latch is cleared
+  // only when the glass is released, so a finger that drifts for a frame off the button
+  // (or between buttons) cannot fire the same key twice — that was the "it moves up and
+  // then back down" on the left button.
   TouchButton btn = BTN_NONE;
-  static TouchButton lastBtn = BTN_NONE;
+  static bool btnLatch = false;
   if (s.touching) btn = Touch::hitButton((int16_t)Canvas::toPxX(s.touchX), (int16_t)Canvas::toPxY(s.touchY));
-  bool pressed = (btn != BTN_NONE && btn != lastBtn);
-  if (btn != lastBtn) {
-    Serial.printf("button: %s (touch %d,%d px)\n",
-                  btn == BTN_LEFT ? "LEFT" : btn == BTN_RIGHT ? "RIGHT" : "none",
-                  (int)Canvas::toPxX(s.touchX), (int)Canvas::toPxY(s.touchY));
-    lastBtn = btn;
-  }
+  if (!s.touching) btnLatch = false;
+  bool pressed = (btn != BTN_NONE && !btnLatch);
   if (pressed) {
+    btnLatch = true;
+    Serial.printf("button: %s (touch %d,%d px)\n", btn == BTN_LEFT ? "LEFT" : btn == BTN_RIGHT ? "RIGHT" : "OK",
+                  (int)Canvas::toPxX(s.touchX), (int)Canvas::toPxY(s.touchY));
     // The three glass buttons mean the same thing on every screen: previous, confirm,
     // next. An app that does not use a key lets it fall through to the shell's default
     // (the voice loop on the face, the conversation elsewhere).

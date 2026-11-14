@@ -86,6 +86,8 @@ void header(Canvas &c, const char *title, const char *right) {
   c.text(titleX, ty, drawTitle, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 }
 
+void elideTail(char *s, size_t cap, float maxW, int scale) { fitTail(s, cap, maxW, scale); }
+
 void footer(Canvas &c, const char *hint, float fy) {
   // Two facts, always in the same place: the page's own action on the left, and the
   // gesture that goes home on the right. They live on separate sides because the

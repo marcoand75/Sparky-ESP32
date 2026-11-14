@@ -67,7 +67,9 @@ TouchPoint Touch::read() {
   if (!readBlock(0x01, b, sizeof(b))) {
     misses_++;
     if (misses_ > 2) last_.down = false;
-    return last_.down ? last_ : p;
+    // Keep the coordinates: they are the only record of where the finger was, and the
+    // gesture code measures the travel from them on the release frame.
+    return last_;
   }
   misses_ = 0;
 
@@ -101,8 +103,12 @@ TouchPoint Touch::read() {
   // The interrupt line is the most reliable "a finger is on the glass" signal.
   bool intLow = (digitalRead(PIN_TOUCH_INT) == LOW);
   if (fingers == 0 && !intLow) {
+    // LIFTED. The controller reports no coordinates once the finger is gone, but the
+    // release frame is exactly when the gesture is classified: returning a zeroed point
+    // made every tap look like a swipe from (0,0) and no page ever saw G_TAP. Keep the
+    // last real position and only clear the "down" flag.
     last_.down = false;
-    return p;
+    return last_;
   }
 
   p.down = true;
