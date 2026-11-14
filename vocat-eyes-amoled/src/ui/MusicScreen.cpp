@@ -272,6 +272,9 @@ void MusicScreen::drawCoverFull(Canvas &c) {
   const float top = Canvas::fromPxY(0);  // -44.9, the top of the panel
   const float side = COVER_FULL;         // the cover is square, centred, 112 FU
   const float x0 = (UiTheme::W - side) * 0.5f;
+  // The whole glass first: the art leaves 8 FU on each side, and without this the header of
+  // the normal page stayed visible in those strips (the page is not cleared: it draws on top).
+  c.fillRect(0.0f, top, UiTheme::W, Canvas::fromPxY(SCREEN_H) - top, Paint(UiTheme::BG));
   if (gBValid && gB)
     c.blit565(x0, top, side, side, gB, BIG, BIG);
   else {
