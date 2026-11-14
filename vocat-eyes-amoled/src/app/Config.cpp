@@ -6,9 +6,25 @@
 namespace Config {
 namespace {
 
-// One writer at a time: the glass, the web and the boot all call save(). NVS already
-// serialises, but the SD does not, and a rename is two FILE ops.
-portMUX_TYPE gMux = portMUX_INITIALIZER_UNLOCKED;
+// One writer at a time: the glass, the web and the boot all call save(), and a save is
+// three SD operations (write the temp file, close, rename).
+//
+// A MUTEX, not a critical section. With portENTER_CRITICAL the interrupts stayed off
+// for the whole write (tens of ms on a slow card): the radio, the audio and the loop
+// were frozen with it, and three volume clicks in a row (three saves) took the board
+// down. A mutex only serialises the writers, and a slow card is slow for the caller,
+// not for the system.
+SemaphoreHandle_t gSdMutex = nullptr;
+
+bool lockSd() {
+  if (!gSdMutex) gSdMutex = xSemaphoreCreateMutex();
+  if (!gSdMutex) return false;
+  return xSemaphoreTake(gSdMutex, pdMS_TO_TICKS(4000)) == pdTRUE;
+}
+
+void unlockSd() {
+  if (gSdMutex) xSemaphoreGive(gSdMutex);
+}
 
 // The JSON keys, in the same order as the struct. One table is what keeps the file,
 // the glass and the web page from drifting: add a field, add a row here.
@@ -122,33 +138,67 @@ bool loadFromSd(Settings &s) {
   return true;
 }
 
+// Replaces path() with the contents of tmp, then drops tmp.
+//
+// SD_MMC::rename() does not work on this core (the FAT VFS has no rename: it returns
+// false on every card), so the "atomic tmp+rename" of the plan is not available here:
+// a save that could not replace the file would leave the old JSON forever — the NVS
+// cache would still be right, but the editable file would be frozen (which is what
+// happened: config.json.tmp stayed on the card and config.json never changed).
+// The fallback is the copy: same bytes, one extra file op, and the window in which
+// config.json is truncated is covered by the NVS cache (the boot reads that first).
+static bool replaceFile(const char *tmp, const char *dst, size_t expect) {
+  if (SD_MMC.rename(tmp, dst)) return true;
+  File in = SD_MMC.open(tmp);
+  if (!in) return false;
+  File out = SD_MMC.open(dst, "w");
+  if (!out) {
+    in.close();
+    return false;
+  }
+  uint8_t chunk[128];
+  size_t moved = 0;
+  size_t n;
+  while ((n = in.read(chunk, sizeof(chunk))) > 0) {
+    out.write(chunk, n);
+    moved += n;
+  }
+  in.close();
+  out.close();
+  bool ok = (moved == expect);
+  SD_MMC.remove(tmp);  // either way: the next save rewrites it
+  return ok;
+}
+
 bool saveToSd(const Settings &s) {
-  portENTER_CRITICAL(&gMux);
+  if (!lockSd()) {
+    Serial.println("config: sd busy (another save is running)");
+    return false;
+  }
   String tmp = String(path()) + ".tmp";
+  bool ok = false;
   File f = SD_MMC.open(tmp.c_str(), "w");
   if (!f) {
-    portEXIT_CRITICAL(&gMux);
     Serial.printf("config: cannot write %s\n", tmp.c_str());
-    return false;
+  } else {
+    JsonDocument d;
+    JsonObject o = d.to<JsonObject>();
+    toJson(s, o);
+    String body;
+    serializeJsonPretty(d, body);
+    size_t n = f.print(body);
+    f.close();
+    if (n != body.length()) {
+      Serial.printf("config: short write (%u/%u)\n", (unsigned)n, (unsigned)body.length());
+    } else if (!replaceFile(tmp.c_str(), path(), body.length())) {
+      Serial.println("config: cannot replace the file");
+    } else {
+      ok = true;
+      Serial.printf("config: saved %s (%u bytes)\n", path(), (unsigned)body.length());
+    }
   }
-  JsonDocument d;
-  JsonObject o = d.to<JsonObject>();
-  toJson(s, o);
-  String body;
-  serializeJsonPretty(d, body);
-  size_t n = f.print(body);
-  f.close();
-  portEXIT_CRITICAL(&gMux);
-  if (n != body.length()) {
-    Serial.printf("config: short write (%u/%u)\n", (unsigned)n, (unsigned)body.length());
-    return false;
-  }
-  if (!SD_MMC.rename(tmp.c_str(), path())) {
-    Serial.println("config: rename failed");
-    return false;
-  }
-  Serial.printf("config: saved %s (%u bytes)\n", path(), (unsigned)body.length());
-  return true;
+  unlockSd();
+  return ok;
 }
 
 // ---- NVS cache ----------------------------------------------------------------------

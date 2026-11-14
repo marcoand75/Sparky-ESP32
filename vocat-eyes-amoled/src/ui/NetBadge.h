@@ -20,7 +20,9 @@ namespace NetBadge {
 void draw(Canvas &c, float right, float top, uint32_t nowMs);
 
 // The colour of the current state (the same the glyph uses): for the text pages.
-uint16_t color();
+// It is a 24-bit Rgb: a uint16_t would truncate it to 0x00E07A (the red of the green
+// would be lost), which is what happened when the type was narrower than the colour.
+Rgb color();
 
 }  // namespace NetBadge
 

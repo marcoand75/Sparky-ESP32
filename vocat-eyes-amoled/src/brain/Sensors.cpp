@@ -289,5 +289,10 @@ void Sensors::pollInjected(uint32_t nowMs) {
   // the way a real tap does.
   state_.touchX = injTapX_;
   state_.touchY = injTapY_;
+  // And `touching` for this one frame: the shell reads the glass thirds only while the
+  // finger is down (Touch::hitButton), so without it an injected tap would draw a
+  // gesture but never press a button — the door would work for the pages and not for
+  // the three on-glass buttons, which is the part the API is for.
+  state_.touching = true;
   (void)nowMs;
 }

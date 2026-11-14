@@ -28,6 +28,9 @@
 // The shell turns the three glass thirds into KEY_* and hands them over; the app
 // returns true when it used the key, so the shell knows whether to apply its own
 // defaults. That is what makes the same button do the same thing on every screen.
+// KEY_BACK is offered to the app too: a page with a sub-state (a keyboard, a
+// slideshow) may want to consume it, and the standard ("a long press is home") applies
+// only to the apps that let it through.
 // Gestures that are not buttons (a swipe, a drag, a double tap) are read in
 // onUpdate from the SensorState the shell already provides: the sensors are the one
 // source of truth for "what the finger did".
@@ -41,13 +44,26 @@
 #include "../core/Canvas.h"
 
 // The logical keys, derived from the hardware by the shell only.
+//
+// THE STANDARD (app/InputMap.h turns it into a table the shell and the web read):
+//   LEFT  / KEY_UP     previous / less      (glass left third, BOOT side button)
+//   RIGHT / KEY_DOWN   next     / more      (glass right third, PWR side button)
+//   OK                 confirm  / play-pause (glass centre third)
+//   BACK               home                (a long press on either side)
+//
+// The two axes are the same axis: the side buttons are the keyboard's "previous" and
+// "next" for a page whose primary axis is vertical, and "less" and "more" for a page
+// whose primary axis is a level (the player's volume, the gallery's zoom). An app that
+// has nothing on that axis returns false and the key falls through to the shell.
 enum AppKey : uint8_t {
-  KEY_LEFT = 0,  // glass left third
-  KEY_OK,        // glass centre third
-  KEY_RIGHT,     // glass right third
-  KEY_UP,        // side BOOT (short): value down / cursor up
-  KEY_DOWN,      // side PWR  (short): value up   / cursor down
-  KEY_BACK       // long press on either side: the shell handles it, apps rarely do
+  KEY_NONE = 0,  // no key (the answer of InputMap::fromName for an unknown name)
+  KEY_LEFT,      // glass left third: previous item / cursor up / less
+  KEY_OK,        // glass centre third: confirm / play-pause
+  KEY_RIGHT,     // glass right third: next item / cursor down / more
+  KEY_UP,        // side BOOT (short): the same direction as KEY_LEFT
+  KEY_DOWN,      // side PWR (short): the same direction as KEY_RIGHT
+  KEY_BACK,      // long press on either side: "home" (the shell asks the app first)
+  KEY_COUNT
 };
 
 struct App {

@@ -22,6 +22,7 @@
 #include "../brain/Sensors.h"
 #include "../brain/Metrics.h"
 #include "../app/Config.h"
+#include "../app/InputMap.h"
 #include "../app/Registry.h"
 #include "../ble/BleManager.h"
 #include "../ble/VideoStream.h"
@@ -999,11 +1000,15 @@ static void handleApiStreamAudio() {
 }
 
 // ---- one API per app -----------------------------------------------------------------
-// GET /api/app          -> the registry (id, title, apiPath, active)
-// GET /api/app/<id>     -> the state of one app (a JSON per app, in the app itself)
-// POST /api/app/<id>    -> a command to one app (the app decides what it means)
-// The web page uses this to know what is on the glass and to drive it; the same
-// registry is the one the launcher draws.
+// The uniform schema (the same for every app, so the web never needs a special case):
+//   GET  /api/app           -> [ {id,title,api,hidden,active,state}, ... ]
+//   GET  /api/app/<id>      -> {ok,id,title,api,active,state, ...the app's own fields }
+//   POST /api/app/<id>      -> {ok,app,action,used,state}
+//                              body: {"action"|"cmd"|"key": "...", "arg": n}
+// "state" is the one word every app answers (the host's appJson): "closed" when it is
+// not on the glass, then whatever the page is doing ("playing", "slideshow", ...).
+// A command is a key or a shell action: the app decides what the key means, exactly as
+// it does for the glass.
 static void handleApiApps() {
   NetActivity::wifi();
   JsonDocument doc;
@@ -1017,6 +1022,12 @@ static void handleApiApps() {
     o["api"] = apps[i].apiPath;
     o["hidden"] = apps[i].hidden;
     o["active"] = apps[i].isActive();
+    // The state comes from the app (the host's hook): this list is a picture of the
+    // glass, not only the catalogue.
+    JsonDocument one;
+    JsonObject oo = one.to<JsonObject>();
+    if (appJson_) appJson_(apps[i], oo);
+    o["state"] = oo["state"] | "closed";
   }
   String out;
   serializeJson(doc, out);
@@ -1030,6 +1041,8 @@ static const App *appFromPath(const String &path) {
   return AppRegistry::find(path.substring(s + 1).c_str());
 }
 
+// The state of one app: the envelope (ok, id, title, api, active) then the app's own
+// fields and the state word, added by the host through the hook.
 static void handleApiAppState() {
   NetActivity::wifi();
   if (!server) return;
@@ -1040,6 +1053,7 @@ static void handleApiAppState() {
   }
   JsonDocument doc;
   JsonObject o = doc.to<JsonObject>();
+  o["ok"] = true;
   o["id"] = app->id;
   o["title"] = app->title;
   o["api"] = app->apiPath;
@@ -1047,14 +1061,18 @@ static void handleApiAppState() {
   // The app-specific fields (the song, the photo, the assistant state) are added by
   // the app itself through the WebService::appJson hook.
   if (appJson_) appJson_(*app, o);
+  if (!o["state"].is<const char *>()) o["state"] = app->isActive() ? "open" : "closed";
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
 }
 
-// POST /api/app/<id> with {"action":"open|close|toggle|next|prev|..."}.
-// The app decides what each action means (the same table the glass uses), so the web
-// is a thin remote control, not a second implementation.
+// POST /api/app/<id>: {"action"|"cmd"|"key": "...", "arg": steps}
+//   open | close | back | home | left | prev | right | next | up | down | ok | play |
+//   pause | toggle | confirm | less | more | vol- | vol+ | inc | dec
+// The synonyms are the ones of InputMap (app/InputMap.h): the console, the glass and
+// this API read the same table. "arg" is how many steps of a PREV/NEXT command (the
+// volume, a cursor jump): 1 by default.
 static void handleApiAppCommand() {
   NetActivity::wifi();
   if (!server) return;
@@ -1063,38 +1081,53 @@ static void handleApiAppCommand() {
     sendJson(404, "{\"ok\":false,\"error\":\"no such app\"}");
     return;
   }
-  String body = server->arg("plain");
-  JsonDocument doc;
-  String action;
-  if (body.length()) {
-    if (deserializeJson(doc, body)) {
+  // Three spellings of the same thing, because the page and the curl examples use
+  // different ones: "action" (the first name), "cmd" and "key".
+  //
+  // The QUERY STRING is the fast path, and it is checked first: the WebServer of this
+  // build waits for its body timeout when the answer asks for arg("plain") on a POST
+  // with a JSON body (~10 s, the same reason /api/chat takes its text in the query),
+  // while the arguments of the URL are parsed as soon as the headers arrive. So
+  //   POST /api/app/music?cmd=next&arg=2     -> immediate
+  //   POST /api/app/music  {"cmd":"next"}    -> works, slowly
+  String verb = server->arg("action");
+  if (!verb.length()) verb = server->arg("cmd");
+  if (!verb.length()) verb = server->arg("key");
+  int steps = server->arg("arg").toInt();
+  if (!verb.length()) {
+    String body = server->arg("plain");
+    JsonDocument in;
+    if (body.length() && deserializeJson(in, body)) {
       sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
       return;
     }
-    action = doc["action"] | "";
+    verb = (const char *)(in["action"] | "");
+    if (!verb.length()) verb = (const char *)(in["cmd"] | "");
+    if (!verb.length()) verb = (const char *)(in["key"] | "");
+    if (steps <= 0) steps = (int)(in["arg"] | 0);
   }
-  // No body (or no action): the default is "open", so a bare POST to /api/app/<id>
-  // is the shortest way to bring an app to the glass (that is what the web page uses).
-  if (!action.length()) action = "open";
-  // "open" and "close" belong to the shell: it owns which app is in front.
-  if (action == "open") {
+  // No body (or nothing in it): the default is "open", so a bare POST to /api/app/<id>
+  // is the shortest way to bring an app to the glass.
+  if (!verb.length()) verb = "open";
+  if (steps < 1) steps = 1;
+  if (steps > 20) steps = 20;
+
+  // "open" and "close" belong to the shell: it owns which app is in front. "back" is
+  // the long press, the same shell action, so the web cannot leave the glass on a page
+  // the glass itself could not leave.
+  if (verb == "open") {
     if (appOpen_) appOpen_(app->id);
-    sendJson(200, "{\"ok\":true}");
+    sendJson(200, "{\"ok\":true,\"action\":\"open\"}");
     return;
   }
-  if (action == "close") {
+  if (verb == "close" || verb == "back" || verb == "home") {
     if (appClose_) appClose_();
-    sendJson(200, "{\"ok\":true}");
+    sendJson(200, "{\"ok\":true,\"action\":\"close\"}");
     return;
   }
-  // The rest goes to the app as a key: the same contract as the glass.
-  AppKey k;
-  if (action == "ok" || action == "toggle") k = KEY_OK;
-  else if (action == "next") k = KEY_RIGHT;
-  else if (action == "prev") k = KEY_LEFT;
-  else if (action == "up") k = KEY_UP;
-  else if (action == "down") k = KEY_DOWN;
-  else {
+
+  AppKey k = InputMap::fromName(verb.c_str());
+  if (k == KEY_NONE) {
     sendJson(400, "{\"ok\":false,\"error\":\"unknown action\"}");
     return;
   }
@@ -1102,8 +1135,28 @@ static void handleApiAppCommand() {
   // is a remote control, never a shortcut that leaves the glass on another page.
   if (!app->isActive() && appOpen_) appOpen_(app->id);
   const App *now = AppRegistry::active();
-  bool used = (now && now->id == app->id && now->onKey) ? now->onKey(k) : false;
-  sendJson(200, String("{\"ok\":true,\"used\":") + (used ? "true" : "false") + "}");
+  bool used = false;
+  if (now && now->id == app->id && now->onKey) {
+    // A PREV/NEXT repeats: that is how "volume 30" or "three photos on" is said with
+    // one verb. CONFIRM does not repeat (it would undo itself).
+    bool axis = (InputMap::meaning(k) == InputMap::Meaning::PREV || InputMap::meaning(k) == InputMap::Meaning::NEXT);
+    int times = axis ? steps : 1;
+    for (int i = 0; i < times; i++)
+      if (now->onKey(k)) used = true;
+  }
+  // The answer carries the state after the command, so one POST is a whole round trip:
+  // "did it work?" and "where is the glass now?".
+  JsonDocument doc;
+  JsonObject o = doc.to<JsonObject>();
+  o["ok"] = true;
+  o["app"] = app->apiPath;
+  o["action"] = verb;
+  o["used"] = used;
+  if (appJson_) appJson_(*app, o);
+  if (!o["state"].is<const char *>()) o["state"] = (now && now->id == app->id) ? "open" : "closed";
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 // ---- SD file manager -----------------------------------------------------------------

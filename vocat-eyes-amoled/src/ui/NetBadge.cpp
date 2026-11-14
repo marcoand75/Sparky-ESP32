@@ -10,7 +10,8 @@ namespace {
 // The arcs: three, opening upward, the same shape as the Wi-Fi glyph.
 const float ARC_R[3] = {1.5f, 3.0f, 4.5f};
 
-uint16_t stateColor() {
+// 24-bit colours (Rgb): a uint16_t here would truncate them (0x35E07A -> 0xE07A).
+Rgb stateColor() {
   switch (Net::state()) {
     case NetState::CONNECTED: return 0x35E07A;  // green
     case NetState::CONNECTING: return 0xF5A524;  // amber
@@ -22,7 +23,7 @@ uint16_t stateColor() {
 
 }  // namespace
 
-uint16_t color() { return stateColor(); }
+Rgb color() { return stateColor(); }
 
 void draw(Canvas &c, float right, float top, uint32_t nowMs) {
   const float cx = right - 4.5f;   // the glyph is 9 face units wide

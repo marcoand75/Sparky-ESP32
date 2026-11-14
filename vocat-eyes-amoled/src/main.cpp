@@ -50,6 +50,7 @@
 #include "ble/BleManager.h"
 #include "ble/VideoStream.h"
 #include "app/Registry.h"
+#include "app/InputMap.h"
 
 #ifndef EMULATOR
 #include <esp_random.h>
@@ -129,6 +130,9 @@ static bool gRtcWritten = false; // NTP time copied into the PCF85063A once
 //   scan              list the networks around (name, signal, channel)
 //   wifi set <ssid> <password>   save a network from here (connects right away)
 //   net               test DNS, TLS and the Gemini handshake, step by step
+//   apps              the registry: id, title, api path, icon, hidden
+//   keys              the key standard (name -> meaning)
+//   key <name>        which key a name resolves to ("next", "vol+", "back" ...)
 //   mem               free internal RAM and PSRAM
 static void runCommand(char *line) {
   while (*line == ' ') line++;
@@ -305,6 +309,15 @@ static void runCommand(char *line) {
     for (int i = 0; i < n; i++)
       Serial.printf("app %u: %s (%s) icon %u%s\n", (unsigned)a[i].id, a[i].title, a[i].apiPath, a[i].icon,
                     a[i].hidden ? " [hidden]" : "");
+  } else if (!strcmp(line, "keys")) {
+    // The key standard, as the table sees it: every name, its meaning, and (with a
+    // second argument) the key it resolves to. The console and the web API read the
+    // same table, so this is also the test of the API's spellings.
+    for (AppKey k = KEY_LEFT; k < KEY_COUNT; k = (AppKey)((int)k + 1))
+      Serial.printf("key %-5s -> %s\n", InputMap::name(k), InputMap::name(InputMap::meaning(k)));
+  } else if (!strncmp(line, "key ", 4)) {
+    AppKey k = InputMap::fromName(line + 4);
+    Serial.printf("key '%s' -> %s (%u)\n", line + 4, InputMap::name(k), (unsigned)k);
   } else if (!strcmp(line, "diag")) {
     diagScreen.open();  // the "Verifica globale" page
   } else if (!strcmp(line, "assistant")) {
@@ -687,8 +700,8 @@ static void appCloseWifi() { wifiSetup.cancel(); }
 static void appUpdateWifi(const SensorState &s, uint32_t now) { wifiSetup.update(s, now); }
 static void appDrawWifi(Canvas &c, uint32_t now) { wifiSetup.draw(c, now); }
 static bool appKeyWifi(AppKey k) {
-  // The keyboard and the list are touch-driven; a long press (KEY_BACK) closes it,
-  // and the shell handles that.
+  // The keyboard and the list are touch-driven: the glass thirds mean nothing here.
+  // It does not take BACK either, so a long press closes the page (the shell's home).
   (void)k;
   return false;
 }
@@ -811,6 +824,43 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
 }
 
 // -------------------------------------------------------------------------------------
+// What a glass key means when the app under it did not use it. The rule is the one of
+// InputMap, written once: on the face the three thirds are the conversation (left stops
+// it, the right one records, the centre toggles it); inside an app the right third is
+// still the assistant — it is a service, it does not need the face — and the others do
+// nothing (the app had its chance and said no).
+static void shellDefaultKey(AppKey key, bool onFace) {
+  switch (InputMap::meaning(key)) {
+    case InputMap::Meaning::PREV:
+      if (onFace && talk.active()) talk.stop();
+      break;
+
+    case InputMap::Meaning::NEXT:
+      if (onFace) {
+        // The right button on the face = the voice loop: record, transcribe, ask,
+        // speak.
+        if (lv == 0) {
+          brain.say("ascolto...");
+          WebService::voiceSttStart();
+          lv = 1;
+          lvT0 = millis();
+        }
+      } else {
+        talk.start("right button");
+      }
+      break;
+
+    case InputMap::Meaning::CONFIRM:
+      if (!onFace) break;
+      if (talk.active()) talk.stop();
+      else talk.start("centre button");
+      break;
+
+    default:
+      break;  // HOME is the long press, not a glass third
+  }
+}
+
 // The voice HUD on the face: the microphone in the middle blinking while the
 // push-to-talk is recording. The network state is the NetBadge, drawn by pushFrame on
 // every page (top right), so this only adds what is about the conversation.
@@ -879,9 +929,21 @@ static InfoScreen::InfoData infoData(uint32_t now) {
 
 // The per-app JSON of /api/app/<id>: the host knows the screens, so it is the one
 // that fills the app-specific fields. The web service only adds id/title/active.
+//
+// The one field every app has is "state": a word that says what the page is doing
+// ("closed" when it is not on the glass, "playing"/"paused" for the player, and so on).
+// The web reads that one field to know whether the glass is where it should be, without
+// learning the vocabulary of every screen.
 static void appJson(const App &app, JsonObject out) {
+  if (!app.isActive()) {
+    out["state"] = "closed";  // not on the glass: nothing else is true of it
+    return;
+  }
   switch (app.id) {
     case APP_MUSIC:
+      out["state"] = WebService::musicIsPlaying() ? "playing"
+                       : WebService::musicIsPaused() ? "paused"
+                                                     : "stopped";
       out["playing"] = WebService::musicIsPlaying();
       out["paused"] = WebService::musicIsPaused();
       out["index"] = musicScreen.index();
@@ -890,22 +952,32 @@ static void appJson(const App &app, JsonObject out) {
       out["volume"] = settings.mp3Volume;
       break;
     case APP_GALLERY:
+      out["state"] = galleryScreen.slideshow() ? "slideshow" : "photo";
       out["index"] = galleryScreen.cursor();
       out["count"] = galleryScreen.count();
       out["slideshow"] = galleryScreen.slideshow();
       break;
     case APP_ASSISTANT:
+      out["state"] = (WebService::voiceBusy() || WebService::chatBusy()) ? "busy" : "idle";
       out["busy"] = WebService::voiceBusy() || WebService::chatBusy();
       out["hearing"] = WebService::voiceRecording();
       break;
     case APP_SETTINGS:
+      out["state"] = "open";
       out["volume"] = settings.volume;
       out["brightness"] = settings.brightness;
       out["mp3Volume"] = settings.mp3Volume;
       out["voice"] = settings.voiceName();
       break;
+    case APP_LAUNCHER:
+      out["state"] = "launcher";
+      break;
+    case APP_WIFI:
+      out["state"] = "setup";
+      break;
     default:
-      break;  // the read-only pages: id/title/active are enough
+      out["state"] = "open";  // the read-only pages: open, or closed (see above)
+      break;
   }
 }
 
@@ -1201,7 +1273,12 @@ void loop() {
   // launcher from the face and closes whatever is open. A short press moves the cursor.
   bool backHome = (bootLong || pwrLong);
   if (backHome) {
-    if (launcher.active()) {
+    // The app sees BACK first: a page with a sub-state of its own may want to consume
+    // it. The standard applies to the apps that let it through.
+    bool consumed = app && app->onKey && app->onKey(KEY_BACK);
+    if (consumed) {
+      Metrics::log("button", "long press: the app keeps it");
+    } else if (launcher.active()) {
       launcher.close();
       Metrics::log("button", "long press: close launcher");
     } else if (app) {
@@ -1267,29 +1344,11 @@ void loop() {
   }
   if (pressed) {
     // The three glass buttons mean the same thing on every screen: previous, confirm,
-    // next. An app that does not use a key lets it fall through to the shell's
-    // default (the voice loop on the face, the conversation elsewhere).
+    // next. An app that does not use a key lets it fall through to the shell's default
+    // (the voice loop on the face, the conversation elsewhere).
     AppKey key = (btn == BTN_LEFT) ? KEY_LEFT : (btn == BTN_RIGHT) ? KEY_RIGHT : KEY_OK;
     bool used = app && app->onKey ? app->onKey(key) : false;
-    if (!used) {
-      if (btn == BTN_LEFT) {
-        if (!app && talk.active()) talk.stop();
-      } else if (btn == BTN_RIGHT) {
-        if (!app) {
-          // The right button on the face = the voice loop: record, transcribe, ask,
-          // speak.
-          if (lv == 0) {
-            brain.say("ascolto...");
-            WebService::voiceSttStart();
-            lv = 1;
-            lvT0 = millis();
-          }
-        } else talk.start("right button");
-      } else if (btn == BTN_OK && !app) {
-        if (talk.active()) talk.stop();
-        else talk.start("centre button");
-      }
-    }
+    if (!used) shellDefaultKey(key, !app);
   }
 
   // The local voice loop: the right button records, Voicebox transcribes, the
