@@ -57,3 +57,6 @@ Thumbs.db
 .DS_Store
 *.swp
 *~
+
+# screenshot e analisi del framebuffer (generati)
+tools/out/

@@ -1,0 +1,190 @@
+# 5. API HTTP
+
+Base: `http://<ip>/` (default `192.168.100.59`). Il server è **sempre attivo** (anche a
+schermo spento e con un'app aperta). Risponde in JSON, `Connection: close`, un client per
+volta. Le route sono registrate in `WebService::begin()` (`src/web/WebService.cpp`).
+
+**Nota importante**: le POST con corpo JSON costano ~10 s su questo WebServer (aspetta il
+timeout del body). Dove esiste, si preferisce la **query string**: il corpo JSON funziona ma
+è lento. Le POST senza corpo (`/api/app/music`, `/api/net/retry`) sono immediate.
+
+## 5.1 Stato del device
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/info` | GET | `device, fw, uptime, heapKb, heapMinKb, psramKb, rtcValid, time, netOk, ip, rssi, ssid, sdTotalMb, sdUsedMb, screenOn, batteryValid, batteryPct, batteryMv, charging, imuValid, micLevel` |
+| `/api/perf` | GET | `ok, perf, heap, heapMin, largest, psram, psramLargest` — la misura delle prestazioni (fps, per-stadio, heap, blocco più grande) |
+| `/api/stats` | GET | `uptime, heap, rssi, ip, sd, lines, types` (i contatori di `Metrics`) |
+| `/api/stats/export` | GET | il CSV dei metrics |
+| `/api/power` | GET | PMU: tensione/corrente/batteria |
+| `/api/diag` | GET | l'autodiagnosi audio (PA, DAC, mute) |
+| `/api/reboot` | POST | riavvia (la risposta parte prima dello spegnimento) |
+
+Esempio:
+
+```json
+GET /api/perf
+{"ok":true,"perf":"perf: frame avg 49385 us max 60062 us (20 fps) | sensors 2342/3337 ...",
+ "heap":87352,"heapMin":85264,"largest":45044,"psram":5201828,"psramLargest":5111796}
+```
+
+## 5.2 La rete
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/net` | GET | `state, connected, ssid, ip, rssi, attempts, maxAttempts, saved…` |
+| `/api/net/retry` | POST | riprova dopo un `FAILED` |
+| `/api/net/forget` | POST | dimentica la rete e torna a `IDLE` |
+| `/api/wifi/scan` | GET | avvia la scansione; GET di nuovo per `done,busy,nets[{ssid,rssi,open}]` |
+| `/api/wifi/saved` | GET | le reti salvate |
+| `/api/wifi/connect` | POST | `{"ssid":"...","pass":"..."}` |
+| `/api/wifi/forget` | POST | dimentica una rete salvata (`?i=<indice>`) |
+
+Gli stati: `IDLE`, `SCANNING`, `CONNECTING`, `CONNECTED`, `FAILED` (vedi `6-Rete.md`).
+
+## 5.3 Un'app per volta (l'API "telecomando")
+
+Schema unico:
+
+```
+GET  /api/app            -> [ {id,title,api,hidden,active,state}, … ]  (8 app)
+GET  /api/apps           -> lo stesso (alias)
+GET  /api/app/<id>       -> {ok,id,title,api,active,state, …campi dell'app}
+POST /api/app/<id>       -> {ok,app,action,used,state}
+```
+
+- `<id>`: `launcher, music, gallery, info, settings, assistant, diag, wifi`.
+- `state`: la parola che dice cosa fa la pagina — `closed`, `playing`, `paused`, `stopped`,
+  `slideshow`, `photo`, `busy`, `idle`, `launcher`, `setup`, `open`.
+- POST: `action|cmd|key` (sinonimi) + `arg` (quanti passi, 1..20).
+  - `open`, `close`, `back|home` → il guscio (apre/chiude).
+  - `left|prev`, `right|next`, `up|down`, `ok|play|pause|toggle`, `confirm` → il tasto.
+- La query string è la via rapida: `POST /api/app/music?cmd=next&arg=2`.
+
+```json
+POST /api/app/music?cmd=ok
+{"ok":true,"app":"music","action":"ok","used":true,"state":"playing","playing":true,
+ "paused":false,"index":0,"count":62,"track":"Bancomat","volume":52}
+```
+
+Campi per app: `music` → `playing, paused, index, count, track, volume`;
+`gallery` → `index, count, slideshow`; `assistant` → `busy, hearing`;
+`settings` → `volume, brightness, mp3Volume, voice`.
+
+## 5.4 Schermo e input
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/screen.bmp` | GET | il framebuffer: BMP 368×448 24 bit, 494.646 B |
+| `/api/screen` | POST | `{"on":true|false}` — accende/spegne il pannello |
+| `/api/input/tap` | POST | `?x=&y=` in **face unit** (es. `?x=32&y=16`), inietta un tap |
+| `/api/input/button` | POST | `?btn=boot\|pwr&kind=short\|long` |
+
+`/api/screen.bmp` è lo strumento di verifica del layout (si apre con un editor di immagini o
+si analizza con `temp/shot.py`).
+
+## 5.5 Config e livelli
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/config` | GET | il `/config.json` completo (net, audio, display, assistant, apps) |
+| `/api/config` | POST | `{"volume":…,"brightness":…,…}`: valida, salva su SD (con fallback NVS) e risponde |
+| `/api/levels` | POST | `{"volume":n,"brightness":n,"mp3Volume":n,"voice":"Puck"}` — la via veloce per i cursori (salva in NVS) |
+| `/api/settings` | GET/POST | alias di `/api/config` |
+
+Chiavi: `volume, brightness, voice, talkEnd, mp3Volume, wakeWord, sounds, autonomous,
+imuEnabled, audioEnabled, csvLog, bleEnabled`.
+
+## 5.6 Lettore MP3 e audio
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/music/list` | GET | i brani (`?path=/voki/music`) |
+| `/api/music/status` | GET | `playing, paused, pos, dur, cover, music, volume` |
+| `/api/music/play` | POST | `{"path":"…"}` (o `{"index":n}`) |
+| `/api/music/stop` | POST | stop |
+| `/api/music/volume` | POST | `{"volume":0..100}` (il volume del MP3) |
+| `/api/audio/list` | GET | i file audio generati (`/voki/audio`) |
+| `/api/audio/play` | POST | `{"name":"…"}` — un file audio in coda |
+| `/api/audio/delete` | POST | `{"name":"…"}` |
+| `/api/audio/cover` | GET | `?name=…` — la copertina di un brano |
+| `/api/audio/status` | GET | `state, pct, name` del lettore di clip |
+| `/api/photos` | GET | la lista delle foto (`/voki/photos`) |
+| `/api/photos/list` | GET | lo stesso |
+| `/api/photos/show` | POST | `?path=…` apre la galleria su quella foto |
+
+## 5.7 Assistente e voce
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/assistant` | GET | `geminiConfigured, geminiKey, geminiActive, geminiConnected, activeId, profiles` |
+| `/api/assistant/models` | POST | `{"base":"https://…","what":"models\|profiles"}` — valida il server |
+| `/api/assistant/voicebox` | POST | `{"base":"…","what":"profiles\|models"}` |
+| `/api/assistant/verify` | POST | prova la chiave/il server |
+| `/api/assistant/start` / `stop` | POST | avvia/ferma l'assistente |
+| `/api/chat` | POST | `?text=` (o `{"text":…}`) — una domanda all'LLM |
+| `/api/chat/status` | GET | `busy, seq, ok, reply, error, assistant` |
+| `/api/chat/profile` | GET | il profilo attivo |
+| `/api/voice/tts` | POST | `?text=` — sintesi vocale |
+| `/api/voice/stt` | POST | trascrizione (avvia la registrazione) |
+| `/api/voice/status` | GET | `busy, ok, error, seq, stt` |
+
+**Il PTT (sulla faccia, tasto destro) usa la catena REST**: record → `/transcribe` → chat
+(Gemini REST `generateContent` o LM Studio) → `/generate` (Voicebox) → `/audio` → play.
+Il **push-to-talk non apre la sessione Live** (non praticabile per la frammentazione TLS).
+
+## 5.8 Stream video
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/stream` | GET | `state, url, reason, frames, bytes, fps, w, h, push, audio, audioBytes` |
+| `/api/stream/open` | POST | `?url=http://…` (o `{"url":…}`) — MJPEG pull |
+| `/api/stream/close` | POST | chiude |
+| `/api/stream/audio` | POST | `?url=` — audio PCM16 16 kHz mono |
+| `http://<ip>:8080/mjpe` | POST | push MJPEG (multipart) |
+| `http://<ip>:8080/pcm` | POST | push audio PCM16 |
+
+**Formato**: `multipart/x-mixed-replace` (VLC, OBS, ffmpeg, IP camera). Un URL che restituisce
+un **singolo JPEG** non è uno stream: il parser MJPEG non riceve frame (è il caso di
+`http://85.8.92.1/record/current.jpg`, vedi `8-Limiti-e-aperto.md`).
+
+## 5.9 File system (SD)
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/fs/list` | GET | `?path=/` |
+| `/api/fs/download` | GET | `?path=/voki/photos/x.jpg` |
+| `/api/fs/upload` | POST | upload a chunk (`?path=`) + `done` |
+| `/api/fs/delete` | POST | `{"path":"…"}` |
+| `/api/fs/mkdir` | POST | `{"path":"…"}` |
+| `/api/fs/rename` | POST | `{"from":"…","to":"…"}` |
+
+## 5.10 BLE
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/api/ble` | GET | `started, state, connected, address, heapBefore, heapAfter, free` |
+| `/api/ble/toggle` | POST | accende/spegne (guard heap) |
+| `/api/ble/scan` | POST | `?ms=5000` |
+| `/api/ble/inspect` | POST | `?addr=…` |
+
+Il BLE è **OFF di default** e ha un guard sul blocco contiguo (≥60 KB): con il Wi‑Fi attivo
+non c'è spazio (vedi i limiti).
+
+## 5.11 Codici di risposta
+
+| Codice | Quando |
+|---|---|
+| 200 | ok |
+| 400 | JSON mancante/malformato, parametro assente, azione sconosciuta |
+| 404 | app o percorso inesistente |
+| 503 | il servizio richiesto non è pronto (es. sensori assenti) |
+
+Il corpo degli errori è `{"ok":false,"error":"…"}`.
+
+## 5.12 Il web UI
+
+Una sola pagina (`handleRoot`) con le schede: **Schermo**, **Musica**, **Foto**, **File**,
+**Impostazioni**, **Connettività**, **Diagnostica**, **API**. Chart.js è servito da
+`PROGMEM` (`src/web/ChartJs.h`). Il web non usa `/api/app/*`: le pagine leggono le
+`/api/*` dedicate e il framebuffer per l'anteprima.

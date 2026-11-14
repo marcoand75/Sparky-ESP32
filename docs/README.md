@@ -1,0 +1,62 @@
+# Voki — documentazione
+
+Firmware del robot **Voki**: ESP32-S3, pannello AMOLED 1.8" 368×448, voce (Gemini o
+LM Studio), lettore MP3, galleria foto, assistente, diagnostica. Una faccia (gli occhi)
+come schermata a riposo e una sola app alla volta sopra.
+
+Questa cartella è la documentazione "vera": ogni numero è stato misurato sul device o letto
+dal codice, non ricavato a memoria.
+
+| Documento | Cosa contiene |
+|---|---|
+| [1-Architettura.md](1-Architettura.md) | il modello a guscio/app/servizi, il contratto `App`, il frame, i task, la RAM |
+| [2-Hardware.md](2-Hardware.md) | la scheda, i pin, i periferici, l'alimentazione, i limiti elettrici |
+| [3-Compilazione-e-flash.md](3-Compilazione-e-flash.md) | toolchain, build, upload, partizioni, monitor seriale, `Config.h` |
+| [4-Standard-di-sviluppo.md](4-Standard-di-sviluppo.md) | convenzioni del codice, ciclo di vita, errori da non ripetere |
+| [5-API-HTTP.md](5-API-HTTP.md) | tutte le route, i parametri, le risposte, il protocollo dello stream |
+| [6-Rete.md](6-Rete.md) | il servizio `Net`, gli stati, il badge, il web server, i servizi di rete |
+| [7-Testing.md](7-Testing.md) | boot test, `/api/perf`, screenshot e analisi framebuffer, sweep API, checklist per app |
+| [8-Limiti-e-aperto.md](8-Limiti-e-aperto.md) | i limiti noti, le decisioni prese e cosa resta aperto |
+
+## Avvio rapido
+
+```powershell
+# build + upload (dalla cartella del firmware: dalla root di AIesp32 non trova platformio.ini)
+cd E:\PWA\AIesp32\vocat-eyes-amoled
+& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
+
+# 5 boot di fila, con panic/ready verificati
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 5 10
+
+# prestazioni e heap senza aprire il monitor seriale
+Invoke-RestMethod http://192.168.100.59/api/perf
+
+# tutte le API in una volta
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.59
+```
+
+## I cinque fatti che spiegano il firmware
+
+1. **Il guscio non è un'app.** La faccia possiede framebuffer, loop, input, launcher, HUD e
+   il servizio vocale; le app sono pagine che entrano ed escono sopra.
+2. **Una sola app per volta**, con `onOpen`/`onClose` espliciti: la risorsa si prende
+   all'apertura e si rilascia alla chiusura (il player libera 22 KB di stack, la galleria
+   322 KB di PSRAM).
+3. **Il framebuffer è in PSRAM** (368×448×2 = 322 KB), la RAM interna (327 KB) è per gli
+   stack, il Wi‑Fi e il TLS: ogni KB conta e si misura.
+4. **Il vetro si scrive a tile**: 16×19 tile da 24 px, il push manda solo le righe sporche.
+   Il modello è "toccato in questo frame o nel precedente" — il diff parziale (XOR) è stato
+   provato e tolto perché lasciava scie.
+5. **Il seriale non deve mai fermare il robot**: `Serial.setTxTimeoutMs(0)`.
+
+## Dove mettere le mani
+
+| Voglio… | File |
+|---|---|
+| aggiungere un'app | `src/app/AppId.h`, il tavolo `kApps[]` in `src/main.cpp`, una classe in `src/ui/` |
+| cambiare un colore o una misura | `src/ui/UiTheme.h` |
+| aggiungere una pagina o un widget | `src/ui/UiKit.{h,cpp}` |
+| una route HTTP | `src/web/WebService.cpp` (registrazione in `WebService::begin`) |
+| la rete | `src/net/Net.{h,cpp}` |
+| l'audio | `src/audio/Player.*`, `src/web/WebService.cpp` (il task `music`) |
+| i pin | `vocat-eyes-amoled/Config.h` (non in `src/`) |
