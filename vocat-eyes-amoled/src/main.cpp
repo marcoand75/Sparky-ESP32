@@ -206,7 +206,7 @@ static void runCommand(char *line) {
     hwPmuDump();
   } else if (!strcmp(line, "ble")) {
     // The BLE state, in full: the four states, the MAC and the heap it cost. The stack
-    - // takes ~63 KB of internal RAM, so it is off by default.
+    // takes ~63 KB of internal RAM, so it is off by default.
     Serial.printf("ble: %s mac %s connected %d | heap %u largest %u (before init %u, after %u)\n",
                   Ble::stateName(), Ble::address(), (int)Ble::connected(),
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),

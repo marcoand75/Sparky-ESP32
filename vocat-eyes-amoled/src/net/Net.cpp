@@ -222,7 +222,6 @@ void clearCredentials() {
 void poll(uint32_t now) {
   // A scan asked by the Wi-Fi setup: it runs here, not on the glass.
   if (S.scanState == 1) {
-    S.scanState = 2;
     S.scanCount = WiFi.scanNetworks(false, true, false, 300);
     if (S.scanCount < 0) S.scanCount = 0;
     int n = S.scanCount > 20 ? 20 : S.scanCount;
@@ -233,6 +232,9 @@ void poll(uint32_t now) {
       S.scanNets[i].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
     }
     Serial.printf("net: scan %d networks\n", n);
+    // The results are valid only now: the page that polls sees the count and the
+    // "done" flag flip together (the scan itself runs blocking here).
+    S.scanState = 2;
     // A scan leaves the radio idle: the next poll starts the join.
     S.nextTryMs = 0;
   }
@@ -372,6 +374,6 @@ int scanResult(NetAp *out, int max) {
 }
 
 bool scanDone() { return S.scanState == 2; }
-bool scanBusy() { return S.scanState != 0; }
+bool scanBusy() { return S.scanState == 1; }  // asked and not finished yet: 2 means "done", not busy
 
 }  // namespace Net
