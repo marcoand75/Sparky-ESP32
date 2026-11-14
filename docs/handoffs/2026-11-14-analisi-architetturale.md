@@ -255,4 +255,52 @@ Ogni passo: build OK + boot test 5× + una verifica funzionale documentata.
 - Tempo di boot | ~1.5 s | < 1.2 s |
 - App con `onClose` che libera | 0/6 | 6/6 |
 - Punti di verità per i setting | 3 | 1 (`/config.json` + NVS cache) |
-- Route API | 49 | 49 (invariate) + `/api/app/*` |
+- Route API | 49 | 49 (invariate) + `/api/app/*`
+
+## 9. Avanzamento (aggiornato al 2026-11-14)
+
+| Passo | Stato | Commit | Note |
+|---|---|---|---|
+| 0 — gitignore/BuildVersion | fatto | `b4b2f80` | |
+| 1 — contratto `App` + registry | fatto | `a13ee1d` | `AppId/App/Registry`, `kApps[8]`, dispatch unico |
+| 2 — risorse on-open/on-close | fatto | `d8116be` | `release()` per player (~322 KB) e galleria (~32 KB); task vocali on-demand |
+| 3 — config JSON su SD + NVS | fatto | `d98d42d` | `/config.json`, cache NVS, API |
+| 4 — servizio rete a 4 stati | fatto | `047089c`, `8d9e57b` | `Net`, `NetBadge`, scan e retry |
+| 5 — tasti/UI standardizzati | fatto | `afd506c` | `app/InputMap.*`: una tabella per nome e significato; `KEY_BACK` consegnato all'app; footer/header già unici (`UiKit`) |
+| 6 — API per ogni app | fatto | `afd506c` | schema unico + `state` per ogni app, comandi `action|cmd|key` con `arg` |
+| 7 — pulizia duplicati F8/F2 | fatto | — | `UiKit`, `FaceRenderer`, enum di `AppId` |
+| 8 — heap/timings | non iniziato | — | richiede P9 |
+| 9 — `SdMutex` | non iniziato | — | la scrittura della config ora è protetta, il resto no |
+| 10 — BLE con guard heap | bloccato | — | BLE + WiFi non convivono (heap) |
+| 11 — emulatore | bloccato (P6) | — | Makefile non compila `main.cpp` e metà `src/` |
+
+### Vincoli scoperti durante la verifica (da non dimenticare)
+
+- **`SD_MMC::rename()` non funziona su questo core**: il VFS FAT non lo implementa, torna
+  sempre `false` (la prova era `config.json.tmp` fermo sulla scheda e `config.json`
+  mai riscritto). La scrittura "atomica" del piano non è ottenibile: `Config::saveToSd`
+  scrive il temporaneo e poi lo **copia** sulla destinazione, infine lo cancella.
+- **Il WebServer di questo build aspetta il timeout del body** su una POST con corpo JSON
+  (~10 s): i comandi dell'API per app accettano quindi la query string
+  (`?cmd=next&arg=2`), che è immediata; il corpo JSON funziona ma è lento (stesso motivo
+  per cui `/api/chat` prende il testo in query).
+- **`portENTER_CRITICAL` non va tenuto su I/O lento**: la config lo teneva per tutta la
+  scrittura SD (interrupt off per decine di ms). Ora c'è un mutex; `Metrics` resta
+  l'unico utente di una critical section (copia dell'anello, breve).
+- **`NetBadge::stateColor()` tornava `uint16_t`**: i colori a 24 bit venivano troncati
+  (0x35E07A → 0x00E07A), cioè il verde perdeva il rosso su ogni pagina.
+- **La porta di iniezione** (`/api/input/tap`) non impostava `touching`: disegnava il
+  gesto ma non poteva premere i tre tasti del vetro, quindi il telecomando via web non
+  guidava le pagine.
+
+### API per app: schema
+
+```
+GET  /api/app                -> [ {id,title,api,hidden,active,state}, ... ]
+GET  /api/app/<id>           -> {ok,id,title,api,active,state, ...campi dell'app}
+POST /api/app/<id>[?cmd=..&arg=n]
+                             -> {ok,app,action,used,state}
+```
+
+`state` è la parola che dice cosa fa la pagina: `closed`, `playing`, `paused`, `stopped`,
+`slideshow`, `photo`, `busy`, `idle`, `launcher`, `setup`, `open`. |
