@@ -227,18 +227,28 @@ void MusicScreen::ensureBig() {
 // The cover full screen: the square art on top, the live spectrogram in the space
 // The spectrogram: 20 bands x 40 columns, the newest on the right. It is the only
 // thing that moves in the full screen cover, so it is the only thing pushed.
+// It sits ABOVE the on-glass button bar (which starts at 89.9 FU): at 83..111 it was
+// drawn behind the three transport buttons, so the equalizer was never visible.
+// The square cover is 112 FU (not 128): at 128 it left 7 FU, and the equalizer needs
+// room to be seen.
+static constexpr float COVER_FULL = 112.0f;
+
 void MusicScreen::drawSpectrogram(Canvas &c) {
   const float top = Canvas::fromPxY(0);   // -44.9
-  const float sy = top + 128.0f;          // 83.1 FU, under the square cover
-  const float sh = 111.0f - sy;           // 27.9 FU = 80 px
+  const float sy = top + COVER_FULL;      // under the square cover
+  const float sh = 89.0f - sy;            // down to the button bar
+  if (sh < 6.0f) return;
   c.fillRect(0.0f, sy, UiTheme::W, sh, Paint(UiTheme::BG));
   uint8_t hist[Spectrum::BANDS * Spectrum::COLS];
   Spectrum::history(hist);
   const int head = Spectrum::head();
   const int rows = Spectrum::BANDS, cols = Spectrum::COLS;
   const int cellW = SCREEN_W / cols;             // 368/40 = 9 px
-  const int cellH = (int)(sh * FU_PX + 0.5f) / rows;  // 80/20 = 4 px
-  const int y0 = (int)(sy * FU_PX + 0.5f);
+  const int cellH = (int)(sh * FU_PX + 0.5f) / rows;
+  // toPxY, not sy*FU_PX: the face-unit origin is at px 129, so the old expression drew
+  // the bars 129 px above the band it had just cleared (over the cover, where nobody
+  // could see them as an equalizer).
+  const int y0 = (int)(Canvas::toPxY(sy) + 0.5f);
   for (int b = 0; b < rows; b++) {
     for (int i = 0; i < cols; i++) {
       const uint8_t v = hist[b * cols + (head + i) % cols];
@@ -260,12 +270,13 @@ void MusicScreen::drawCoverFull(Canvas &c) {
   }
   coverDrawn_ = true;
   const float top = Canvas::fromPxY(0);  // -44.9, the top of the panel
-  const float side = 128.0f;             // the cover is square, full width
+  const float side = COVER_FULL;         // the cover is square, centred, 112 FU
+  const float x0 = (UiTheme::W - side) * 0.5f;
   if (gBValid && gB)
-    c.blit565(0.0f, top, side, side, gB, BIG, BIG);
+    c.blit565(x0, top, side, side, gB, BIG, BIG);
   else {
-    c.fillRect(0.0f, top, side, side, Paint(UiTheme::ROW));
-    UiKit::icon(c, UiKit::ICON_MUSIC, side * 0.5f, top + side * 0.5f, 14.0f, UiTheme::ACCENT, 0.8f);
+    c.fillRect(x0, top, side, side, Paint(UiTheme::ROW));
+    UiKit::icon(c, UiKit::ICON_MUSIC, UiTheme::W * 0.5f, top + side * 0.5f, 14.0f, UiTheme::ACCENT, 0.8f);
   }
   // The title, over the bottom of the cover: it is what you are looking at.
   char title[48];
@@ -345,9 +356,11 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
     return;
   }
 
-  // The cover goes full screen (the spectrogram starts with it).
-  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::MARGIN + 40.0f && s.gestureY >= -6.0f &&
-      s.gestureY <= 34.0f) {
+  // The cover goes full screen (the spectrogram starts with it). The rectangle is the one
+  // the page draws (x 6..58, y -10..42): it used to be x 6..46, y -6..34, i.e. the old
+  // 40 FU cover at -6, so a tap on most of the art did nothing.
+  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::MARGIN + 52.0f && s.gestureY >= -10.0f &&
+      s.gestureY <= 42.0f) {
     coverFull_ = true;
     coverDrawn_ = false;
     drawn_ = false;
@@ -357,13 +370,15 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
 
   // Close (the cross in the header) and the mode chip are the two controls of
   // this page: everything else is the three on-glass buttons.
-  if (s.gestureX >= 110.0f && s.gestureY >= UiTheme::TOP && s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
+  // The cross is drawn at 100..110: the old test was ">= 110", i.e. the right half of
+  // the glyph, so tapping it usually missed.
+  if (s.gestureX >= 99.0f && s.gestureY >= UiTheme::TOP && s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
     close();
     return;
   }
-  const float chipX = 50.0f;
-  const float chipY = 8.0f;
-  if (s.gestureX >= chipX && s.gestureX <= chipX + 56.0f && s.gestureY >= chipY && s.gestureY <= chipY + 13.0f) {
+  const float chipX = 63.0f;  // where the page draws it (x + cover + 5)
+  const float chipY = 0.0f;
+  if (s.gestureX >= chipX && s.gestureX <= chipX + 57.0f && s.gestureY >= chipY && s.gestureY <= chipY + 13.0f) {
     setShuffle(!shuffle_);
   }
 }
@@ -397,8 +412,13 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
       }
     }
     tf.close();
-    gThumbOf[0] = 0;
-    snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+    // The cover is cached only when it was actually read: a failure here means the SD was
+    // busy (the decoder is streaming the song), and marking it "done" made the art appear
+    // only when the song was paused — which is exactly what was seen on the glass.
+    if (ok) {
+      gThumbOf[0] = 0;
+      snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+    }
     gThumbValid = ok;
     return;
   }
@@ -408,9 +428,11 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
   File f = SD_MMC.open(cover);
   if (!f) return;
   uint32_t len = f.size();
-  snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
   if (len == 0 || len > 512u * 1024) {
+    // Not a cover we can decode: remember it, so this file is not retried forever.
     f.close();
+    gThumbOf[0] = 0;
+    snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
     return;
   }
   uint8_t *buf = (uint8_t *)ps_malloc(len);
@@ -433,7 +455,14 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
   }
   f.close();
   if (rd != len) {
-    free(buf);
+free(buf);
+  // Only a decoded cover is "done": a partial read (the SD busy with the song) leaves the
+  // flag clear and the next draw retries (throttled to twice a second).
+  if (gThumbValid) {
+    gThumbOf[0] = 0;
+    snprintf(gThumbOf, sizeof(gThumbOf), "%s", cover);
+  }
+  if (!gThumbValid) return;
     return;
   }
   gThumbValid = AmoledLcd::decodeThumb(buf, rd, gThumb, THUMB, THUMB);

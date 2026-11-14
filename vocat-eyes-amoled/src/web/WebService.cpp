@@ -546,6 +546,26 @@ static void handleChartJs() {
   server->send_P(200, "text/javascript", kChartJs);
 }
 
+// The performance report, without the serial: the serial is the only way to see it today,
+// and attaching the monitor is exactly what slows the board down. This is the measurement
+// instrument for every optimisation (fps, per-stage averages, heap, largest block).
+static void handleApiPerf() {
+  NetActivity::wifi();
+  char line[224];
+  Perf::report(line, sizeof(line));
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["perf"] = line;
+  doc["heap"] = (uint32_t)ESP.getFreeHeap();
+  doc["heapMin"] = (uint32_t)ESP.getMinFreeHeap();
+  doc["largest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  doc["psram"] = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  doc["psramLargest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
 static void handleApiInfo() {
   NetActivity::wifi();
 
@@ -3582,6 +3602,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/", handleRoot);
   server->on("/app/chart.umd.min.js", handleChartJs);
   server->on("/api/info", handleApiInfo);
+  server->on("/api/perf", handleApiPerf);
   server->on("/api/stats", handleApiStats);
   server->on("/api/power", handleApiPower);
   server->on("/api/config", HTTP_GET, handleApiConfigGet);

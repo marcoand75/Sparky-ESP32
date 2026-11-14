@@ -722,9 +722,9 @@ static bool appKeyLauncher(AppKey k) {
 static const App kApps[] = {
     {APP_LAUNCHER, "App", "launcher", UiKit::ICON_ANDROID, false, false, false, 0, appActiveLauncher,
      appOpenLauncher, appCloseLauncher, appUpdateLauncher, appDrawLauncher, appKeyLauncher},
-    {APP_MUSIC, "MP3 player", "music", UiKit::ICON_MUSIC, false, false, true, 66,
+    {APP_MUSIC, "MP3 player", "music", UiKit::ICON_MUSIC, false, false, true, 40,
      appActiveMusic, appOpenMusic, appCloseMusic, appUpdateMusic, appDrawMusic, appKeyMusic},
-    {APP_GALLERY, "Foto", "gallery", UiKit::ICON_PHOTO, false, false, false, 50,
+    {APP_GALLERY, "Foto", "gallery", UiKit::ICON_PHOTO, false, false, false, 33,
      appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery, appKeyGallery},
     {APP_INFO, "Informazioni", "info", UiKit::ICON_INFO, false, true, false, 0, appActiveInfo,
      appOpenInfo, appCloseInfo, appUpdateInfo, appDrawInfo, appKeyInfo},
@@ -761,6 +761,7 @@ static void pushFrame(Canvas &c) {
   NetBadge::draw(c, UiTheme::W - UiTheme::MARGIN, UiTheme::TOP, millis());
   NetActivity::draw(c, millis());
   lcd.push(c);
+  c.endFrame();  // the frame is on the glass: the next one only sends what changes
   Perf::add(Perf::S_PUSH, micros() - t);
   Perf::tick(millis());
 }
@@ -984,6 +985,12 @@ static void appJson(const App &app, JsonObject out) {
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
+  // The serial must never be able to stop the robot. On the USB CDC a write blocks until
+  // the host reads: with no monitor attached the buffer fills and every Serial.println
+  // waits (measured: the frame went from 55 ms to 1.4-4 s, i.e. the board froze). With a
+  // timeout of 0 the write is dropped instead of waited for, so attaching or detaching the
+  // monitor only changes what is printed, not how fast the glass runs.
+  Serial.setTxTimeoutMs(0);
   
   // Board-level initialization FIRST (I2C, TCA9554, display power-cycle, PMU)
   // This is CRITICAL for CO5300 display to work after warm reboot
@@ -1477,7 +1484,7 @@ void loop() {
       Perf::add(Perf::S_DRAW, micros() - _pd);
       drawTouchButtons(canvas, btn, true, app->playerBar, WebService::musicIsPlaying());
       pushFrame(canvas);
-      if (app->frameMs) nextFrame = now + app->frameMs;  // 15 fps player, 20 fps gallery
+      if (app->frameMs) nextFrame = now + app->frameMs;  // the budget of the page (player 25 fps, gallery 30 fps)
       updateBacklight(s);
       talk.update(now);  // a conversation keeps running behind any screen
       return;
