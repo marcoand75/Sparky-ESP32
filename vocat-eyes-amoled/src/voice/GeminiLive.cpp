@@ -200,6 +200,12 @@ int GeminiLive::scanResult(WifiNet *out, int max) {
 void GeminiLive::probe() {
   Serial.printf("probe: time=%ld wifi=%s ip=%s heap=%u\n", (long)time(nullptr), WiFi.isConnected() ? "up" : "down",
                 WiFi.localIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
+  // No DNS without a link: lwIP is not initialized and the call aborts the device
+  // (assert in sys_arch.c). The probe is a diagnostic, not a reason to crash.
+  if (!WiFi.isConnected()) {
+    Serial.println("probe: no link, skipped");
+    return;
+  }
   IPAddress ip;
   bool dns = WiFi.hostByName(HOST, ip);
   Serial.printf("probe: dns %s -> %s\n", HOST, dns ? ip.toString().c_str() : "FAILED");

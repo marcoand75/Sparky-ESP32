@@ -236,7 +236,13 @@ bool begin() {
 void end() {
   if (!gStarted) return;
   if (gAdv) gAdv->stop();
-  NimBLEDevice::deinit(true);  // release the controller and the host
+  // deinit(false): the stack is stopped and the controller is released, but the
+  // wrapper's own objects are NOT deleted. With clearAll=true this framework build
+  // frees them twice (the wrapper holds static pointers that survive the deinit)
+  // and the device reboots with "free() target pointer is outside heap areas".
+  // The leak is bounded (a few hundred bytes) and BLE is not restarted in the same
+  // session: a reboot reclaims everything.
+  NimBLEDevice::deinit(false);
   gStarted = false;
   gServer = nullptr;
   gChr = nullptr;

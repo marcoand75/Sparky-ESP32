@@ -182,6 +182,12 @@ static void runCommand(char *line) {
     Serial.printf("net: %s ssid '%s' ip %s rssi %d dBm attempt %u/%u%s%s\n", st, Net::ssid(), Net::ip(),
                   (int)Net::rssi(), (unsigned)Net::attempts(), (unsigned)Net::maxAttempts(),
                   Net::reason()[0] ? " reason=" : "", Net::reason());
+    Serial.printf("      heap %u largest %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  } else if (!strcmp(line, "probe")) {
+    // The Gemini transport diagnostic: DNS + TLS + the API answer. It allocates a TLS
+    // client (~30 KB): it is a separate command on purpose, so a plain "net" does not
+    // spend the heap.
     gemini.probe();
   } else if (!strcmp(line, "netretry")) {
     Net::retry();
@@ -198,6 +204,36 @@ static void runCommand(char *line) {
                   (int)WebService::musicIsPaused(), (unsigned)pos, (unsigned)dur, WebService::nowPlaying());
   } else if (!strcmp(line, "pmu")) {
     hwPmuDump();
+  } else if (!strcmp(line, "ble")) {
+    // The BLE state, in full: the four states, the MAC and the heap it cost. The stack
+    - // takes ~63 KB of internal RAM, so it is off by default.
+    Serial.printf("ble: %s mac %s connected %d | heap %u largest %u (before init %u, after %u)\n",
+                  Ble::stateName(), Ble::address(), (int)Ble::connected(),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                  (unsigned)Ble::heapBeforeInit(), (unsigned)Ble::heapAfterInit());
+  } else if (!strcmp(line, "ble on")) {
+    if (Ble::begin()) {
+      Ble::startAdvertising();
+      settings.bleEnabled = true;  // it comes back at the next boot
+      settings.save();
+      Serial.println("ble: on");
+    } else {
+      Serial.println("ble: no memory for the stack");
+    }
+  } else if (!strcmp(line, "ble off")) {
+    Ble::end();
+    settings.bleEnabled = false;  // and it does not come back
+    settings.save();
+    Serial.println("ble: off");
+  } else if (!strcmp(line, "ble scan")) {
+    if (!Ble::started()) {
+      Serial.println("ble: off");
+    } else if (Ble::scanStart(5000)) {
+      Serial.println("ble: scanning 5 s");
+    } else {
+      Serial.println("ble: scan busy");
+    }
   } else if (!strcmp(line, "gallery")) {
     galleryScreen.open();
   } else if (!strcmp(line, "music")) {
@@ -850,7 +886,7 @@ static void appJson(const App &app, JsonObject out) {
       out["paused"] = WebService::musicIsPaused();
       out["index"] = musicScreen.index();
       out["count"] = WebService::musicCount();
-      out["title"] = WebService::musicTitle();
+      out["track"] = WebService::musicTitle();  // not "title": that is the app's name
       out["volume"] = settings.mp3Volume;
       break;
     case APP_GALLERY:

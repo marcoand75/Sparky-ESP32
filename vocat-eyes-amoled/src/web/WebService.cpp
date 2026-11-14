@@ -9,6 +9,7 @@
 #include <esp_heap_caps.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <uri/UriGlob.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <LittleFS.h>
@@ -1064,15 +1065,17 @@ static void handleApiAppCommand() {
   }
   String body = server->arg("plain");
   JsonDocument doc;
-  if (deserializeJson(doc, body)) {
-    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
-    return;
+  String action;
+  if (body.length()) {
+    if (deserializeJson(doc, body)) {
+      sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+      return;
+    }
+    action = doc["action"] | "";
   }
-  String action = doc["action"] | "";
-  if (!action.length()) {
-    sendJson(400, "{\"ok\":false,\"error\":\"missing action\"}");
-    return;
-  }
+  // No body (or no action): the default is "open", so a bare POST to /api/app/<id>
+  // is the shortest way to bring an app to the glass (that is what the web page uses).
+  if (!action.length()) action = "open";
   // "open" and "close" belong to the shell: it owns which app is in front.
   if (action == "open") {
     if (appOpen_) appOpen_(app->id);
@@ -1330,6 +1333,7 @@ static String settingsJson() {
   doc["audioEnabled"] = s.audioEnabled;
   doc["mp3Volume"] = s.mp3Volume;
   doc["csvLog"] = s.csvLog;
+  doc["bleEnabled"] = s.bleEnabled;
   String out;
   serializeJson(doc, out);
   return out;
@@ -3478,6 +3482,13 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/stream/audio", HTTP_POST, handleApiStreamAudio);
   server->on("/api/stream/audio", HTTP_GET, handleApiStreamAudio);
   server->on("/api/apps", handleApiApps);
+  server->on("/api/app", handleApiApps);
+  // The per-app routes: /api/app/<id>. The method is explicit: on(uri, fn) is
+  // HTTP_ANY, so a bare registration would swallow the POST and the command would
+  // never reach handleApiAppCommand. A glob (not a plain string) because WebServer
+  // matches URIs exactly: "/api/app/" alone would only match the literal path.
+  server->on(UriGlob("/api/app/*"), HTTP_GET, handleApiAppState);
+  server->on(UriGlob("/api/app/*"), HTTP_POST, handleApiAppCommand);
   // The glass, remotely: a screenshot and the input injection (the debug/verification
   // door of the API: the page can see what the device shows and click on it).
   server->on("/api/screen.bmp", handleApiScreenBmp);
@@ -3490,10 +3501,6 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/ble/scan", HTTP_GET, handleApiBleScan);
   server->on("/api/ble/inspect", HTTP_POST, handleApiBleInspect);
   server->on("/api/ble/inspect", HTTP_GET, handleApiBleInspect);
-  // The per-app routes: /api/app/<id> (GET and POST). The WebServer matches the
-  // longest prefix, so a single wildcard covers every app in the registry.
-  server->on("/api/app/", handleApiAppState);
-  server->on("/api/app/", HTTP_POST, handleApiAppCommand);
   server->on("/api/chat", HTTP_POST, handleApiChatSend);
   server->on("/api/chat", HTTP_GET, handleApiChatSend);
   server->on("/api/chat/status", handleApiChatStatus);

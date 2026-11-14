@@ -173,6 +173,9 @@ void parsePullUrl() {
 }  // namespace
 
 // ---- lifecycle -----------------------------------------------------------------------
+// Allocates the buffers only: the socket is created later (openServer), when the
+// network is up. A WiFiServer::begin() before the TCP/IP stack is initialized calls
+// lwip_socket() with no lwIP mutex and the device reboots (assert in sys_arch.c).
 void begin() {
   if (gState != State::OFF) return;
   gFrame = (uint16_t *)ps_malloc((size_t)SCREEN_W * SCREEN_H * 2);
@@ -184,14 +187,24 @@ void begin() {
     gState = State::ERROR;
     return;
   }
-  gSrv = new WiFiServer(8080);
-  gSrv->begin();
-  gSrv->setNoDelay(true);
   gState = State::IDLE;
   gFpsMark = millis();
-  Serial.printf("stream: ready on :8080/mjpe (internal %u, PSRAM %u)\n",
+  Serial.printf("stream: ready (internal %u, PSRAM %u, port when the link is up)\n",
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+// Creates the listening socket, once, when the TCP/IP stack is up. Returns false when
+// it is not (the caller retries on the next frame).
+bool openServer() {
+  if (gSrv) return true;
+  if (WiFi.status() != WL_CONNECTED) return false;
+  gSrv = new WiFiServer(8080);
+  if (!gSrv) return false;
+  gSrv->begin();
+  gSrv->setNoDelay(true);
+  Serial.printf("stream: listening on :8080 (local %s)\n", WiFi.localIP().toString().c_str());
+  return true;
 }
 
 void end() {
@@ -261,8 +274,9 @@ const char *url() { return gUrl; }
 bool pump(uint32_t nowMs) {
   if (gState == State::OFF) return false;
 
-  // Push mode: a source may connect at any time (cheap: the accept is non-blocking).
-  if (!gInValid && !gPull) acceptPush();
+  // Push mode: a source may connect at any time. The socket is created here, the
+  // first time the link is up (a WiFiServer before lwIP is running is a reboot).
+  if (!gInValid && !gPull && openServer()) acceptPush();
 
   if (!gInValid) {
     // Pull mode: connect once, with a deadline, and give up with a reason.
