@@ -64,6 +64,12 @@ void setAppJson(AppJsonFn fn);
 typedef void (*AppOpenFn)(uint8_t appId);
 typedef void (*AppCloseFn)();
 void setAppControl(AppOpenFn open, AppCloseFn close);
+// The player is wired early (setup) and the MP3 decoder task is created right there,
+// while the heap is still in one piece: after the web server has run, the largest free
+// block (30 KB on this board) is smaller than the decoder stack (34 KB) and the player
+// would not start at all. See musicTask().
+void attach(Player *player, Listener *listener);
+void musicWarm();
 void poll(Sensors *sensors, uint32_t nowMs);
 // Streams the active clip into the player queue; call every loop iteration.
 // Non-blocking: the Player task drains the queue and drives the I2S/PA.

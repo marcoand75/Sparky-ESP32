@@ -182,7 +182,7 @@ int DiagnosticsScreen::rowAt(float y) const {
 void DiagnosticsScreen::ensureCursorVisible() {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
-  const float room = (UiTheme::BOTTOM - 2.0f) - top;
+  const float room = (UiTheme::LIST_BOTTOM - 2.0f) - top;
   int perPage = (int)(room / pitch);
   if (perPage < 1) perPage = 1;
   if (cursor_ < scroll_) scroll_ = cursor_;
@@ -210,7 +210,7 @@ void DiagnosticsScreen::draw(Canvas &c, uint32_t nowMs) {
     int row = i - scroll_;
     if (row < 0) continue;
     float y = top + row * pitch;
-    if (y > UiTheme::BOTTOM - UiTheme::ROW_H) break;
+    if (y > UiTheme::LIST_BOTTOM - UiTheme::ROW_H) break;
     UiKit::statusRow(c, x, y, w, UiTheme::ROW_H, checks_[i].label, checks_[i].value, checks_[i].color, i == cursor_);
   }
 

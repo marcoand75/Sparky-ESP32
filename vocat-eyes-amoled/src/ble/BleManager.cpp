@@ -184,13 +184,17 @@ void inspectTask(void *arg) {
 bool begin() {
   if (gStarted) return gState != State::FAILED;
   gHeapBefore = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-  Serial.printf("ble: init (free internal heap %u, largest %u)\n", gHeapBefore,
-                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
-  // NimBLE needs one contiguous block for the controller and the host. The framebuffer
-  // is already in PSRAM, but the TLS-style fragmentation still bites: refuse to start
-    // rather than crash the boot.
-  if (gHeapBefore < 32000) {
-    Serial.printf("ble: not enough internal heap (%u < 32000), skipped\n", gHeapBefore);
+  // NimBLE needs one CONTIGUOUS block for the controller and the host. The free heap is
+  // the wrong number to look at: with 70 KB free and the largest block at 31 KB the init
+  // succeeds but the system is left unable to create the MP3 decoder task (34 KB of
+  // stack), which is exactly how "the player does not play" looked. The contiguous block
+  // is what matters, so the guard is on that: below 60 KB the radio is not worth the
+  // player, the photos and the TLS.
+  uint32_t largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  Serial.printf("ble: init (free internal heap %u, largest %u)\n", gHeapBefore, (unsigned)largest);
+  if (gHeapBefore < 32000 || largest < 60000) {
+    Serial.printf("ble: not enough contiguous internal heap (%u free, %u largest < 60000), skipped\n",
+                  gHeapBefore, (unsigned)largest);
     gState = State::FAILED;
     gHeapAfter = gHeapBefore;
     return false;

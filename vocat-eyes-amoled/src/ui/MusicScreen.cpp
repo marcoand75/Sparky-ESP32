@@ -519,19 +519,29 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
   const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
+  // The page, top to bottom (face units; the panel is 128 x 155.8 and the button bar
+  // starts at 89.9):
+  //   title       -24   TEXT_LG, one or two lines
+  //   cover       -10   52 FU = 150 px: the art is what the page is for
+  //   progress     48
+  //   times      52.5
+  //   volume       62
+  //   footer       82   (UiTheme::FOOTER_Y)
   const float titleY = headerEnd + 2.0f;                     // the song title, at the top
-  const float cov = 40.0f;                                   // the art, big: tap it for full screen
-  const float cy0 = -6.0f;                                   // the cover, under the title
-  const float py = 38.0f;                                    // progress, under the cover
-  const float vy = 52.0f;                                    // volume, clear of the times
+  const float cov = 52.0f;                                   // the art, big: tap it for full screen
+  const float cy0 = -10.0f;                                  // the cover, under the title
+  const float py = 48.0f;                                    // progress, under the cover
+  const float vy = 62.0f;                                    // volume, clear of the times
 
   if (full) {
     UiKit::beginPage(c);
     char counter[16];
     snprintf(counter, sizeof(counter), "%d/%d", count ? index_ + 1 : 0, count);
     UiKit::header(c, "MP3", counter);
-    c.thickLine(116.0f, headerEnd - 8.0f, 122.0f, headerEnd - 2.0f, 1.1f, Paint(UiTheme::MUTED));
-    c.thickLine(116.0f, headerEnd - 2.0f, 122.0f, headerEnd - 8.0f, 1.1f, Paint(UiTheme::MUTED));
+    // Close, top right but clear of the network badge (the header reserves its slot).
+    const float ch = headerEnd - 8.0f;
+    c.thickLine(ch - 3.0f, -37.0f, ch + 3.0f, -31.0f, 1.1f, Paint(UiTheme::MUTED));
+    c.thickLine(ch - 3.0f, -31.0f, ch + 3.0f, -37.0f, 1.1f, Paint(UiTheme::MUTED));
 
     ensureLoaded(nowMs);
 
@@ -551,8 +561,9 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
       while (*rest == ' ') rest++;
       snprintf(l2, sizeof(l2), "%.19s", rest);
     }
+    const float lh = Canvas::textHeight(UiTheme::TEXT_MD);
     c.text(x, titleY, l1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
-    if (l2[0]) c.text(x, titleY + 8.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+    if (l2[0]) c.text(x, titleY + lh + 1.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 
     // ---- cover: a tap here opens the full screen view
     if (gThumbValid) {
@@ -564,19 +575,19 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     }
 
     // ---- state and mode chip, next to the cover
-    const float tx = x + cov + 4.0f;
-    const char *state = playing ? (paused ? "pausa" : "play") : "stop";
-    c.text(tx, cy0 + 2.0f, state, UiTheme::TEXT_MD,
+    const float tx = x + cov + 5.0f;
+    const char *state = playing ? (paused ? "in pausa" : "in riproduzione") : "fermo";
+    c.text(tx, cy0 + 1.0f, state, UiTheme::TEXT_MD,
            Paint(playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED));
-    c.fillRoundRect(tx, cy0 + 14.0f, 56.0f, 12.0f, 3.0f, Paint(UiTheme::ROW));
-    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.0f, cy0 + 20.0f, 3.4f,
+    c.fillRoundRect(tx, cy0 + 10.0f, 57.0f, 13.0f, 3.0f, Paint(UiTheme::ROW));
+    UiKit::icon(c, shuffle_ ? UiKit::ICON_SHUFFLE : UiKit::ICON_MUSIC, tx + 7.5f, cy0 + 16.5f, 3.8f,
                 shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED);
-    c.text(tx + 13.0f, cy0 + 16.5f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
+    c.text(tx + 14.0f, cy0 + 13.0f, shuffle_ ? "CASUALE" : "LINEARE", UiTheme::TEXT_MD,
            Paint(shuffle_ ? UiTheme::ACCENT : UiTheme::MUTED));
 
     // ---- volume (its own, not the face one)
     c.text(x, vy, "VOL", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-    UiKit::bar(c, x + 14.0f, vy + 0.8f, w - 36.0f, 4.5f, vol / 100.0f, UiTheme::OK);
+    UiKit::bar(c, x + 14.0f, vy + 0.9f, w - 40.0f, 5.0f, vol / 100.0f, UiTheme::OK);
     char vt[8];
     snprintf(vt, sizeof(vt), "%d%%", vol);
     c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));

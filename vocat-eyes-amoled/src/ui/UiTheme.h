@@ -28,12 +28,22 @@ constexpr Rgb WARN = 0xFFB020;
 constexpr Rgb ERR = 0xFF4030;
 
 // ---- page geometry (face units) -----------------------------------------------------
+// BOTTOM is where the on-glass button bar starts (BTN_Y 100.5 - BTN_BAR_HEIGHT/2 10.6 =
+// 89.9), minus a hair: the pages may use every pixel above it. It used to be 66, which
+// left a dead band 23 FU tall at the bottom of every screen.
 constexpr float W = 128.0f;
 constexpr float TOP = -42.0f;    // first usable row of pixels
-constexpr float BOTTOM = 66.0f;   // last usable row: the button bar starts below
+constexpr float BOTTOM = 86.0f;   // last usable row: the button bar starts below
 constexpr float MARGIN = 6.0f;
 constexpr float HEADER_H = 16.0f;
-constexpr float FOOTER_Y = 60.0f;
+constexpr float FOOTER_Y = 82.0f;
+// A list may use every row above the footer: the footer is drawn after the page, so a
+// row that reaches it would be read as if it were part of the hint. (BOTTOM is the bar,
+// which is lower: it is for the page background, not for the rows.)
+constexpr float LIST_BOTTOM = FOOTER_Y - 4.0f;  // 78
+// The network badge lives in the top-right corner of every page (pushFrame draws it last):
+// the header reserves this much room on the right, so the badge never covers the counter.
+constexpr float BADGE_W = 13.0f;
 
 // ---- list rows ----------------------------------------------------------------------
 // ROW_H is the smallest comfortable target: 15.5 FU = 44.6 px. ROW_H_LG is used by

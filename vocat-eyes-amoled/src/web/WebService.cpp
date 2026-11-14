@@ -1568,10 +1568,48 @@ static TaskHandle_t gMusicTask = nullptr;
 // which hovers around 49 KB once the face and the display have taken their share.
 // 45 KB did not fit the free heap any more (the task never started: no play, no
 // cover, no duration). minimp3 + the 512-sample buffer + the I2S push need ~30 KB.
-static const uint32_t MUSIC_STACK = 34816;
+// 28 KB is the measured figure: with 34 KB and the stack canary the task reported
+// 9468 B left, i.e. 25348 B used, and 34 KB no longer fits the fragmented heap (30 KB in
+// one block). 28672 keeps a 3.3 KB margin and the task is created in setup, where the heap
+// is still whole, so this is the size that lets the player start at all.
+static const uint32_t MUSIC_STACK = 28672;
 
 static void musicTask(void *arg);
 static void musicTaskStart();
+// The decoder stops for the assistant (the TLS needs its room) and comes back on the next
+// play: the song is lost, the music is not (the phone ducks the music, the robot stops it).
+static void musicReleaseTask() {
+  if (!gMusicTask) return;
+  gMusicPlaying = false;
+  gMusicPaused = false;  // stopped, not paused: the UI must not offer "resume" for a dead task
+  for (int i = 0; i < 20 && gMusicName[0]; i++) delay(10);
+  TaskHandle_t t = gMusicTask;
+  gMusicTask = nullptr;
+  gMusicName[0] = 0;
+  vTaskDelete(t);  // the 28 KB of stack go back to the heap
+  Serial.println("music: decoder stopped (the assistant needs the room)");
+}
+// The decoder buffers live in PSRAM: 16 KB back to the internal heap. The decoder is
+// resident from the boot (see musicTask), and with these buffers internal the heap fell to
+// 33 KB with 17 KB in one block, so the TLS of the assistant could not start at all.
+static uint8_t *gInBuf = nullptr;
+static int16_t *gPcm = nullptr;
+static float *gMono = nullptr;
+static int16_t *gOutBuf = nullptr;
+static bool musicBufs() {
+  if (gInBuf) return true;
+  gInBuf = (uint8_t *)ps_malloc(8192);
+  gPcm = (int16_t *)ps_malloc(sizeof(int16_t) * MINIMP3_MAX_SAMPLES_PER_FRAME);
+  gMono = (float *)ps_malloc(sizeof(float) * 1152);
+  gOutBuf = (int16_t *)ps_malloc(sizeof(int16_t) * 512);
+  if (!gInBuf || !gPcm || !gMono || !gOutBuf) {
+    Serial.printf("music: no room for the decoder buffers (%p %p %p %p)\n", (void *)gInBuf, (void *)gPcm,
+                  (void *)gMono, (void *)gOutBuf);
+    return false;
+  }
+  Serial.println("music: decoder buffers in psram (16 KB back to the heap)");
+  return true;
+}
 static String gMusicCover;  // path of the extracted album cover ("" = none)
 
 // ---- the library: the MP3s of the SD card, shared by the web UI and the player ---
@@ -1620,9 +1658,10 @@ static void musScan() {
 static void stopMusicTask() {
   gMusicPlaying = false;
   gMusicCover = "";
-  for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task exit
+  for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task notice
   gMusicName[0] = 0;
-  gMusicTask = nullptr;
+  // The task is NOT deleted: it waits for the next song (see musicTask). Deleting it would
+  // put the player back at the mercy of the heap, and the next play would fail.
   // The MP3 had its own volume: the face gets the codec back.
   if (codec_) codec_->setVolume(readSettings().volume);
 }
@@ -1876,18 +1915,30 @@ static void musicTaskStart() {
 
 static void musicTask(void *arg) {
   (void)arg;
-  gMusicPosSec = 0;
-  gMusicDurSec = mp3DurationSec(gMusicPath);  // before opening: one handle at a time
-  gMusicTitle[0] = 0;
-  readId3Title(gMusicPath, gMusicTitle, sizeof(gMusicTitle));  // 8 KB, one time per song
-  File f = SD_MMC.open(gMusicPath);
-  if (!f || !player_) {
-    Serial.printf("music: cannot open %s\n", gMusicPath);
-    gMusicPlaying = false;
-    gMusicName[0] = 0;
-    vTaskDelete(nullptr);
-    return;
-  }
+  // ONE task for every song, created in setup while the heap is still in one piece: after
+  // the web server has run, the board has 68 KB free but the largest block is 30 KB, and
+  // the 34 KB stack of the decoder does not fit any more (the player silently did not
+  // start: "music: task create failed"). Here it waits for a song and costs nothing.
+  for (;;) {
+    if (!gMusicPlaying || !gMusicPath[0] || !player_) {
+      vTaskDelay(pdMS_TO_TICKS(30));
+      continue;
+    }
+    if (!musicBufs()) {  // the decoder buffers, in PSRAM: 16 KB back to the heap
+      gMusicPlaying = false;
+      continue;
+    }
+    gMusicPosSec = 0;
+    gMusicDurSec = mp3DurationSec(gMusicPath);  // before opening: one handle at a time
+    gMusicTitle[0] = 0;
+    readId3Title(gMusicPath, gMusicTitle, sizeof(gMusicTitle));  // 8 KB, one time per song
+    File f = SD_MMC.open(gMusicPath);
+    if (!f || !player_) {
+      Serial.printf("music: cannot open %s\n", gMusicPath);
+      gMusicPlaying = false;
+      gMusicName[0] = 0;
+      continue;
+    }
   // Album art: extracted here, off the HTTP handler. Reading a large ID3 tag
   // takes seconds on the one-bit SD bus, and it used to block the "Play"
   // request (and the face) for that whole time.
@@ -1917,14 +1968,16 @@ static void musicTask(void *arg) {
     }
   }
   // 8 KB: bigger buffers (16-32 KB) push the decoder task over the largest free
-  // internal block, and then the song does not start at all.
-  static uint8_t inBuf[8192];
-  static int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
-  static float mono[1152];
+  // internal block, and then the song does not start at all. They are allocated once, in
+  // PSRAM (musicBufs), so the 16 KB they cost are not taken from the internal heap.
+  uint8_t *inBuf = gInBuf;
+  int16_t *pcm = gPcm;
+  float *mono = gMono;
+  const size_t inBufSize = 8192;
   size_t bufLen = 0, bufPos = 0;
   uint64_t base = 0, k = 0;
   double step = 1.0;
-  static int16_t outBuf[512];
+  int16_t *outBuf = gOutBuf;
   uint32_t outN = 0;
   bool firstRead = true;
   uint32_t frames = 0, resync = 0;
@@ -1940,7 +1993,7 @@ static void musicTask(void *arg) {
     }
     if (bufPos >= bufLen) {
       uint32_t _ts = micros();
-      bufLen = f.read(inBuf, sizeof(inBuf));
+      bufLen = f.read(inBuf, inBufSize);
       Perf::add(Perf::S_SDREAD, micros() - _ts);
       bufPos = 0;
       if (bufLen == 0) break;
@@ -1964,7 +2017,7 @@ static void musicTask(void *arg) {
       memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
       bufLen -= bufPos;
       bufPos = 0;
-      size_t n = f.read(inBuf + bufLen, sizeof(inBuf) - bufLen);
+      size_t n = f.read(inBuf + bufLen, inBufSize - bufLen);
       if (n == 0) break;
       bufLen += n;
       continue;
@@ -1987,7 +2040,7 @@ static void musicTask(void *arg) {
       memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
       bufLen -= bufPos;
       bufPos = 0;
-      size_t n = f.read(inBuf + bufLen, sizeof(inBuf) - bufLen);
+      size_t n = f.read(inBuf + bufLen, inBufSize - bufLen);
       if (n == 0) break;
       bufLen += n;
     } else {
@@ -2036,13 +2089,15 @@ static void musicTask(void *arg) {
                 (unsigned long long)k);
   // gMusicPlaying is still true only when the file ran out: a stop() clears it
   // first, so this is how the player tells "track over" from "user stopped".
-  Serial.printf("music: stack left %u bytes\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+  Serial.printf("music: stack left %u of %u bytes\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+                (unsigned)MUSIC_STACK);
   bool ended = gMusicPlaying;
   gMusicPlaying = false;
   if (ended) gMusicEnded = true;
   gMusicName[0] = 0;
-  gMusicTask = nullptr;
-  vTaskDelete(nullptr);
+  // The task stays alive and waits for the next song: deleting it would make the next play
+  // depend on the heap again.
+  }
 }
 
 static bool musicPlay(const String &path, int vol) {
@@ -2726,6 +2781,18 @@ static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
 static Listener *listener_ = nullptr;
 
+// The player is wired early (setup) and the MP3 decoder task is created right there, while
+// the heap is still in one piece: see musicTask() for why this cannot wait for the first play.
+void WebService::attach(Player *p, Listener *l) {
+  player_ = p;
+  listener_ = l;
+}
+
+void WebService::musicWarm() {
+  musicTaskStart();
+}
+
+
 // The voice and the chat run in their own task, but only when they are used: the two
 // stacks are 44 KB of internal RAM, and Gemini Live cannot get its 30 KB contiguous
 // block while they are resident. Created on the first request and released by the loop
@@ -2765,6 +2832,11 @@ static void reapIdleTasks(uint32_t now) {
 
 static void voiceTaskStart() {
   if (gVoiceTask) return;
+  // The assistant needs the room the decoder holds: 22 KB of stack here and ~25 KB for the
+  // TLS do not fit in what is left (57 KB free, 30 KB in one block). The music stops for
+  // the conversation — like a telephone ducking the music — and the decoder is recreated on
+  // the next play (the stack is sized so that it fits in the fragmented heap too).
+  musicReleaseTask();
   if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 20480, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
     gVoiceTask = nullptr;
     Serial.println("voice: task create failed");
@@ -2774,6 +2846,7 @@ static void voiceTaskStart() {
 }
 static void chatTaskStart() {
   if (gChatTask) return;
+  musicReleaseTask();  // same reason as voiceTaskStart: the TLS needs the decoder's room
   if (xTaskCreatePinnedToCore(chatTask, "chat", 24576, nullptr, 1, &gChatTask, 1) != pdPASS) {
     gChatTask = nullptr;
     Serial.printf("chat: task create failed (heap %u)\n", (unsigned)esp_get_free_heap_size());

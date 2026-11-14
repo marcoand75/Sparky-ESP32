@@ -205,10 +205,12 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
 }
 
 void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
-  c.clear();
   if (!cfg_) return;
   bool flash = (flashItem_ >= 0 && (int32_t)(flashUntil_ - nowMs) > 0);
   // Static list: redraw only when the cursor, the page or a value flash changes.
+  // The check comes FIRST and returns WITHOUT touching the canvas: the old code cleared
+  // it before the check, so every frame that had nothing new pushed a blank page and the
+  // settings were visible only for the single frame in which something changed.
   if (drawn_ && dCursor_ == cursor_ && dPage_ == page_ && dFlash_ == flash) return;
   drawn_ = true;
   dCursor_ = cursor_;
@@ -219,7 +221,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
 
   // Keep the cursor on screen: the list scrolls by whole rows.
   int first = 0;
-  while (first < cursor_ && (kTop + (cursor_ - first) * kPitch + UiTheme::ROW_H) > UiTheme::BOTTOM - 2.0f) first++;
+  while (first < cursor_ && (kTop + (cursor_ - first) * kPitch + UiTheme::ROW_H) > UiTheme::LIST_BOTTOM) first++;
   scroll_ = first;
 
   const float x = UiTheme::MARGIN;
@@ -227,7 +229,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
 
   for (int i = scroll_; i < kRowCount; i++) {
     float y = kTop + (i - scroll_) * kPitch;
-    if (y > UiTheme::BOTTOM - 2.0f) break;
+    if (y > UiTheme::LIST_BOTTOM) break;
     if (kRows[i].item < 0) {
       // Category title: no card, small caps, an accent tick on the left.
       c.fillRoundRect(x + 1.0f, y + 2.0f, 1.4f, UiTheme::ROW_H - 4.0f, 0.7f, Paint(UiTheme::ACCENT, 0.7f));

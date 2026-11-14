@@ -391,7 +391,9 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   // The photo is full screen: the text and the buttons go on dark strips, so they
   // stay readable over any picture.
   c.fillRect(0.0f, VIEW_TOP_FU, UiTheme::W, 19.5f, Paint(UiTheme::BG, 0.80f));
-  c.fillRect(0.0f, 88.0f, UiTheme::W, 23.0f, Paint(UiTheme::BG, 0.80f));
+  // The bottom strip stops above the button bar (89.9 FU): it used to run to 111 and the
+  // footer was drawn at 104, i.e. behind the three buttons.
+  c.fillRect(0.0f, 74.0f, UiTheme::W, Canvas::fromPxY(SCREEN_H) - 74.0f, Paint(UiTheme::BG, 0.80f));
   UiKit::header(c, "FOTO", counter);
 
   // Filename and zoom, just above the button bar.
@@ -401,8 +403,8 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   } else {
     snprintf(bar, sizeof(bar), "-");
   }
-  c.text(UiTheme::MARGIN, 90.0f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  c.text(UiTheme::MARGIN, 76.5f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   // The same footer as every other page, on the dark strip at the bottom (the photo is
   // full screen: the hint goes where it stays readable).
-  UiKit::footer(c, "ok: slideshow  -  tap: zoom", 104.0f);
+  UiKit::footer(c, "ok: slideshow  -  tap: zoom", 83.0f);
 }

@@ -17,12 +17,20 @@ void header(Canvas &c, const char *title, const char *right) {
   // Accent tab on the left: the visual "you are here" mark of every page.
   c.fillRoundRect(UiTheme::MARGIN, y + 4.0f, 2.0f, UiTheme::HEADER_H - 8.0f, 1.0f, Paint(UiTheme::ACCENT));
 
+  // The type scale is 2.875 px per dot: TEXT_MD is 20 px tall (17 px per character), so
+  // "IMPOSTAZIONI" is already 207 px of the 368 available. TEXT_LG (40 px tall, 34 px per
+  // character) is for a two-character word, not for a title: at TEXT_LG the long titles
+  // ran off the glass. The title stays at TEXT_MD, and the size comes from the page
+  // (the cover, the rows), not from the font.
   const float th = Canvas::textHeight(UiTheme::TEXT_MD);
   const float ty = y + (UiTheme::HEADER_H - th) * 0.5f;
   c.text(UiTheme::MARGIN + 17.0f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   if (right && right[0]) {
+    // The right-hand text stops before the badge slot: the network glyph is drawn after
+    // the page (pushFrame), so anything here would be hidden behind it.
     float w = Canvas::textWidth(right, UiTheme::TEXT_MD);
-    c.text(UiTheme::W - UiTheme::MARGIN - w, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+    c.text(UiTheme::W - UiTheme::MARGIN - UiTheme::BADGE_W - w, ty, right, UiTheme::TEXT_MD,
+           Paint(UiTheme::MUTED));
   }
 }
 
@@ -152,21 +160,24 @@ static void rowBase(Canvas &c, float x, float y, float w, float h, bool selected
 }
 
 void listRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value, bool selected,
-             int iconId, Rgb valueColor, float alpha) {
+             int iconId, Rgb valueColor, float alpha, int textScale) {
   rowBase(c, x, y, w, h, selected, alpha);
   const float cy = y + h * 0.5f;
-  const float r = h * 0.26f;
+  const float r = h * 0.30f;
   const float iconCx = x + 5.5f + r;
   icon(c, iconId, iconCx, cy, r, selected ? UiTheme::ACCENT : UiTheme::MUTED, alpha);
 
-  const float th = Canvas::textHeight(UiTheme::TEXT_MD);
+  const float th = Canvas::textHeight(textScale);
   const float ty = cy - th * 0.5f;
+  // The title is centred on the row: at TEXT_LG it is 14 px tall in a 19 FU row and the
+  // old "cy - h/2" would put its feet below the card.
   const float tx = iconCx + r + 3.5f;
-  c.text(tx, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT, alpha));
+  c.text(tx, ty, title, textScale, Paint(UiTheme::TEXT, alpha));
 
   if (value && value[0]) {
     float vw = Canvas::textWidth(value, UiTheme::TEXT_MD);
-    c.text(x + w - 4.0f - vw, ty, value, UiTheme::TEXT_MD, Paint(valueColor, alpha));
+    float vh = Canvas::textHeight(UiTheme::TEXT_MD);
+    c.text(x + w - 4.0f - vw, cy - vh * 0.5f, value, UiTheme::TEXT_MD, Paint(valueColor, alpha));
   }
 }
 

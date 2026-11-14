@@ -43,8 +43,12 @@ void footer(Canvas &c, const char *hint = nullptr, float y = UiTheme::FOOTER_Y);
 void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alpha = 1.0f);
 
 // One row of a list. `selected` paints the cursor; `value` is right-aligned.
+// `textScale` is the type scale of the title: TEXT_MD for the dense lists (settings,
+// diagnostics), TEXT_LG for the launcher, where there are few entries and the eye wants
+// a word, not a line of 7-pixel type.
 void listRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value,
-             bool selected, int icon, Rgb valueColor = UiTheme::ACCENT, float alpha = 1.0f);
+             bool selected, int icon, Rgb valueColor = UiTheme::ACCENT, float alpha = 1.0f,
+             int textScale = UiTheme::TEXT_MD);
 
 // Row with a status dot instead of an icon (diagnostics, statuses).
 void statusRow(Canvas &c, float x, float y, float w, float h, const char *title, const char *value,

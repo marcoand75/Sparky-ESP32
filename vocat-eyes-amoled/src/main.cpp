@@ -941,9 +941,10 @@ static void appJson(const App &app, JsonObject out) {
   }
   switch (app.id) {
     case APP_MUSIC:
-      out["state"] = WebService::musicIsPlaying() ? "playing"
-                       : WebService::musicIsPaused() ? "paused"
-                                                     : "stopped";
+      // Paused first: "playing" is true while the decoder holds the song, paused or not.
+      out["state"] = WebService::musicIsPaused() ? "paused"
+                       : WebService::musicIsPlaying() ? "playing"
+                                                      : "stopped";
       out["playing"] = WebService::musicIsPlaying();
       out["paused"] = WebService::musicIsPaused();
       out["index"] = musicScreen.index();
@@ -1037,6 +1038,12 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   Net::begin();  // the network service: it owns the link, the retry and the badge
+  // The player is wired and the MP3 decoder task is created here, before the web server
+  // and the streaming: at this point the heap is still in one piece (53 KB in one block)
+  // and the 34 KB stack of the decoder fits. Later the board has 68 KB free but only 30 KB
+  // contiguous, and the player would not start at all.
+  WebService::attach(&player, &listener);
+  WebService::musicWarm();
   // BLE last: NimBLE takes internal RAM for the controller, and it must not compete
   // with the framebuffer or the I2S DMA. It is off unless the user turns it on (a
   // phone connecting is a debug/verification door, not a default).

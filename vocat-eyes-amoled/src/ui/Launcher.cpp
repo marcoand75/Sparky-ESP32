@@ -77,7 +77,7 @@ int Launcher::rowAt(float x, float y) const {
 void Launcher::ensureCursorVisible() {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
-  const float room = (UiTheme::BOTTOM - 2.0f) - top;
+  const float room = (UiTheme::LIST_BOTTOM - 2.0f) - top;
   int perPage = (int)(room / pitch);
   if (perPage < 1) perPage = 1;
   if (cursor_ < scroll_) scroll_ = cursor_;
@@ -145,9 +145,12 @@ void Launcher::draw(Canvas &c, uint32_t nowMs) {
     int row = seen - scroll_;
     if (row < 0) continue;
     float y = top + row * pitch;
-    if (y > UiTheme::BOTTOM - UiTheme::ROW_H_LG) break;
+    if (y > UiTheme::LIST_BOTTOM - UiTheme::ROW_H_LG) break;
     bool selected = (seen == cursor_);
-    UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, apps[i].title, nullptr, selected, apps[i].icon);
+    // The row is 19 FU (55 px) and the name is 20 px: the icon is what carries the
+    // identity, so it gets the room the text does not need.
+    UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, apps[i].title, nullptr, selected, apps[i].icon,
+                   UiTheme::ACCENT, 1.0f, UiTheme::TEXT_MD);
   }
 
   UiKit::footer(c, "tap: apri");
