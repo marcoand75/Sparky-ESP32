@@ -29,9 +29,10 @@ void Settings::save() const { Serial.println("settings: saved (emulator: in memo
 #include <Preferences.h>
 
 void Settings::load() {
-  // The defaults are the struct's own initialisers: Config::load() starts from a
-  // fresh Settings, so a key missing from both NVS and the SD keeps its default
-  // instead of whatever the previous load left in RAM.
+  // Back to the compiled defaults first: Config::load() overlays NVS and the SD on top
+  // of what it is given, so without this a second load (the web settings reload) would
+  // keep the previous values for every key that is missing from both stores.
+  *this = Settings();
   Config::load(*this);
 }
 
@@ -255,6 +256,7 @@ Rgb SettingsScreen::valueColor(int item, const char *v) const {
   if (item == flashItem_ && (int32_t)(flashUntil_ - millis()) > 0) return UiTheme::ACCENT;
   if (item == WAKE || item == SOUNDS || item == AUTONOMOUS || item == IMU || item == AUDIO || item == CSV)
     return strcmp(v, "yes") ? UiTheme::MUTED : UiTheme::OK;
+  if (item == BLE) return strcmp(v, "on") ? UiTheme::MUTED : UiTheme::OK;
   if (item == WIFI) return wifiOk_ ? UiTheme::OK : UiTheme::WARN;
   return UiTheme::TEXT;
 }
