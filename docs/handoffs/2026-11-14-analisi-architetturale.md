@@ -304,3 +304,55 @@ POST /api/app/<id>[?cmd=..&arg=n]
 
 `state` è la parola che dice cosa fa la pagina: `closed`, `playing`, `paused`, `stopped`,
 `slideshow`, `photo`, `busy`, `idle`, `launcher`, `setup`, `open`. |
+## 10. Player, heap e layout (2026-11-14, secondo giro)
+
+### Il player non partiva affatto
+`music: task create failed (heap ..., largest 31732)`: il task di decodifica (34 KB di stack)
+veniva creato al primo "play", quando l'heap interno è già frammentato (68 KB liberi, 30 KB
+nel blocco più grande). Ora:
+
+- il task è **creato nel setup** (`WebService::attach` + `musicWarm`), dove l'heap è ancora
+  intero (53 KB in un blocco), ed è **uno per ogni brano**: aspetta `gMusicPlaying` invece di
+  uscire (`stopMusicTask` non lo cancella più);
+- i buffer del decoder (`inBuf`, `pcm`, `mono`, `outBuf`, 16 KB) sono in **PSRAM**: l'heap
+  interno passa da 33 KB/17 KB a 80 KB/39 KB liberi;
+- `MUSIC_STACK` 34816 → **28672**: con il canary la misura è 25348 B usati (9468 liberi su
+  34816), e 34 KB non entra più nel blocco frammentato. Il canary ha subito respinto un
+  tentativo a 20 KB (`Stack canary watchpoint triggered`);
+- `musicReleaseTask()`: il decoder viene **cancellato quando parte l'assistente** (22 KB di
+  stack vocale + TLS non ci stanno insieme) e ricreato al play successivo.
+
+### Pagine: quattro bug di disegno
+- **Impostazioni vuote**: `draw()` faceva `c.clear()` *prima* del controllo "nulla è
+  cambiato" e poi usciva: ogni frame pushava una pagina bianca e la lista appariva solo nel
+  frame in cui qualcosa cambiava.
+- **Il badge di rete copriva il testo a destra dell'header** (il contatore `n/tot`, la X di
+  chiusura del player) su ogni pagina: l'header ora riserva `BADGE_W` (13 FU) e il badge
+  tiene l'angolo.
+- **Il footer della galleria era a 104 FU**, cioè dietro i tre tasti (la barra parte a 89.9):
+  la striscia è 74..111 e l'hint è a 83.
+- **BOTTOM era 66** mentre la barra parte a 89.9: 23 FU morti in fondo a ogni pagina. Ora
+  `BOTTOM = 86`, `FOOTER_Y = 82` e le liste si fermano a `LIST_BOTTOM` (78), così una riga non
+  viene mai letta come parte dell'hint (le impostazioni passano da 4 a 6 righe, il launcher
+  da 4 a 5).
+
+### Player: gerarchia visiva
+Cover 40 → 52 FU, titolo su due righe, stato in italiano ("in riproduzione", "in pausa",
+"fermo"), progresso/tempi/volume distribuiti sulla pagina invece che nel primo terzo.
+
+### BLE
+Il guard è sul **blocco contiguo** (60 KB), non sul totale libero: con 70 KB liberi e 31 KB in
+un blocco l'init riusciva e lasciava la scheda incapace di far partire il decoder.
+
+### Verifica
+- Build OK (RAM 48.9%, Flash 37.0%), boot `5/5` puliti.
+- Player: play/pause/next, `pos 30/188 s`, titolo ID3 "Bancomat", cover estratta.
+- Foto: 64 immagini, `index/count`, foto a tutto schermo.
+- API: `/api/app/<id>` con `state` per ogni app (`playing`, `photo`, `closed`, ...).
+- Screenshot: `temp/shots/*.png` (una per pagina, intera e a metà risoluzione).
+
+### Resta aperto
+- L'APR (assistente) parte e la TTS parte, ma il giro completo (~25 s) è ancora al limite:
+  con il decoder residente la TLS passa solo perché il decoder viene rilasciato; se il brano
+  era in riproduzione si interrompe.
+- P9 (`SdMutex`), P8 (heap/TLS), P6 (emulatore) restano le voci aperte del piano.
