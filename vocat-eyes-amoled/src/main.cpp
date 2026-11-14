@@ -650,6 +650,7 @@ static void appOpenMusic() { musicScreen.open(); }
 static void appCloseMusic() {
   musicScreen.close();  // stops the song
   musicScreen.release();
+  WebService::musicRelease();  // the decoder is a resource of the player: 22 KB back
 }
 static void appUpdateMusic(const SensorState &s, uint32_t now) { musicScreen.update(s, now); }
 static void appDrawMusic(Canvas &c, uint32_t now) { musicScreen.draw(c, now); }
@@ -761,7 +762,6 @@ static void pushFrame(Canvas &c) {
   NetBadge::draw(c, UiTheme::W - UiTheme::MARGIN, UiTheme::TOP, millis());
   NetActivity::draw(c, millis());
   lcd.push(c);
-  c.endFrame();  // the frame is on the glass: the next one only sends what changes
   Perf::add(Perf::S_PUSH, micros() - t);
   Perf::tick(millis());
 }
@@ -1045,12 +1045,9 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   Net::begin();  // the network service: it owns the link, the retry and the badge
-  // The player is wired and the MP3 decoder task is created here, before the web server
-  // and the streaming: at this point the heap is still in one piece (53 KB in one block)
-  // and the 34 KB stack of the decoder fits. Later the board has 68 KB free but only 30 KB
-  // contiguous, and the player would not start at all.
+  // The player is wired here; the decoder task is created on the first play, not at boot:
+  // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
   WebService::attach(&player, &listener);
-  WebService::musicWarm();
   // BLE last: NimBLE takes internal RAM for the controller, and it must not compete
   // with the framebuffer or the I2S DMA. It is off unless the user turns it on (a
   // phone connecting is a debug/verification door, not a default).
@@ -1482,7 +1479,10 @@ void loop() {
       uint32_t _pd = micros();
       app->onDraw(canvas, now);
       Perf::add(Perf::S_DRAW, micros() - _pd);
-      drawTouchButtons(canvas, btn, true, app->playerBar, WebService::musicIsPlaying());
+      // The gallery full screen (a double tap) takes the whole glass: the bar goes too, or
+      // the photo would have three buttons on top of it.
+      bool bar = !((app->id == APP_GALLERY) && galleryScreen.fullScreen());
+      drawTouchButtons(canvas, btn, bar, app->playerBar, WebService::musicIsPlaying());
       pushFrame(canvas);
       if (app->frameMs) nextFrame = now + app->frameMs;  // the budget of the page (player 25 fps, gallery 30 fps)
       updateBacklight(s);

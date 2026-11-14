@@ -33,6 +33,8 @@ class GalleryScreen {
   int cursor() const { return index_; }
   int count() const { return count_; }
   bool slideshow() const { return slide_; }
+  bool fullScreen() const { return full_; }  // the photo is the whole glass (a double tap)
+  void setFull(bool on) { full_ = on; drawn_ = false; }
 
  private:
   static const int MAXF = 64;
@@ -63,9 +65,11 @@ class GalleryScreen {
   bool failed_ = false;
   uint32_t lastAdvance_ = 0;
   bool dragging_ = false;
+  bool full_ = false;           // full screen: no strips, no header, no bar
   float dragX_ = 0.0f, dragY_ = 0.0f;
   bool drawn_ = false;        // the page does not move: no redraw, no push
   int dIndex_ = -1, dCount_ = -1, dFailed_ = -1;
+  bool dFull_ = false;
   float dZoom_ = -1.0f, dPanX_ = 0.0f, dPanY_ = 0.0f;
   uint32_t lastTap_ = 0;   // double tap: zoom
   float tapX_ = 0.0f, tapY_ = 0.0f;

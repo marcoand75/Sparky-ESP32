@@ -73,20 +73,11 @@ void Canvas::touchAll() {
   for (int i = 0; i < TILES; i++) now_[i] = prev_[i] = 0x7FFF;
 }
 
-void Canvas::endFrame() {
-  // What has just been drawn is what the glass shows: it becomes the reference for the
-  // next frame, and the "drawn this frame" set starts empty.
-  for (int i = 0; i < TILES; i++) {
-    prev_[i] = now_[i];
-    now_[i] = 0;
-  }
-}
-
 void Canvas::clear() {
   if (!fb_ && !begin()) return;
   for (int ty = 0; ty < TILES_H; ty++) {
     uint16_t m = now_[ty];
-    prev_[ty] = m;
+    prev_[ty] = m;  // the tiles that had content must be sent as black
     now_[ty] = 0;
     if (!m) continue;
     int tx = 0;

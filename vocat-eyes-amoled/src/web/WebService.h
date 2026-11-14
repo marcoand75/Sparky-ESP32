@@ -69,7 +69,10 @@ void setAppControl(AppOpenFn open, AppCloseFn close);
 // block (30 KB on this board) is smaller than the decoder stack (34 KB) and the player
 // would not start at all. See musicTask().
 void attach(Player *player, Listener *listener);
+// The decoder task is a resource of the player: created on the first play, released when
+// the app closes (or when the assistant needs the room). See musicTask().
 void musicWarm();
+void musicRelease();
 void poll(Sensors *sensors, uint32_t nowMs);
 // Streams the active clip into the player queue; call every loop iteration.
 // Non-blocking: the Player task drains the queue and drives the I2S/PA.

@@ -83,13 +83,14 @@ class Canvas {
   const uint16_t *pixels() const { return fb_; }
   uint16_t *pixels() { return fb_; }
 
-  // Tiles that may differ from the frame before: bit x of row y.
+  // Tiles that must go to the glass: the ones touched by this frame or by the previous one.
+  // This is the semantics that works: clear() moves the set back (the tiles that had
+  // content must be sent as black) and a tile touched this frame is sent even if its
+  // content was already there.
+  // A partial diff (XOR with what is on the glass) was tried twice and both times the
+  // animations left trails on the panel: it is 4x cheaper (30 ms of push become 8) but the
+  // risk is not worth it — the glass must never show a frame that was not drawn.
   uint16_t changedTiles(int tileRow) const { return (uint16_t)(now_[tileRow] | prev_[tileRow]); }
-  // The frame has been sent: what was drawn is now "the frame before". Without this the
-  // history only moved in clear(), so a page that does not clear (the launcher, the
-  // settings, the player) kept every tile "changed" forever and the panel was rewritten
-  // whole 20 times a second: 38 ms of the 50 ms frame, measured.
-  void endFrame();
   // Forget the history: every tile counts as changed once.
   void touchAll();
 

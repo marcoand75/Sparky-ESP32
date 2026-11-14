@@ -12,7 +12,7 @@
 #define PIN_LCD_SDIO2     6
 #define PIN_LCD_SDIO3     7
 // No separate RST pin (handled by PMU or not needed for CO5300)
-#define LCD_QSPI_HZ    40000000
+#define LCD_QSPI_HZ    80000000
 #define LCD_WIDTH         368
 #define LCD_HEIGHT        448
 #define LCD_ROTATION       0   // 0..3 - the panel is used in its native orientation

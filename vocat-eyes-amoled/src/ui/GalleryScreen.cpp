@@ -327,11 +327,18 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
   // A tap on the photo: the first of a double tap zooms, a single one goes to the
   // next picture. The single tap waits 300 ms, so the two never fight.
   if (s.gesture == G_TAP) {
-    if (tapPending_ && (uint32_t)(nowMs - tapAt_) <= 300 && fabsf(s.gestureX - tapX_) < 8.0f &&
+    // Full screen: the first tap leaves it (there is nothing else to do with a tap).
+    if (full_) {
+      tapPending_ = false;
+      setFull(false);
+      return;
+    }
+    if (tapPending_ && (uint32_t)(nowMs - tapAt_) <= 400 && fabsf(s.gestureX - tapX_) < 8.0f &&
         fabsf(s.gestureY - tapY_) < 8.0f) {
       tapPending_ = false;
-      zoom_ = (zoom_ > 1.01f) ? 1.0f : 2.5f;
-      clampPan();
+      // The double tap is the full screen (not a 2.5x zoom: the whole point is to see the
+      // photo with nothing on top of it). A second double tap comes back.
+      setFull(true);
     } else {
       tapPending_ = true;
       tapAt_ = nowMs;
@@ -339,7 +346,7 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
       tapY_ = s.gestureY;
     }
   }
-  if (tapPending_ && (uint32_t)(nowMs - tapAt_) > 300) {
+  if (tapPending_ && (uint32_t)(nowMs - tapAt_) > 400) {
     tapPending_ = false;
     next();
   }
@@ -354,7 +361,7 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   // QSPI push has no dirty rows to send. Without this the glass cleared and blitted
   // 120k pixels 20 times a second for nothing (draw 35 ms, push 27 ms, 13 fps).
   bool changed = !drawn_ || dIndex_ != index_ || dCount_ != count_ || dFailed_ != (int)failed_ ||
-                 dZoom_ != zoom_ || dPanX_ != panX_ || dPanY_ != panY_;
+                 dZoom_ != zoom_ || dPanX_ != panX_ || dPanY_ != panY_ || dFull_ != full_;
   if (!changed) return;
   drawn_ = true;
   dIndex_ = index_;
@@ -363,6 +370,7 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   dZoom_ = zoom_;
   dPanX_ = panX_;
   dPanY_ = panY_;
+  dFull_ = full_;
   UiKit::beginPage(c);
 
   if (loaded_) {
@@ -385,6 +393,10 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
     if (count_ == 0) c.textCentered(UiTheme::W * 0.5f, 34.0f, "/voki/photos", UiTheme::TEXT_MD,
                                     Paint(UiTheme::MUTED, 0.8f));
   }
+
+  // Full screen: the photo is the whole glass, no strip, no header, no hint (the shell
+  // hides the three buttons too — see the loop). A double tap toggles it.
+  if (full_) return;
 
   char counter[16];
   snprintf(counter, sizeof(counter), "%d/%d", count_ ? index_ + 1 : 0, count_);

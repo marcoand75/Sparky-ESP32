@@ -1590,9 +1590,9 @@ static TaskHandle_t gMusicTask = nullptr;
 // cover, no duration). minimp3 + the 512-sample buffer + the I2S push need ~30 KB.
 // 28 KB is the measured figure: with 34 KB and the stack canary the task reported
 // 9468 B left, i.e. 25348 B used, and 34 KB no longer fits the fragmented heap (30 KB in
-// one block). 28672 keeps a 3.3 KB margin and the task is created in setup, where the heap
-// is still whole, so this is the size that lets the player start at all.
-static const uint32_t MUSIC_STACK = 28672;
+// one block). With mp3dec_t moved to a static the usage drops by 6.7 KB, so 22528 keeps a 3.4 KB
+// margin and the task fits in the fragmented heap (30 KB in one block): the player can be\n// created on the first play and released when the app closes, like any other resource.
+static const uint32_t MUSIC_STACK = 22528;
 
 static void musicTask(void *arg);
 static void musicTaskStart();
@@ -1973,7 +1973,11 @@ static void musicTask(void *arg) {
     }
   }
   Serial.printf("music: duration ~%u s\n", (unsigned)gMusicDurSec);
-  mp3dec_t dec;
+  // The decoder context is 6.7 KB (mdct_overlap + qmf_state): on the stack it was the
+  // reason the task needed 34 KB, and 34 KB stopped fitting the fragmented heap. As a
+  // static it costs the same RAM but the task's stack drops to ~19 KB, which fits where
+  // the player has to be created.
+  static mp3dec_t dec;
   mp3dec_init(&dec);
   // Skip an ID3v2 tag at the start (the low-level decoder expects raw frames).
   {
@@ -2810,6 +2814,12 @@ void WebService::attach(Player *p, Listener *l) {
 
 void WebService::musicWarm() {
   musicTaskStart();
+}
+
+// The decoder is a resource of the player: the app releases it when it closes, so the
+// 22 KB of stack go back to the heap for whoever needs them next (the TLS, the photos).
+void WebService::musicRelease() {
+  musicReleaseTask();
 }
 
 
