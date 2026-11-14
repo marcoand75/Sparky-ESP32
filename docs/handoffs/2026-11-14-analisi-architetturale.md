@@ -356,3 +356,49 @@ un blocco l'init riusciva e lasciava la scheda incapace di far partire il decode
   con il decoder residente la TLS passa solo perché il decoder viene rilasciato; se il brano
   era in riproduzione si interrompe.
 - P9 (`SdMutex`), P8 (heap/TLS), P6 (emulatore) restano le voci aperte del piano.
+
+## 11. Settimo giro: prestazioni misurate e pagine (2026-11-14)
+
+### Strumento: `/api/perf`
+Restituisce fps, media/max per stadio (sensors, brain, face, web, push, decode, draw), heap,
+blocco più grande e PSRAM. Serve perché il seriale, se non drenato, **bloccava il loop per
+1.4-4 s** (misurato): `Serial.setTxTimeoutMs(0)` e il monitor non cambia più la velocità.
+
+### Misure (dopo)
+| pagina | fps | push | heap | largest |
+|---|---|---|---|---|
+| faccia | 20 | 21 ms | 88 KB | 45 KB |
+| launcher | 30 | 15 ms | 88 KB | 45 KB |
+| galleria | 30 | 15 ms | 88 KB | 47 KB |
+| player | 24 | 22 ms | 50 KB | 31 KB |
+
+Il decoder è ora una **risorsa del player**: `mp3dec_t` fuori dallo stack, `MUSIC_STACK` 22 KB,
+creato al primo play e rilasciato alla chiusura dell'app (o quando serve all'assistente).
+A riposo l'heap passa da 65/31 KB a **88/45 KB**.
+
+QSPI da 40 a **80 MHz**: push 27 → 21 ms.
+
+### Il tile-diff parziale non si può fare (due tentativi)
+`endFrame()` + XOR (30 ms → 8 ms di push) lasciava **scie** sul vetro: `clear()` deve
+cancellare ciò che l'ultimo frame ha disegnato, e il modello XOR lo dimenticava. Tornati alla
+semantica originale ("toccato in questo frame o nel precedente"): il vetro non mostra mai un
+frame non disegnato. È la scelta giusta: la correttezza prima dei fps.
+
+### Pagine
+- **Player**: play/pausa/next, `pos 30/188 s`, titolo ID3, cover in riproduzione (prima
+  appariva solo in pausa: `ensureLoaded` marcava "fatto" anche quando la lettura SD falliva),
+  **tap sulla cover → schermo intero** con **equalizzatore** (lo spettro era disegnato con
+  `sy*FU_PX` invece di `toPxY(sy)`: finiva sopra la copertina, e a 83..111 era dietro i tasti).
+- **Galleria**: 64 foto, **doppio tap = schermo intero** (finestra 300 → 400 ms: la misura
+  dava 302 ms con la latenza di iniezione), un tap esce, lo zoom con UP/DOWN risponde.
+- **Impostazioni**: la riga del volume cambia e salva (20 → 30 con OK, verificato su SD e NVS).
+- **Info**: pagina leggibile (etichette MUTED, valori OK).
+- **Launcher/diag/assistente**: disegnano e rispondono.
+
+### Resta aperto
+- **Stream video**: la connessione al sorgente funziona, ma `http://85.8.92.1/record/current.jpg`
+  è un **singolo JPEG**, non un multipart/x-mixed-replace: il parser MJPEG non riceve frame.
+  Per una webcam "snapshot" serve una modalità a polling (riconnessione periodica).
+- **Assistente**: il grosso del giro (TTS + LLM) è ancora ~25 s e con il player in riproduzione
+  il brano si interrompe (il decoder cede l'heap).
+- P9 (`SdMutex`), P6 (emulatore).
