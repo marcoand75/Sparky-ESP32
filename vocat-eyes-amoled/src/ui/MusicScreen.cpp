@@ -429,31 +429,31 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
     return;
   }
 
-  // The cover goes full screen (the spectrogram starts with it). The rectangle is the one
-  // the page draws (x 6..58, y -8..44): it used to be x 6..46, y -6..34, i.e. the old
-  // 40 FU cover at -6, so a tap on most of the art did nothing.
-  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::MARGIN + 52.0f && s.gestureY >= -8.0f &&
+  // Close (the cross in the header): the far right belongs to the counter, the glyph
+  // lives in the gap between the title and it (72 FU +- 6).
+  if (s.gestureX >= 66.0f && s.gestureX <= 79.0f && s.gestureY >= UiTheme::TOP &&
+      s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
+    close();
+    return;
+  }
+  // The mode chip sits inside the body area, so it is tested first.
+  const float chipX = 63.0f;  // where the page draws it (x + cover + 5)
+  const float chipY = 0.0f;
+  if (s.gestureX >= chipX && s.gestureX <= chipX + 57.0f && s.gestureY >= chipY && s.gestureY <= chipY + 13.0f) {
+    setShuffle(!shuffle_);
+    return;
+  }
+
+  // The full screen cover (with the live spectrogram): anywhere in the player body, the
+  // art or the space beside it — "a tap on the picture or anywhere else" as the glass
+  // reads. The header, the chip and the bottom bar are the only places that do not.
+  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::W - UiTheme::MARGIN && s.gestureY >= -8.0f &&
       s.gestureY <= 44.0f) {
     coverFull_ = true;
     coverDrawn_ = false;
     drawn_ = false;
     ensureBig();
     return;
-  }
-
-  // Close (the cross in the header) and the mode chip are the two controls of
-  // this page: everything else is the three on-glass buttons.
-  // The cross lives in the gap between the title and the counter (72 FU +- 6): the far
-  // right is the counter's, and the old glyph there was drawn under "1/62".
-  if (s.gestureX >= 66.0f && s.gestureX <= 79.0f && s.gestureY >= UiTheme::TOP &&
-      s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
-    close();
-    return;
-  }
-  const float chipX = 63.0f;  // where the page draws it (x + cover + 5)
-  const float chipY = 0.0f;
-  if (s.gestureX >= chipX && s.gestureX <= chipX + 57.0f && s.gestureY >= chipY && s.gestureY <= chipY + 13.0f) {
-    setShuffle(!shuffle_);
   }
 }
 
