@@ -227,11 +227,15 @@ static int jpgOffX = 0, jpgOffY = 0;
 
 static int jpegDraw(JPEGDRAW *pDraw) {
   if (!jpgFrame) return 0;
+  // pDraw->x/y are already absolute: JPEGDEC sets them from iXOffset/iYOffset passed to
+  // decode(). Adding jpgOffX/jpgOffY here shifted every photo by its own letterbox
+  // offset (a 2560x1440 shot moved 24 px right and 134 px down), so most of the frame
+  // stayed black and only a slice near the bottom showed.
   for (int j = 0; j < pDraw->iHeight; j++) {
-    int yy = jpgOffY + pDraw->y + j;
+    int yy = pDraw->y + j;
     if (yy < 0 || yy >= SCREEN_H) continue;
     for (int i = 0; i < pDraw->iWidth; i++) {
-      int xx = jpgOffX + pDraw->x + i;
+      int xx = pDraw->x + i;
       if (xx < 0 || xx >= SCREEN_W) continue;
       jpgFrame[yy * SCREEN_W + xx] = pDraw->pPixels[j * pDraw->iWidth + i];
     }

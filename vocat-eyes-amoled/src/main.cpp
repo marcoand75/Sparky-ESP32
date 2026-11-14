@@ -750,6 +750,11 @@ static void closeAllApps() {
 }
 
 static void openApp(AppId id) {
+  // Re-opening the page already on the glass must not close and reopen it: for the
+  // player that meant stop the song and release the decoder (POST /api/app/music on an
+  // open player killed the music a few seconds after "play").
+  const App *cur = AppRegistry::find(id);
+  if (cur && cur->isActive()) return;
   closeAllApps();
   const App *app = AppRegistry::find(id);
   if (app && app->onOpen) app->onOpen();
@@ -914,9 +919,11 @@ static uint32_t freeInternalKb() {
 // The page never invents a value: what is missing is shown as missing.
 static InfoScreen::InfoData infoData(uint32_t now) {
   InfoScreen::InfoData d;
-  d.net = Net::ip();
+  // The Wi-Fi row is the network's NAME, the IP row its address: they were both filled
+  // with Net::ip(), so the page printed the same address twice.
+  d.net = Net::ssid();
   d.netOk = Net::connected();
-  d.ip = gIpStr.c_str();
+  d.ip = Net::ip();
   d.sdMounted = SD_MMC.cardSize() > 0;
   d.sdMb = (uint32_t)(SD_MMC.cardSize() / (1024ULL * 1024ULL));
   d.fsMounted = gFsOk;

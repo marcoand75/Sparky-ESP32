@@ -2,8 +2,49 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <cstring>
 
 namespace UiKit {
+
+namespace {
+
+// The 5x7 font is ASCII only: Canvas::text() turns every byte outside 0x20..0x7E
+// into '?', so a UTF-8 ellipsis would print as three question marks and be measured
+// three cells wide. Every cut in this file is therefore marked with two dots.
+//
+// fitTail() shortens the END of a string, fitHead() keeps the end (right-aligned
+// values such as "12 MB" keep the unit).
+void fitTail(char *s, size_t cap, float maxW, int scale) {
+  if (maxW <= 0.0f || Canvas::textWidth(s, scale) <= maxW) return;
+  size_t n = strlen(s);
+  char t[96];
+  while (n > 1) {
+    snprintf(t, sizeof(t), "%.*s..", (int)(n - 1), s);
+    if (Canvas::textWidth(t, scale) <= maxW) {
+      snprintf(s, cap, "%s", t);
+      return;
+    }
+    n--;
+  }
+  s[0] = 0;
+}
+
+void fitHead(char *s, size_t cap, float maxW, int scale) {
+  if (maxW <= 0.0f || Canvas::textWidth(s, scale) <= maxW) return;
+  size_t n = strlen(s);
+  char t[96];
+  while (n > 1) {
+    snprintf(t, sizeof(t), "..%s", s + (strlen(s) - (n - 1)));
+    if (Canvas::textWidth(t, scale) <= maxW) {
+      snprintf(s, cap, "%s", t);
+      return;
+    }
+    n--;
+  }
+  s[0] = 0;
+}
+
+}  // namespace
 
 void beginPage(Canvas &c) {
   c.clear();
@@ -24,28 +65,58 @@ void header(Canvas &c, const char *title, const char *right) {
   // (the cover, the rows), not from the font.
   const float th = Canvas::textHeight(UiTheme::TEXT_MD);
   const float ty = y + (UiTheme::HEADER_H - th) * 0.5f;
-  c.text(UiTheme::MARGIN + 17.0f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  const float titleX = UiTheme::MARGIN + 17.0f;
+  const char *drawTitle = title;
+  char titleFit[48];
   if (right && right[0]) {
     // The right-hand text stops before the badge slot: the network glyph is drawn after
     // the page (pushFrame), so anything here would be hidden behind it.
     float w = Canvas::textWidth(right, UiTheme::TEXT_MD);
-    c.text(UiTheme::W - UiTheme::MARGIN - UiTheme::BADGE_W - w, ty, right, UiTheme::TEXT_MD,
-           Paint(UiTheme::MUTED));
+    float rx = UiTheme::W - UiTheme::MARGIN - UiTheme::BADGE_W - w;
+    c.text(rx, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+    // Long titles used to run under the counter ("INFORMAZIONI" is 65 FU and the
+    // counter starts at 86). The title gives way, never the counter.
+    float titleMax = rx - 2.0f - titleX;
+    if (Canvas::textWidth(title, UiTheme::TEXT_MD) > titleMax) {
+      snprintf(titleFit, sizeof(titleFit), "%s", title);
+      fitTail(titleFit, sizeof(titleFit), titleMax, UiTheme::TEXT_MD);
+      drawTitle = titleFit;
+    }
   }
+  c.text(titleX, ty, drawTitle, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 }
 
 void footer(Canvas &c, const char *hint, float fy) {
-  // The same two facts on every page, in the same words: the page's own action and
-  // that a long press is home. The gesture wording is the same everywhere, so the
-  // glass always teaches the same thing.
-  char text[96];
-  if (hint && hint[0])
-    snprintf(text, sizeof(text), "%s  -  hold: home", hint);
-  else
-    snprintf(text, sizeof(text), "swipe: scroll  -  hold: home");
+  // Two facts, always in the same place: the page's own action on the left, and the
+  // gesture that goes home on the right. They live on separate sides because the
+  // one-line version ("tap: apri  -  hold: home", 24 characters) is wider than the
+  // glass and every page ended up showing a cut word. Splitting them means the page
+  // hint can be cut on its own and the gesture is never lost.
   const float y = fy;
   c.fillRect(UiTheme::MARGIN, y - 3.0f, UiTheme::W - 2.0f * UiTheme::MARGIN, 0.4f, Paint(UiTheme::LINE));
-  c.textCentered(UiTheme::W * 0.5f, y, text, UiTheme::TEXT_MD, Paint(UiTheme::MUTED, 0.9f));
+
+  // Right: "hold" and a small house (roof over the walls), the same on every page.
+  const char *hold = "hold";
+  const float holdW = Canvas::textWidth(hold, UiTheme::TEXT_MD);
+  const float gw = 6.4f, gap = 2.0f;
+  const float glyphX = UiTheme::W - UiTheme::MARGIN - gw;
+  const float holdX = glyphX - gap - holdW;
+  const Rgb ink = UiTheme::MUTED;
+  c.text(holdX, y, hold, UiTheme::TEXT_MD, Paint(ink, 0.85f));
+  const float gy = y + 3.6f;
+  c.fillTriangle(glyphX, gy, glyphX + gw * 0.5f, gy - 3.6f, glyphX + gw, gy, Paint(ink, 0.85f));
+  c.fillRect(glyphX + gw * 0.17f, gy - 0.6f, gw * 0.66f, 3.8f, Paint(ink, 0.85f));
+
+  // Left: the page's own action, cut with ".." when the label is long. A page that
+  // says nothing gets the generic one; an empty string means "no hint".
+  if (!hint) hint = "swipe: rows";  // fits the left slot at 1x; "scroll" did not
+  if (hint[0]) {
+    float maxW = holdX - 6.0f - UiTheme::MARGIN;
+    char text[64];
+    snprintf(text, sizeof(text), "%s", hint);
+    fitTail(text, sizeof(text), maxW, UiTheme::TEXT_MD);
+    c.text(UiTheme::MARGIN, y, text, UiTheme::TEXT_MD, Paint(ink, 0.95f));
+  }
 }
 
 // ---------------------------------------------------------------------------------
@@ -172,12 +243,43 @@ void listRow(Canvas &c, float x, float y, float w, float h, const char *title, c
   // The title is centred on the row: at TEXT_LG it is 14 px tall in a 19 FU row and the
   // old "cy - h/2" would put its feet below the card.
   const float tx = iconCx + r + 3.5f;
-  c.text(tx, ty, title, textScale, Paint(UiTheme::TEXT, alpha));
 
+  // The value gets whatever room is left after the title, and the title whatever is
+  // left after the value: neither may run into the other. A value that cannot fit is
+  // cut at the end ("gemini-2.0-flash-exp" -> "gemini.."), never pushed off the card
+  // (it used to start at negative x and land on top of the label).
+  const float rightEdge = x + w - 4.0f;
+  const char *drawValue = value;
+  char valueFit[40];
+  float valueW = 0.0f;
   if (value && value[0]) {
-    float vw = Canvas::textWidth(value, UiTheme::TEXT_MD);
+    valueW = Canvas::textWidth(value, UiTheme::TEXT_MD);
+    float maxValue = rightEdge - tx - Canvas::textWidth(title, textScale) - 2.0f;
+    if (maxValue < 26.0f) maxValue = 26.0f;  // keep at least a few characters
+    if (valueW > maxValue) {
+      snprintf(valueFit, sizeof(valueFit), "%s", value);
+      fitTail(valueFit, sizeof(valueFit), maxValue, UiTheme::TEXT_MD);
+      drawValue = valueFit;
+      valueW = Canvas::textWidth(valueFit, UiTheme::TEXT_MD);
+    }
+  }
+  float valueX = rightEdge - valueW;
+
+  float titleMax = valueX - tx - 2.0f;
+  if (titleMax < 4.0f) titleMax = 4.0f;
+  const char *drawTitle = title;
+  char titleFit[48];
+  if (Canvas::textWidth(title, textScale) > titleMax) {
+    snprintf(titleFit, sizeof(titleFit), "%s", title);
+    fitTail(titleFit, sizeof(titleFit), titleMax, textScale);
+    drawTitle = titleFit;
+  }
+
+  c.text(tx, ty, drawTitle, textScale, Paint(UiTheme::TEXT, alpha));
+
+  if (drawValue && drawValue[0]) {
     float vh = Canvas::textHeight(UiTheme::TEXT_MD);
-    c.text(x + w - 4.0f - vw, cy - vh * 0.5f, value, UiTheme::TEXT_MD, Paint(valueColor, alpha));
+    c.text(valueX, cy - vh * 0.5f, drawValue, UiTheme::TEXT_MD, Paint(valueColor, alpha));
   }
 }
 
@@ -192,7 +294,26 @@ void statusRow(Canvas &c, float x, float y, float w, float h, const char *title,
   c.text(x + 11.0f, ty, title, UiTheme::TEXT_MD, Paint(UiTheme::TEXT, alpha));
   if (value && value[0]) {
     float vw = Canvas::textWidth(value, UiTheme::TEXT_MD);
-    c.text(x + w - 4.0f - vw, ty, value, UiTheme::TEXT_MD, Paint(dotColor, alpha));
+    float vh = Canvas::textHeight(UiTheme::TEXT_MD);
+    float valueX = x + w - 4.0f - vw;
+
+    // Never let the value overwrite the label: if there is no room, cut the value
+    // from the left and mark it with "..".
+    float labelW = Canvas::textWidth(title, UiTheme::TEXT_MD);
+    float labelRight = x + 11.0f + labelW;
+    const char *drawValue = value;
+    char valueFit[32];
+    if (valueX < labelRight + 2.0f) {
+      float avail = (x + w - 4.0f) - (labelRight + 2.0f);
+      if (avail > 12.0f) {
+        snprintf(valueFit, sizeof(valueFit), "%s", value);
+        fitHead(valueFit, sizeof(valueFit), avail, UiTheme::TEXT_MD);
+        drawValue = valueFit;
+        vw = Canvas::textWidth(drawValue, UiTheme::TEXT_MD);
+        valueX = x + w - 4.0f - vw;
+      }
+    }
+    c.text(valueX, ty, drawValue, UiTheme::TEXT_MD, Paint(dotColor, alpha));
   }
 }
 

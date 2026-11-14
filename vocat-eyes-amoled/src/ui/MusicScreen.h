@@ -77,6 +77,7 @@ class MusicScreen {
   int dIndex_ = -1, dCount_ = -1, dVol_ = -1;
   bool dPlay_ = false, dPause_ = false, dShuffle_ = false;
   char dTitle_[48] = {0};  // the title on the glass, to know when it changes
+  char curSeen_[64] = {0}; // the file the decoder last reported ("" when stopped)
 };
 
 #endif

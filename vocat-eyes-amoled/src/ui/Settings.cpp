@@ -52,7 +52,7 @@ struct RowDef {
 
 const RowDef kRows[] = {
     {-1, "Audio"},
-    {SettingsScreen::VOLUME, "Volume (volto)"},
+    {SettingsScreen::VOLUME, "Volume"},
     {SettingsScreen::BRIGHTNESS, "Bright"},
     {SettingsScreen::SOUNDS, "Sounds"},
     {SettingsScreen::TALK_END, "Talk end"},
@@ -229,7 +229,9 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
 
   for (int i = scroll_; i < kRowCount; i++) {
     float y = kTop + (i - scroll_) * kPitch;
-    if (y > UiTheme::LIST_BOTTOM) break;
+    // The whole card must stay above the footer: checking only its top let the last row
+    // slide under the hint and the button bar.
+    if (y + UiTheme::ROW_H > UiTheme::LIST_BOTTOM) break;
     if (kRows[i].item < 0) {
       // Category title: no card, small caps, an accent tick on the left.
       c.fillRoundRect(x + 1.0f, y + 2.0f, 1.4f, UiTheme::ROW_H - 4.0f, 0.7f, Paint(UiTheme::ACCENT, 0.7f));

@@ -377,11 +377,21 @@ bool WifiSetup::pollScan() {
     }
     return false;
   }
-  netCount_ = n;
-  for (int i = 0; i < n; i++) {
-    memcpy(nets_[i].ssid, found[i].ssid, sizeof(nets_[i].ssid));
-    nets_[i].rssi = found[i].rssi;
-    nets_[i].open = found[i].open;
+  netCount_ = 0;
+  for (int i = 0; i < n && netCount_ < MAX_NETS; i++) {
+    // A hidden AP reports an empty SSID: its row was a blank card with signal bars.
+    if (!found[i].ssid[0]) continue;
+    bool dup = false;
+    for (int k = 0; k < netCount_; k++)
+      if (!strcmp(nets_[k].ssid, found[i].ssid)) {
+        dup = true;
+        break;
+      }
+    if (dup) continue;
+    memcpy(nets_[netCount_].ssid, found[i].ssid, sizeof(nets_[0].ssid));
+    nets_[netCount_].rssi = found[i].rssi;
+    nets_[netCount_].open = found[i].open;
+    netCount_++;
   }
   return true;
 }

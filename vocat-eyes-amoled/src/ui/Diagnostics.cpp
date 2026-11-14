@@ -34,24 +34,29 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
     if (count_ >= MAX_CHECKS) return;
     checks_[count_].label = label;
     snprintf(checks_[count_].value, sizeof(checks_[count_].value), "%.19s", value ? value : "-");
-    checks_[count_].color = (uint8_t)color;
+    checks_[count_].color = color;  // Rgb is 24-bit: a uint8_t truncation left 0x0000BE
     count_++;
   };
 
   // ---- display / touch
-  put("Display", src_.displayOk ? "368x448 ok" : "no", src_.displayOk ? UiTheme::OK : UiTheme::ERR);
+  put("Display", src_.displayOk ? "368x448" : "no", src_.displayOk ? UiTheme::OK : UiTheme::ERR);
   put("Touch", touchSeen_ ? "ok" : "in attesa", touchSeen_ ? UiTheme::OK : UiTheme::WARN);
 
   // ---- audio
   if (src_.audio) {
     uint32_t wr = AudioIo::writtenFrames();
     uint32_t to = AudioIo::writeTimeouts();
-    snprintf(v, sizeof(v), "%u / %u", (unsigned)wr, (unsigned)to);
-    put("Uscita audio", v, to ? UiTheme::WARN : (wr ? UiTheme::OK : UiTheme::MUTED));
+    // The timeouts only matter when there are some: "2848012" fits the row, while
+    // "2848012 / 0" (and anything longer) was cut to "..8480 / 0".
+    if (to)
+      snprintf(v, sizeof(v), "%u/%u", (unsigned)wr, (unsigned)to);
+    else
+      snprintf(v, sizeof(v), "%u", (unsigned)wr);
+    put("Uscita", v, to ? UiTheme::WARN : (wr ? UiTheme::OK : UiTheme::MUTED));
 
     uint32_t rd = AudioIo::readFrames();
     uint32_t peak = AudioIo::peakSample();
-    snprintf(v, sizeof(v), "peak %u", (unsigned)peak);
+    snprintf(v, sizeof(v), "%u", (unsigned)peak);
     put("Microfono", v, rd ? UiTheme::OK : UiTheme::WARN);
   }
   if (src_.codec) {

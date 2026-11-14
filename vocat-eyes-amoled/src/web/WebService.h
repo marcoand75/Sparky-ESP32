@@ -88,7 +88,8 @@ void stopAll();
 
 // ---- the MP3 library of the SD card, shared by the web UI and the on-glass player
 int musicCount();                   // playable .mp3 files, rescanned at most every 2 s
-const char *musicNameAt(int i);     // file name ("" when out of range)
+  const char *musicNameAt(int i);     // file name ("" when out of range)
+  const char *musicCurrentName();     // the file the decoder is on ("" when stopped)
 const char *musicPathAt(int i);     // full path on the SD card
 bool musicPlayIndex(int i, int vol);  // vol < 0 = keep the stored MP3 volume
 bool musicIsPlaying();

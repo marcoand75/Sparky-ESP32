@@ -2005,19 +2005,39 @@ static void musicTask(void *arg) {
   uint32_t outN = 0;
   bool firstRead = true;
   uint32_t frames = 0, resync = 0;
+  // The SD is shared with the screens: reading a 6 KB cover thumbnail (or saving the
+  // settings) from the UI invalidates this handle, and an invalid handle reports size 0,
+  // so the song "ended" after four seconds while the glass showed the cover. The size is
+  // cached here, and a handle that stops reading is reopened at the byte already reached.
+  const uint32_t totalSize = (uint32_t)f.size();
+  uint32_t filePos = (uint32_t)f.position();
+  auto readFile = [&](uint8_t *dst, size_t want) -> size_t {
+    size_t n = f.read(dst, want);
+    if (n == 0 && filePos < totalSize) {
+      uint32_t pos = filePos;
+      f.close();
+      f = SD_MMC.open(gMusicPath);
+      if (f && f.seek(pos)) {
+        n = f.read(dst, want);
+        if (n) Serial.printf("music: sd handle reopened at %u\n", (unsigned)pos);
+      }
+    }
+    filePos += (uint32_t)n;
+    return n;
+  };
   while (gMusicPlaying) {
     if (gMusicPaused) {
       vTaskDelay(pdMS_TO_TICKS(20));  // paused: the ring was cleared, nothing to do
       continue;
     }
-    if (f.position() >= f.size()) break;
+    if (filePos >= totalSize) break;
     if (player_->queuedSeconds() > 1.5f) {
       vTaskDelay(pdMS_TO_TICKS(20));  // let the player drain
       continue;
     }
     if (bufPos >= bufLen) {
       uint32_t _ts = micros();
-      bufLen = f.read(inBuf, inBufSize);
+      bufLen = readFile(inBuf, inBufSize);
       Perf::add(Perf::S_SDREAD, micros() - _ts);
       bufPos = 0;
       if (bufLen == 0) break;
@@ -2041,7 +2061,7 @@ static void musicTask(void *arg) {
       memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
       bufLen -= bufPos;
       bufPos = 0;
-      size_t n = f.read(inBuf + bufLen, inBufSize - bufLen);
+      size_t n = readFile(inBuf + bufLen, inBufSize - bufLen);
       if (n == 0) break;
       bufLen += n;
       continue;
@@ -2064,7 +2084,7 @@ static void musicTask(void *arg) {
       memmove(inBuf, inBuf + bufPos, bufLen - bufPos);
       bufLen -= bufPos;
       bufPos = 0;
-      size_t n = f.read(inBuf + bufLen, inBufSize - bufLen);
+      size_t n = readFile(inBuf + bufLen, inBufSize - bufLen);
       if (n == 0) break;
       bufLen += n;
     } else {
@@ -3749,6 +3769,7 @@ const char *WebService::musicNameAt(int i) {
   if (millis() - gMusStamp > 10000) musScan();
   return (i >= 0 && i < gMusCount) ? gMusNames[i].c_str() : "";
 }
+const char *WebService::musicCurrentName() { return gMusicName; }
 const char *WebService::musicPathAt(int i) {
   if (millis() - gMusStamp > 10000) musScan();
   return (i >= 0 && i < gMusCount) ? gMusPaths[i].c_str() : "";

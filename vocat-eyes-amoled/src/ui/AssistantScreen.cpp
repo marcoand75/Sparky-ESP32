@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../../Config.h"
 #include "Settings.h"
@@ -116,8 +117,17 @@ void AssistantScreen::draw(Canvas &c, uint32_t nowMs) {
   UiKit::listRow(c, x, top + pitch * 3, w, UiTheme::ROW_H, "Wi-Fi", value, cursor_ == ROW_NET, UiKit::ICON_NONE,
                  Net::connected() ? UiTheme::OK : (Net::state() == NetState::FAILED ? UiTheme::ERR : UiTheme::WARN));
 
-  UiKit::listRow(c, x, top + pitch * 4, w, UiTheme::ROW_H, "Modello", GEMINI_MODEL, cursor_ == ROW_MODEL,
+  // "gemini-2.0-flash-exp" is 21 characters; only ~9 fit next to a label. The provider
+  // prefix and the "-exp" tag are the least useful parts, so the row reads
+  // "Model  2.0-flash" — the whole thing, not a cut.
+  char model[24];
+  const char *m = GEMINI_MODEL;
+  if (!strncmp(m, "gemini-", 7)) m += 7;
+  snprintf(model, sizeof(model), "%s", m);
+  char *tag = strstr(model, "-exp");
+  if (tag) *tag = 0;
+  UiKit::listRow(c, x, top + pitch * 4, w, UiTheme::ROW_H, "Model", model, cursor_ == ROW_MODEL,
                  UiKit::ICON_NONE, UiTheme::MUTED);
 
-  UiKit::footer(c, "tap: avvia/ferma");
+  UiKit::footer(c, "tap: avvia");
 }

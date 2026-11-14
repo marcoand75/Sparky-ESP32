@@ -56,6 +56,7 @@ class GalleryScreen {
   int count_ = 0;
   int index_ = 0;
   int imgW_ = 0, imgH_ = 0;
+  int stride_ = 0;          // row pitch of buf_: PVIEW_W for a thumbnail, VIEW_W for a decode
   uint16_t *buf_ = nullptr;
   float zoom_ = 1.0f;
   float panX_ = 0.0f, panY_ = 0.0f;  // in screen pixels
@@ -63,6 +64,10 @@ class GalleryScreen {
   bool slide_ = false;
   bool loaded_ = false;
   bool failed_ = false;
+  // A decode can take seconds: it must not run inside the HTTP handler that opens the
+  // app (the web server timed out after 20 s). open()/next() only arm this flag and the
+  // app loop does the work.
+  bool loadPending_ = false;
   uint32_t lastAdvance_ = 0;
   bool dragging_ = false;
   bool full_ = false;           // full screen: no strips, no header, no bar

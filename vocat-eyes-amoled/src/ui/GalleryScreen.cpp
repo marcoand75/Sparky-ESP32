@@ -52,6 +52,8 @@ void GalleryScreen::release() {
   }
   loaded_ = false;
   imgW_ = imgH_ = 0;
+  stride_ = 0;
+  loadPending_ = false;
   // The draw cache too: the next open() reloads the same photo (index_ and count_ are
   // unchanged), and with a stale drawn_ the page would be considered "already drawn"
   // and the glass would keep showing whatever was there before the app.
@@ -94,7 +96,8 @@ void GalleryScreen::open() {
   if (index_ >= count_) index_ = 0;
   slide_ = false;
   loaded_ = false;
-  load(index_);
+  drawn_ = false;
+  loadPending_ = true;  // the loop decodes it, not the web handler
   lastAdvance_ = millis();
 }
 
@@ -105,7 +108,10 @@ bool GalleryScreen::readPreview(const char *path) {
   File f = SD_MMC.open(path);
   if (!f) return false;
   uint8_t hdr[8];
-  bool ok = f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH2", 4);
+  // "VTH3": VTH2 files were written while the decoder double-offset the picture, so
+  // they hold a black frame with a band of noise near the bottom. The version bump
+  // makes the app ignore them and decode the photo again.
+  bool ok = f.read(hdr, 8) == 8 && !memcmp(hdr, "VTH3", 4);
   int w = ok ? (hdr[4] | (hdr[5] << 8)) : 0;
   int h = ok ? (hdr[6] | (hdr[7] << 8)) : 0;
   if (!ok || w != PVIEW_W || h != PVIEW_H) {
@@ -137,7 +143,7 @@ bool GalleryScreen::readPreview(const char *path) {
 void GalleryScreen::writePreview(const char *path) {
   File f = SD_MMC.open(path, "w");
   if (!f) return;
-  uint8_t hdr[8] = {'V', 'T', 'H', '2', (uint8_t)(PVIEW_W & 0xff), (uint8_t)(PVIEW_W >> 8),
+  uint8_t hdr[8] = {'V', 'T', 'H', '3', (uint8_t)(PVIEW_W & 0xff), (uint8_t)(PVIEW_W >> 8),
                     (uint8_t)(PVIEW_H & 0xff), (uint8_t)(PVIEW_H >> 8)};
   if (f.write(hdr, 8) != 8) {
     f.close();
@@ -185,7 +191,8 @@ void GalleryScreen::openAt(const char *path) {
   slide_ = false;
   loaded_ = false;
   failed_ = false;
-  load(index_);
+  drawn_ = false;
+  loadPending_ = true;
   lastAdvance_ = millis();
 }
 
@@ -215,6 +222,7 @@ bool GalleryScreen::load(int index) {
   thumbPath(index, prev, sizeof(prev));
   if (readPreview(prev)) {
     loaded_ = true;
+    stride_ = PVIEW_W;  // the file is packed 184 wide, not a full framebuffer row
     Serial.printf("gallery: %s -> preview %dx%d\n", names_[index], imgW_, imgH_);
     return true;
   }
@@ -243,6 +251,7 @@ bool GalleryScreen::load(int index) {
     // visit is a 2x step on the glass, not a per-pixel divide.
     imgW_ = PVIEW_W;
     imgH_ = PVIEW_H;
+    stride_ = VIEW_W;  // decodeFile() laid the frame out at the full row width
     writePreview(prev);
   } else {
     snprintf(fail_, sizeof(fail_), "formato non supportato");
@@ -289,14 +298,14 @@ void GalleryScreen::zoomBy(int step) {
 void GalleryScreen::prev() {
   if (count_ == 0) return;
   index_ = (index_ + count_ - 1) % count_;
-  load(index_);
+  loadPending_ = true;
   lastAdvance_ = millis();
 }
 
 void GalleryScreen::next() {
   if (count_ == 0) return;
   index_ = (index_ + 1) % count_;
-  load(index_);
+  loadPending_ = true;
   lastAdvance_ = millis();
 }
 
@@ -305,6 +314,15 @@ void GalleryScreen::toggle() { slide_ = !slide_; }
 // ---------------------------------------------------------------------------------
 void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_) return;
+
+  // The decode the UI asked for (open / next / prev): done here, in the app loop, so
+  // the HTTP request that opened the gallery returns at once instead of blocking for
+  // the seconds a full JPEG takes.
+  if (loadPending_) {
+    loadPending_ = false;
+    load(index_);
+    lastAdvance_ = nowMs;
+  }
 
   // Drag to move the picture (only when it is bigger than the glass): on a fitted
   // photo the finger is free for the swipe.
@@ -385,7 +403,11 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
     if (srcY + srcH > imgH_) srcY = imgH_ - srcH;
     if (srcX < 0) srcX = 0;
     if (srcY < 0) srcY = 0;
-    c.blit565Region(0.0f, VIEW_TOP_FU, UiTheme::W, VIEW_H_FU, buf_, VIEW_W, srcX, srcY, srcW, srcH);
+    // The row pitch is the buffer's own: 184 for a thumbnail, 368 for a fresh decode.
+    // Passing VIEW_W for both read every other row of a thumbnail from the next one,
+    // which is why the previews came out as a band of noise.
+    c.blit565Region(0.0f, VIEW_TOP_FU, UiTheme::W, VIEW_H_FU, buf_, stride_ ? stride_ : VIEW_W, srcX, srcY,
+                    srcW, srcH);
   } else {
     UiKit::icon(c, UiKit::ICON_ANDROID, UiTheme::W * 0.5f, 10.0f, 12.0f, UiTheme::MUTED, 0.6f);
     const char *msg = count_ ? (failed_ ? (fail_[0] ? fail_ : "immagine non valida") : "lettura...") : "nessuna foto";
@@ -404,19 +426,20 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
   // stay readable over any picture.
   c.fillRect(0.0f, VIEW_TOP_FU, UiTheme::W, 19.5f, Paint(UiTheme::BG, 0.80f));
   // The bottom strip stops above the button bar (89.9 FU): it used to run to 111 and the
-  // footer was drawn at 104, i.e. behind the three buttons.
-  c.fillRect(0.0f, 74.0f, UiTheme::W, Canvas::fromPxY(SCREEN_H) - 74.0f, Paint(UiTheme::BG, 0.80f));
+  // footer was drawn at 104, i.e. behind the three buttons. It starts at 69 so the file
+  // name and the hint both sit on it, one above the other, instead of overlapping.
+  c.fillRect(0.0f, 69.0f, UiTheme::W, Canvas::fromPxY(SCREEN_H) - 69.0f, Paint(UiTheme::BG, 0.80f));
   UiKit::header(c, "FOTO", counter);
 
-  // Filename and zoom, just above the button bar.
+  // Filename and zoom, above the footer line.
   char bar[40];
   if (count_) {
     snprintf(bar, sizeof(bar), "%.18s  x%.0f", names_[index_], zoom_);
   } else {
     snprintf(bar, sizeof(bar), "-");
   }
-  c.text(UiTheme::MARGIN, 76.5f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
+  c.text(UiTheme::MARGIN, 72.0f, bar, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   // The same footer as every other page, on the dark strip at the bottom (the photo is
   // full screen: the hint goes where it stays readable).
-  UiKit::footer(c, "ok: slideshow  -  tap: zoom", 83.0f);
+  UiKit::footer(c, "tap: zoom");
 }

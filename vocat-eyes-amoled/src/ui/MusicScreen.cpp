@@ -349,6 +349,27 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
   }
   wasPlaying_ = WebService::musicIsPlaying();
 
+  // A song started from somewhere else (the web page, the assistant) becomes the
+  // selection: the page must show what is playing, not the row it was left on. The
+  // search runs only when the decoder reports a different file.
+  if (wasPlaying_) {
+    const char *cur = WebService::musicCurrentName();
+    if (cur && *cur && strcmp(cur, curSeen_)) {
+      snprintf(curSeen_, sizeof(curSeen_), "%s", cur);
+      int n = WebService::musicCount();
+      for (int i = 0; i < n; i++)
+        if (!strcmp(WebService::musicNameAt(i), cur)) {
+          if (index_ != i) {
+            index_ = i;
+            drawn_ = false;
+          }
+          break;
+        }
+    }
+  } else {
+    curSeen_[0] = 0;
+  }
+
   if (s.gesture != G_TAP) return;
 
   // The full screen cover: a tap anywhere closes it.
@@ -360,10 +381,10 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
   }
 
   // The cover goes full screen (the spectrogram starts with it). The rectangle is the one
-  // the page draws (x 6..58, y -10..42): it used to be x 6..46, y -6..34, i.e. the old
+  // the page draws (x 6..58, y -8..44): it used to be x 6..46, y -6..34, i.e. the old
   // 40 FU cover at -6, so a tap on most of the art did nothing.
-  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::MARGIN + 52.0f && s.gestureY >= -10.0f &&
-      s.gestureY <= 42.0f) {
+  if (s.gestureX >= UiTheme::MARGIN && s.gestureX <= UiTheme::MARGIN + 52.0f && s.gestureY >= -8.0f &&
+      s.gestureY <= 44.0f) {
     coverFull_ = true;
     coverDrawn_ = false;
     drawn_ = false;
@@ -373,9 +394,10 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
 
   // Close (the cross in the header) and the mode chip are the two controls of
   // this page: everything else is the three on-glass buttons.
-  // The cross is drawn at 100..110: the old test was ">= 110", i.e. the right half of
-  // the glyph, so tapping it usually missed.
-  if (s.gestureX >= 99.0f && s.gestureY >= UiTheme::TOP && s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
+  // The cross lives in the gap between the title and the counter (72 FU +- 6): the far
+  // right is the counter's, and the old glyph there was drawn under "1/62".
+  if (s.gestureX >= 66.0f && s.gestureX <= 79.0f && s.gestureY >= UiTheme::TOP &&
+      s.gestureY <= UiTheme::TOP + UiTheme::HEADER_H) {
     close();
     return;
   }
@@ -561,7 +583,7 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   //   footer       82   (UiTheme::FOOTER_Y)
   const float titleY = headerEnd + 2.0f;                     // the song title, at the top
   const float cov = 52.0f;                                   // the art, big: tap it for full screen
-  const float cy0 = -10.0f;                                  // the cover, under the title
+  const float cy0 = -8.0f;                                   // the cover, clear of a second title line
   const float py = 48.0f;                                    // progress, under the cover
   const float vy = 62.0f;                                    // volume, clear of the times
 
@@ -570,8 +592,10 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     char counter[16];
     snprintf(counter, sizeof(counter), "%d/%d", count ? index_ + 1 : 0, count);
     UiKit::header(c, "MP3", counter);
-    // Close, top right but clear of the network badge (the header reserves its slot).
-    const float ch = headerEnd - 8.0f;
+    // Close, in the free gap between the title ("MP3", ends at 40 FU) and the counter
+    // (starts at 80-86 FU). It used to be drawn at a negative x, off the glass, and the
+    // far-right spot is the counter's.
+    const float ch = 72.0f;
     c.thickLine(ch - 3.0f, -37.0f, ch + 3.0f, -31.0f, 1.1f, Paint(UiTheme::MUTED));
     c.thickLine(ch - 3.0f, -31.0f, ch + 3.0f, -37.0f, 1.1f, Paint(UiTheme::MUTED));
 
@@ -608,7 +632,9 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
 
     // ---- state and mode chip, next to the cover
     const float tx = x + cov + 5.0f;
-    const char *state = playing ? (paused ? "in pausa" : "in riproduzione") : "fermo";
+    // "in riproduzione" is 80 FU: it ran off the right edge of the glass. Next to a
+    // 52 FU cover only ~9 characters fit, so the state is one short word.
+    const char *state = playing ? (paused ? "pausa" : "suona") : "fermo";
     c.text(tx, cy0 + 1.0f, state, UiTheme::TEXT_MD,
            Paint(playing ? (paused ? UiTheme::WARN : UiTheme::OK) : UiTheme::MUTED));
     c.fillRoundRect(tx, cy0 + 10.0f, 57.0f, 13.0f, 3.0f, Paint(UiTheme::ROW));
@@ -619,7 +645,8 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
 
     // ---- volume (its own, not the face one)
     c.text(x, vy, "VOL", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-    UiKit::bar(c, x + 14.0f, vy + 0.9f, w - 40.0f, 5.0f, vol / 100.0f, UiTheme::OK);
+    // The bar starts after the label: "VOL" is 17 FU wide, x + 14 put it under the "L".
+    UiKit::bar(c, x + 19.0f, vy + 0.9f, w - 45.0f, 5.0f, vol / 100.0f, UiTheme::OK);
     char vt[8];
     snprintf(vt, sizeof(vt), "%d%%", vol);
     c.text(x + w - Canvas::textWidth(vt, UiTheme::TEXT_MD), vy, vt, UiTheme::TEXT_MD, Paint(UiTheme::OK));
@@ -637,6 +664,9 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   // ---- progress: every frame, nothing else
   uint32_t pos = 0, dur = 0;
   WebService::musicProgress(pos, dur);
+  // The knob is 2.2 FU across and the bar 3: clear a slightly taller strip first, or the
+  // old knob leaves a trail of dots in front of the fill as the song plays.
+  c.fillRect(x - 1.0f, py - 1.2f, w + 2.0f, 5.6f, Paint(UiTheme::BG));
   c.fillRoundRect(x, py, w, 3.0f, 1.5f, Paint(UiTheme::LINE));
   if (dur > 0) {
     float frac = (float)pos / (float)dur;
@@ -653,12 +683,17 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
   char t1[12], t2[12];
   fmtTime(pos, t1, sizeof(t1));
   fmtTime(dur, t2, sizeof(t2));
-  c.fillRect(x - 0.5f, py + 4.2f, 16.0f, 8.0f, Paint(UiTheme::BG));
+  // The clear must cover the whole string: a fixed 16 FU covered "3:0" only, and every
+  // second the new digit was drawn over the old one in the last cell until it was a
+  // solid white block.
+  float tw1 = Canvas::textWidth(t1, UiTheme::TEXT_MD);
+  c.fillRect(x - 0.5f, py + 4.2f, tw1 + 1.0f, 8.0f, Paint(UiTheme::BG));
   c.text(x, py + 5.0f, t1, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
   float tw = Canvas::textWidth(t2, UiTheme::TEXT_MD);
   c.fillRect(x + w - tw - 0.5f, py + 4.2f, tw + 1.0f, 8.0f, Paint(UiTheme::BG));
   c.text(x + w - tw, py + 5.0f, t2, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
 
-  // The same footer as every other page: the action, then "hold: home".
-  UiKit::footer(c, playing ? "ok: play/pausa" : "ok: play");
+  // The same footer as every other page: the action, then "hold: home". A paused song
+  // resumes on OK, so the hint is "play", not "pausa".
+  UiKit::footer(c, (playing && !paused) ? "ok: pausa" : "ok: play");
 }
