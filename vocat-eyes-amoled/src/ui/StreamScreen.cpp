@@ -114,6 +114,7 @@ void StreamScreen::update(const SensorState &s, uint32_t nowMs) {
     int r = rowAt(s.gestureY);
     if (r >= 0) {
       cursor_ = r;
+      play();  // tap on a row opens the camera, like KEY_OK
       drawn_ = false;
     }
   }

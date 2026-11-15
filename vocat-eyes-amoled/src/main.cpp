@@ -623,6 +623,7 @@ static void applyLevels(const Settings &s) {
 static void applyScreen(bool on) {
   gScreenOff = !on;
   gScreenOffAt = millis();
+  if (on) gLastInputMs = millis();  // web-triggered screen-on counts as activity
   Serial.printf("screen: %s (web)\n", on ? "on" : "off");
 }
 
@@ -755,8 +756,8 @@ static bool appKeyStream(AppKey k) {
     streamScreen.stopPlay();  // any key stops the picture
     return true;
   }
-  if (k == KEY_LEFT) streamScreen.move(-1);
-  else if (k == KEY_RIGHT) streamScreen.move(1);
+  if (k == KEY_LEFT || k == KEY_UP) streamScreen.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) streamScreen.move(1);
   else if (k == KEY_OK) streamScreen.play();
   else return false;
   return true;
