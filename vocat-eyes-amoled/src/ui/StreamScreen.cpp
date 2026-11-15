@@ -31,6 +31,7 @@ void StreamScreen::open() {
   open_ = true;
   drawn_ = false;
   playing_ = false;
+  scroll_ = 0;
   if (!cfg_ || cursor_ >= cfg_->streamCount) cursor_ = 0;
 }
 
@@ -87,8 +88,8 @@ void StreamScreen::stopPlay() {
 
 int StreamScreen::rowAt(float y) {
   if (!cfg_) return -1;
-  for (int i = 0; i < cfg_->streamCount; i++) {
-    float y0 = kTop + i * kPitch;
+  for (int i = scroll_; i < cfg_->streamCount; i++) {
+    float y0 = kTop + (i - scroll_) * kPitch;
     if (y >= y0 && y < y0 + kRowH) return i;
   }
   return -1;
@@ -181,8 +182,12 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
     c.textCentered(UiTheme::W * 0.5f, 10.0f, "nessuno stream", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
     c.textCentered(UiTheme::W * 0.5f, 22.0f, "in config.json", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
   } else {
-    for (int i = 0; i < n && i < 6; i++) {
-      float y = kTop + i * kPitch;
+    // Keep the cursor visible: scroll the list so the selected row is on screen.
+    if (cursor_ < scroll_) scroll_ = cursor_;
+    if (cursor_ >= scroll_ + 6) scroll_ = cursor_ - 5;
+    if (scroll_ < 0) scroll_ = 0;
+    for (int i = scroll_; i < n && i < scroll_ + 6; i++) {
+      float y = kTop + (i - scroll_) * kPitch;
       bool sel = (i == cursor_);
       char host[40];
       hostOf(cfg_->streams[i].url, host, sizeof(host));

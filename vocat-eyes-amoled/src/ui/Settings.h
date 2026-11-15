@@ -34,7 +34,7 @@ struct StreamSrc {
   char user[24] = {0};
   char pass[32] = {0};
 };
-constexpr int STREAM_MAX = 4;
+constexpr int STREAM_MAX = 16;
 
 struct Settings {
   // The initialisers below are the defaults: Config::load() starts from a fresh

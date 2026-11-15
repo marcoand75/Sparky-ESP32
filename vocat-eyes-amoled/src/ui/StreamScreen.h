@@ -36,6 +36,7 @@ class StreamScreen {
   bool playing_ = false;
   bool touchStarted_ = false;  // stream was started by a touch/button: ignore the release
   int cursor_ = 0;
+  int scroll_ = 0;  // first visible row (for lists with more than 6 streams)
   uint32_t dFrames_ = 0;
   uint32_t playAt_ = 0;
   bool dErr_ = false;
