@@ -17,6 +17,7 @@ enum AppId : uint8_t {
   APP_LAUNCHER,      // the list of the apps (a screen like the others)
   APP_WIFI,          // network setup (opened from Settings, not in the launcher)
   APP_NEWS,          // news feed reader (sources in the config)
+  APP_STREAM,        // camera streams (urls in the config)
   APP_COUNT
 };
 

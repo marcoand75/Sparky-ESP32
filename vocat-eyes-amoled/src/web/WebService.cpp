@@ -35,6 +35,7 @@ extern Canvas canvas;
 extern bool gLowPower;
 #include "../ui/Settings.h"
 #include "../ui/NewsScreen.h"
+#include "../ui/StreamScreen.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
 #include "../hw/AmoledLcd.h"
@@ -65,6 +66,8 @@ static bool gScreenOn = true;
 extern const char kHtmlPage[];
 extern const char kControlPage[];  // /control: the remote control page
 extern const char kFacesPage[];    // /faces: the expressions, rendered in the browser
+// The free handlers cannot reach the class members: the open callback is mirrored here.
+static WebService::AppOpenFn gOpenAppById = nullptr;
 
 // ---- audio playback state -----------------------------------------------------------
 static File playFile_;
@@ -720,6 +723,19 @@ static void handleApiConfigPost() {
   gSettingsCacheVer = 0xFFFFFFFFu;
   if (apply_) apply_(readSettings());
   sendJson(200, String("{\"ok\":true,\"sd\":") + (sd ? "true" : "false") + "}");
+}
+
+
+// POST /api/stream/play?i=N: opens the Camera page on the glass and starts that stream.
+// The web page is the manager; the picture belongs to the robot.
+static void handleApiStreamPlay() {
+  NetActivity::wifi();
+  int i = server->arg("i").toInt();
+  if (i < 0) i = 0;
+  streamScreen.select(i);
+  if (gOpenAppById) gOpenAppById((uint8_t)APP_STREAM);
+  streamScreen.play();
+  sendJson(200, String("{\"ok\":true,\"i\":") + i + "}");
 }
 
 // The news page, for the web UI and for verifying a feed without the glass.
@@ -3810,6 +3826,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/config", HTTP_POST, handleApiConfigPost);
   server->on("/api/net", handleApiNet);
   server->on("/api/news", handleApiNews);
+  server->on("/api/stream/play", handleApiStreamPlay);
   server->on("/api/net/retry", HTTP_POST, handleApiNetRetry);
   server->on("/api/net/retry", HTTP_GET, handleApiNetRetry);
   server->on("/api/net/forget", HTTP_POST, handleApiNetForget);
@@ -4075,6 +4092,7 @@ void WebService::setAppJson(AppJsonFn fn) { appJson_ = fn; }
 void WebService::setAppControl(AppOpenFn open, AppCloseFn close) {
   appOpen_ = open;
   appClose_ = close;
+  gOpenAppById = open;
 }
 
 // ---- the glass, remotely: the input injection -----------------------------------------
@@ -4267,6 +4285,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-chat" onclick="showTab('chat')">Chat</button>
   <button id="tab-conn" onclick="showTab('conn')">Connettività</button>
   <button id="tab-news" onclick="showTab('news')">News</button>
+  <button id="tab-streams" onclick="showTab('streams')">Stream</button>
   <button id="tab-config" onclick="showTab('config')">Config</button>
 </nav>
 
@@ -4282,8 +4301,46 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div class="row"><span>React to motion (IMU)</span><label class="switch"><input id="imu" type="checkbox"><span class="slider"></span></label></div>
     <div class="row"><span>React to sound</span><label class="switch"><input id="aud" type="checkbox"><span class="slider"></span></label></div>
     <div class="row"><span>Log CSV on SD (events)</span><label class="switch"><input id="csvLog" type="checkbox"><span class="slider"></span></label></div>
+
+    <h2 style="margin-top:18px">Risparmio</h2>
+    <label>Riposo (CPU 80 MHz, vetro piu scuro) dopo</label>
+    <select id="idleDim">
+      <option value="0">mai</option><option value="1">1 min</option><option value="2">2 min</option>
+      <option value="3">5 min</option><option value="4">10 min</option><option value="5">15 min</option>
+    </select>
+    <label>Schermo spento dopo</label>
+    <select id="idleOff">
+      <option value="0">mai</option><option value="1">5 min</option><option value="2">10 min</option>
+      <option value="3">30 min</option><option value="4">60 min</option>
+    </select>
+    <div class="row"><span>Modalita eco (15 fps invece di 30)</span><label class="switch"><input id="eco" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Wi-Fi modem sleep (meno consumo, piu latenza)</span><label class="switch"><input id="wifiSleep" type="checkbox"><span class="slider"></span></label></div>
+
+    <h2 style="margin-top:18px">Status bar</h2>
+    <div class="row"><span>Pila (cella + percentuale)</span><label class="switch"><input id="statusBattery" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Rete (icona Wi-Fi)</span><label class="switch"><input id="statusNet" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Attivita (impulsi wifi/chip)</span><label class="switch"><input id="statusActivity" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Risparmio (foglia in low power)</span><label class="switch"><input id="statusPower" type="checkbox"><span class="slider"></span></label></div>
+    <div class="row"><span>Microfono sempre in home</span><label class="switch"><input id="micAlways" type="checkbox"><span class="slider"></span></label></div>
+
     <div style="margin-top:14px"><button onclick="save()">Save settings</button></div>
-    <p class="muted">Changes are applied immediately and persist in flash.</p>
+    <p class="muted">Changes are applied immediately and persist in /config.json.</p>
+  </div>
+</section>
+
+<section id="streams" hidden>
+  <div class="card wide">
+    <div class="row" style="justify-content:space-between"><b>Stream salvati</b><span class="muted" id="streamCount"></span></div>
+    <div id="streamList" style="margin-top:10px"></div>
+    <h2 style="margin-top:18px" id="streamFormTitle">Nuovo stream</h2>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <input id="stName" type="text" placeholder="Nome" style="flex:1;min-width:120px">
+      <input id="stUrl" type="text" placeholder="URL (http://host/stream.mjpg)" style="flex:2;min-width:230px">
+      <input id="stUser" type="text" placeholder="utente (opz.)" style="flex:1;min-width:110px">
+      <input id="stPass" type="password" placeholder="password (opz.)" style="flex:1;min-width:110px">
+    </div>
+    <div class="row" style="margin-top:8px"><button onclick="streamSave()">Salva voce</button><button onclick="streamReset()">Nuova</button><span id="streamMsg" class="muted"></span></div>
+    <p class="muted">Play avvia lo stream <b>sul vetro della device</b> (pagina Camera): aggiungi, modifica, cancella qui; sul device trovi solo l'elenco da far partire.</p>
   </div>
 </section>
 
@@ -4556,13 +4613,14 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','config'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','config'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams','config'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams','config'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='conn') loadConn();
   if(t==='tools') loadList();
   if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
   if(t==='chat') chatRefresh();
   if(t==='news'){ newsLoad(); newsPreview(); }
+  if(t==='streams'){ streamsLoad(); }
   if(t==='config') cfgLoad();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
@@ -4591,6 +4649,72 @@ async function cfgSave(){
     if(d.ok){ await load(); await newsLoad(); }
   }catch(e){ msg.textContent='errore di rete'; }
 }
+// ---- the camera streams --------------------------------------------------------------
+var stEdit=-1;
+async function streamsLoad(){
+  const el=document.getElementById('streamList'); if(!el) return;
+  try{
+    const d=await (await fetch('/api/config',{cache:'no-store'})).json();
+    const list=d.streams||[];
+    document.getElementById('streamCount').textContent=list.length+' salvati';
+    if(!list.length){ el.innerHTML='<p class="muted">nessuno stream: aggiungine uno qui sotto</p>'; return; }
+    el.innerHTML=list.map(function(x,i){
+      const host=(x.url||'').replace(/^https?:\/\//,'').split('/')[0];
+      return '<div class="item" style="display:flex;gap:8px;align-items:center;padding:6px 8px">'+
+        '<span style="flex:1;min-width:0"><b>'+x.name+'</b> <span class="muted">'+host+'</span></span>'+
+        '<span class="btns"><button onclick="streamPlay('+i+')">Play</button>'+
+        '<button onclick="streamEdit('+i+')">Modifica</button>'+
+        '<button class="del" onclick="streamDel('+i+')">Elimina</button></span></div>';
+    }).join('');
+  }catch(e){ el.innerHTML='<p class="muted">errore di rete</p>'; }
+}
+async function streamEdit(i){
+  const d=await (await fetch('/api/config',{cache:'no-store'})).json();
+  const x=(d.streams||[])[i]; if(!x) return;
+  stEdit=i;
+  document.getElementById('stName').value=x.name||'';
+  document.getElementById('stUrl').value=x.url||'';
+  document.getElementById('stUser').value=x.user||'';
+  document.getElementById('stPass').value=x.pass||'';
+  document.getElementById('streamFormTitle').textContent='Modifica stream';
+}
+function streamReset(){
+  stEdit=-1;
+  ['stName','stUrl','stUser','stPass'].forEach(function(id){ const e=document.getElementById(id); if(e) e.value=''; });
+  document.getElementById('streamFormTitle').textContent='Nuovo stream';
+}
+async function streamSave(){
+  const msg=document.getElementById('streamMsg');
+  const name=document.getElementById('stName').value.trim();
+  const url=document.getElementById('stUrl').value.trim();
+  if(!url){ msg.textContent='serve un URL'; return; }
+  msg.textContent='salvo...';
+  try{
+    const d=await (await fetch('/api/config',{cache:'no-store'})).json();
+    const list=d.streams||[];
+    const rec={name:name||'camera', url:url, user:document.getElementById('stUser').value.trim(), pass:document.getElementById('stPass').value};
+    if(stEdit>=0 && stEdit<list.length) list[stEdit]=rec;
+    else if(list.length<4) list.push(rec);
+    else { msg.textContent='massimo 4 stream'; return; }
+    d.streams=list;
+    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+    const j=await r.json();
+    msg.textContent=j.ok?'salvato':'errore';
+    if(j.ok){ streamReset(); streamsLoad(); }
+  }catch(e){ msg.textContent='errore di rete'; }
+}
+async function streamDel(i){
+  if(!confirm('Eliminare questo stream?')) return;
+  const d=await (await fetch('/api/config',{cache:'no-store'})).json();
+  const list=d.streams||[]; list.splice(i,1); d.streams=list;
+  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+  const j=await r.json();
+  if(j.ok) streamsLoad();
+}
+async function streamPlay(i){
+  try{ await (await fetch('/api/stream/play?i='+i,{method:'POST'})).json(); flash(); }catch(e){}
+}
+
 // ---- news sources -------------------------------------------------------------------
 async function newsLoad(){
   try{
@@ -4641,6 +4765,13 @@ async function load(){
     document.getElementById('imu').checked=!!d.imuEnabled;
     document.getElementById('aud').checked=!!d.audioEnabled;
     document.getElementById('csvLog').checked=!!d.csvLog;
+    const sel=(id,v)=>{const e=document.getElementById(id); if(e&&v!==undefined) e.value=String(v);};
+    const chk=(id,v)=>{const e=document.getElementById(id); if(e) e.checked=!!v;};
+    sel('idleDim', d.idleDim); sel('idleOff', d.idleOff);
+    chk('eco', d.eco); chk('wifiSleep', d.wifiSleep);
+    chk('statusBattery', d.statusBattery); chk('statusNet', d.statusNet);
+    chk('statusActivity', d.statusActivity); chk('statusPower', d.statusPower);
+    chk('micAlways', d.micAlways);
   }catch(e){console.log(e);}
 }
 // The three levels of the top bar: one small request, applied at once on the
@@ -4672,7 +4803,16 @@ async function save(){
     talkEnd:+document.getElementById('talkEnd').value,
     imuEnabled:document.getElementById('imu').checked,
     audioEnabled:document.getElementById('aud').checked,
-    csvLog:document.getElementById('csvLog').checked
+    csvLog:document.getElementById('csvLog').checked,
+    idleDim:+document.getElementById('idleDim').value,
+    idleOff:+document.getElementById('idleOff').value,
+    eco:document.getElementById('eco').checked,
+    wifiSleep:document.getElementById('wifiSleep').checked,
+    statusBattery:document.getElementById('statusBattery').checked,
+    statusNet:document.getElementById('statusNet').checked,
+    statusActivity:document.getElementById('statusActivity').checked,
+    statusPower:document.getElementById('statusPower').checked,
+    micAlways:document.getElementById('micAlways').checked
   };
   try{await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});flash();}catch(e){}
 }

@@ -26,6 +26,16 @@ struct FeedSrc {
 };
 constexpr int FEED_MAX = 4;
 
+// One camera stream the Stream page can open: an MJPEG stream or a JPEG snapshot URL,
+// with optional HTTP basic credentials. Stored in /config.json like every other setting.
+struct StreamSrc {
+  char name[20] = {0};
+  char url[110] = {0};
+  char user[24] = {0};
+  char pass[32] = {0};
+};
+constexpr int STREAM_MAX = 4;
+
 struct Settings {
   // The initialisers below are the defaults: Config::load() starts from a fresh
   // Settings and overlays what was saved, so a missing key falls back to these.
@@ -47,6 +57,10 @@ struct Settings {
   // ---- power management ------------------------------------------------------------
   // Minutes of inactivity before the low-power state (CPU 80 MHz, brightness reduced)
   // and before the screen turns off. 0 = never: the first entry of both tables is 0.
+  // Eco halves the frame rate (30 -> 15 fps); Wi-Fi modem sleep trades a little latency
+  // for a real drop in the radio's idle current.
+  bool eco = false;
+  bool wifiSleep = true;
   uint8_t idleDim = 2;  // index in IDLE_DIM_MIN (default 2 min)
   uint8_t idleOff = 0;  // index in IDLE_OFF_MIN (default: never)
 
@@ -68,6 +82,9 @@ struct Settings {
   // The news sources of the News page ("feeds").
   FeedSrc feeds[FEED_MAX];
   uint8_t feedCount = 0;
+  // The camera streams of the Stream page ("streams").
+  StreamSrc streams[STREAM_MAX];
+  uint8_t streamCount = 0;
 
   static const char *const VOICES[];
   static const int VOICE_COUNT;
@@ -101,7 +118,7 @@ class SettingsScreen {
  public:
   enum Item : uint8_t {
     VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, BLE, DIM, SCREEN_OFF,
-    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ITEM_COUNT
+    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, ITEM_COUNT
   };
   // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);

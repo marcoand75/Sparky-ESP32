@@ -218,6 +218,15 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
       c.fillCircle(cx, cy + r * 0.55f, r * 0.12f, p);
       break;
     }
+    case ICON_CAMERA: {
+      // A camera: the body, the lens and the flash.
+      c.fillRoundRect(cx - r * 0.80f, cy - r * 0.50f, r * 1.60f, r * 1.05f, r * 0.22f, p);
+      c.fillRect(cx - r * 0.30f, cy - r * 0.66f, r * 0.60f, r * 0.20f, p);
+      c.fillCircle(cx, cy, r * 0.34f, Paint(UiTheme::BG, alpha));
+      c.fillCircle(cx, cy, r * 0.20f, p);
+      c.fillCircle(cx + r * 0.55f, cy - r * 0.30f, r * 0.07f, Paint(UiTheme::BG, alpha));
+      break;
+    }
     case ICON_NEWS: {
       // A newspaper: the sheet with a headline block and three text lines.
       c.fillRoundRect(cx - r * 0.75f, cy - r * 0.62f, r * 1.5f, r * 1.30f, r * 0.18f, p);

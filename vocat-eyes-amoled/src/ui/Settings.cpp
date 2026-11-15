@@ -88,6 +88,8 @@ const RowDef kRows[] = {
     {SettingsScreen::SCREEN_OFF, "Schermo off"},
     {SettingsScreen::CSV, "CSV log (SD)"},
     {SettingsScreen::BLE, "BLE"},
+    {SettingsScreen::ECO, "Eco 15fps"},
+    {SettingsScreen::WIFI_SLEEP, "WiFi sleep"},
     {-1, "Statusbar"},
     {SettingsScreen::ST_BATT, "Pila"},
     {SettingsScreen::ST_NET, "Rete"},
@@ -188,6 +190,8 @@ void SettingsScreen::change(int item, int dir) {
     case ST_ACT: c.statusActivity = !c.statusActivity; break;
     case ST_PWR: c.statusPower = !c.statusPower; break;
     case MIC_ALWAYS: c.micAlways = !c.micAlways; break;
+    case ECO: c.eco = !c.eco; break;
+    case WIFI_SLEEP: c.wifiSleep = !c.wifiSleep; break;
     default: break;
   }
   flashItem_ = item;
@@ -262,6 +266,8 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case ST_ACT: snprintf(out, n, "%s", c.statusActivity ? "on" : "off"); break;
     case ST_PWR: snprintf(out, n, "%s", c.statusPower ? "on" : "off"); break;
     case MIC_ALWAYS: snprintf(out, n, "%s", c.micAlways ? "si" : "no"); break;
+    case ECO: snprintf(out, n, "%s", c.eco ? "on" : "off"); break;
+    case WIFI_SLEEP: snprintf(out, n, "%s", c.wifiSleep ? "on" : "off"); break;
     default: out[0] = 0; break;
   }
 }

@@ -236,3 +236,5 @@ storico costa ~1,5 s invece di 7,6 s. Senza `hours` risponde il JSON di sessione
 
 `GET /api/pmu` → i registri 0x00..0x3F dell'AXP2101 in esadecimale. È lo strumento che ha
 permesso di correggere la mappa dei registri della batteria.
+
+| `/api/stream/play` | POST | `?i=N`: apre la pagina Camera sul vetro e avvia lo stream N (URL in `streams` di `/config.json`) |

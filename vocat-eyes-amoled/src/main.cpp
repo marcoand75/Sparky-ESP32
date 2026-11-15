@@ -42,6 +42,7 @@
 #include "ui/MusicScreen.h"
 #include "ui/GalleryScreen.h"
 #include "ui/NewsScreen.h"
+#include "ui/StreamScreen.h"
 #include "ui/NetActivity.h"
 #include "ui/NetBadge.h"
 #include "ui/StatusBar.h"
@@ -737,6 +738,23 @@ static bool appKeyWifi(AppKey k) {
   return false;
 }
 
+// ---- the camera page ----------------------------------------------------------------
+static bool appActiveStream() { return streamScreen.active(); }
+static void appOpenStream() { streamScreen.open(); }
+static void appCloseStream() { streamScreen.close(); }
+static void appUpdateStream(const SensorState &s, uint32_t now) { streamScreen.update(s, now); }
+static void appDrawStream(Canvas &c, uint32_t now) { streamScreen.draw(c, now); }
+static bool appKeyStream(AppKey k) {
+  if (streamScreen.playing()) {
+    streamScreen.stopPlay();  // any key stops the picture
+    return true;
+  }
+  if (k == KEY_LEFT) streamScreen.move(-1);
+  else if (k == KEY_RIGHT) streamScreen.move(1);
+  else if (k == KEY_OK) streamScreen.play();
+  else return false;
+  return true;
+}
 static bool appActiveLauncher() { return launcher.active(); }
 
 // ---- the news page ------------------------------------------------------------------
@@ -775,6 +793,8 @@ static const App kApps[] = {
      appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery, appKeyGallery},
     {APP_NEWS, "News", "news", UiKit::ICON_NEWS, false, false, false, 0, appActiveNews, appOpenNews,
      appCloseNews, appUpdateNews, appDrawNews, appKeyNews},
+    {APP_STREAM, "Camera", "stream", UiKit::ICON_CAMERA, false, false, false, 0, appActiveStream, appOpenStream,
+     appCloseStream, appUpdateStream, appDrawStream, appKeyStream},
     {APP_INFO, "Informazioni", "info", UiKit::ICON_INFO, false, true, false, 0, appActiveInfo,
      appOpenInfo, appCloseInfo, appUpdateInfo, appDrawInfo, appKeyInfo},
     {APP_SETTINGS, "Impostazioni", "settings", UiKit::ICON_SETTINGS, false, true, false, 0,
@@ -1062,6 +1082,11 @@ static void appJson(const App &app, JsonObject out) {
   }
 }
 
+// The loop task carries the pages, the status bar and the web handlers: the core's 8 KB
+// were enough until the status bar joined the chain (the canary fired a second after
+// boot). The core's function is weak, so this override is the whole fix.
+size_t getArduinoLoopTaskStackSize(void) { return 16384; }
+
 void setup() {
   Serial.begin(SERIAL_BAUD);
   // The serial must never be able to stop the robot. On the USB CDC a write blocks until
@@ -1130,6 +1155,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   Serial.printf("heap: %u before net\n", (unsigned)ESP.getFreeHeap());
   Net::begin(&settings);  // the network service: list and last-used come from the settings
   newsScreen.begin(&settings);  // the sources of the news page are settings too
+  streamScreen.begin(&settings);  // the cameras of the stream page as well
   // The player is wired here; the decoder task is created on the first play, not at boot:
   // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
   Serial.printf("heap: %u after audio\n", (unsigned)ESP.getFreeHeap());
@@ -1234,7 +1260,7 @@ void loop() {
   uint32_t frameUs = micros();
   if (lastFrameUs) Perf::frame(frameUs - lastFrameUs);
   lastFrameUs = frameUs;
-  nextFrame += FRAME_MS;
+  // Eco: half the frames (15 fps). The backlight is what really costs, but half the\n  // pushes also halve the SPI traffic and the CPU time of the animation.\n  nextFrame += settings.eco ? (FRAME_MS * 2) : FRAME_MS;
   if ((int32_t)(now - nextFrame) > 200) nextFrame = now;  // fell behind, resync
 
   // The web server has the lowest priority: it used to be polled on every loop
@@ -1362,6 +1388,15 @@ void loop() {
     updateBacklight(s);
     talk.update(now);  // keep a conversation alive behind a dark screen
     return;
+  }
+
+  // The loop task's stack: the canary said 8 KB was not enough after the status bar.
+  {
+    static uint32_t lastStackLog = 0;
+    if ((uint32_t)(now - lastStackLog) > 5000) {
+      lastStackLog = now;
+      Serial.printf("loop stack free: %u\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+    }
   }
 
   // ---- power management: idle -> low power -> screen off ---------------------------
@@ -1623,7 +1658,11 @@ void loop() {
       Perf::add(Perf::S_DRAW, micros() - _pd);
       // The gallery full screen (a double tap) takes the whole glass: the bar goes too, or
       // the photo would have three buttons on top of it.
-      bool bar = !((app->id == APP_GALLERY) && galleryScreen.fullScreen());
+      // The full screen pages (the gallery photo, a running camera) take the whole glass:
+      // no bar, no badge, no title.
+      bool fullScreen = ((app->id == APP_GALLERY) && galleryScreen.fullScreen()) ||
+                        ((app->id == APP_STREAM) && streamScreen.playing());
+      bool bar = !fullScreen;
       int barMode = app->playerBar ? 1 : (app->id == APP_GALLERY ? 2 : 0);
       bool barOn = app->playerBar ? WebService::musicIsPlaying() : galleryScreen.slideshow();
       drawTouchButtons(canvas, btn, bar, barMode, barOn);

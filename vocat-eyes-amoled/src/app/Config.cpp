@@ -50,6 +50,8 @@ const Key kNum[] = {
     {"statusActivity", nullptr, &Settings::statusActivity, true, false},
     {"statusPower", nullptr, &Settings::statusPower, true, false},
     {"micAlways", nullptr, &Settings::micAlways, false, false},
+    {"eco", nullptr, &Settings::eco, false, false},
+    {"wifiSleep", nullptr, &Settings::wifiSleep, true, false},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 
@@ -111,6 +113,17 @@ void toJson(const Settings &s, JsonObject out) {
     JsonObject e = feeds.add<JsonObject>();
     e["name"] = s.feeds[i].name;
     e["url"] = s.feeds[i].url;
+  }
+
+  // The camera streams: name, url and the optional basic credentials.
+  JsonArray streams = out["streams"].to<JsonArray>();
+  int st = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  for (int i = 0; i < st; i++) {
+    JsonObject e = streams.add<JsonObject>();
+    e["name"] = s.streams[i].name;
+    e["url"] = s.streams[i].url;
+    e["user"] = s.streams[i].user;
+    e["pass"] = s.streams[i].pass;
   }
 }
 
@@ -174,6 +187,21 @@ bool fromJson(JsonObject in, Settings &s) {
       FeedSrc &f = s.feeds[s.feedCount++];
       snprintf(f.name, sizeof(f.name), "%.19s", (const char *)(e["name"] | "news"));
       snprintf(f.url, sizeof(f.url), "%.99s", url);
+    }
+  }
+
+  // "streams": [{name, url, user, pass}].
+  if (in["streams"].is<JsonArray>()) {
+    s.streamCount = 0;
+    for (JsonObject e : in["streams"].as<JsonArray>()) {
+      if (s.streamCount >= STREAM_MAX) break;
+      const char *url = e["url"] | "";
+      if (!url[0]) continue;
+      StreamSrc &x = s.streams[s.streamCount++];
+      snprintf(x.name, sizeof(x.name), "%.19s", (const char *)(e["name"] | "camera"));
+      snprintf(x.url, sizeof(x.url), "%.109s", url);
+      snprintf(x.user, sizeof(x.user), "%.23s", (const char *)(e["user"] | ""));
+      snprintf(x.pass, sizeof(x.pass), "%.31s", (const char *)(e["pass"] | ""));
     }
   }
   return true;

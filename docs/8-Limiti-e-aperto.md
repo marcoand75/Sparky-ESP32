@@ -146,3 +146,9 @@ nulla perché il task leggeva `getResults()` senza aver mai avviato la scansione
 
 Le statistiche a intervallo leggono il CSV dal punto giusto (offset calcolato dagli epoch):
 24 h ≈ 1,5 s, 6 h ≈ 0,7 s, 1 h ≈ 0,6 s — solo quando la pagina le chiede.
+
+### Stack del loop (16 KB, obbligatorio)
+Il core crea `loopTask` con `ARDUINO_LOOP_STACK_SIZE` (8 KB di default) e la funzione
+`getArduinoLoopTaskStackSize()` è **weak**: il firmware la ridefinisce a **16 KB**. Con 8 KB
+la catena "status bar + pagina" saturava lo stack e il canary riavviava il robot ~1 s dopo
+il boot, appena l'orologio diventava valido. Il costo è 8 KB di heap (78 → 70 KB).

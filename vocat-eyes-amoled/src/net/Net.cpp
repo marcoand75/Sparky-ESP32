@@ -390,7 +390,9 @@ void poll(uint32_t now) {
         Serial.printf("net: join attempt %u (max %u) -> '%s'\n", (unsigned)S.attempts,
                       (unsigned)(GIVE_UP_AFTER + 1), S.ssid);
         WiFi.mode(WIFI_STA);
-        WiFi.setSleep(false);
+        // The setting: true = modem sleep (less current, a little more latency). It has
+        // to be set after WiFi.mode(), or the call is ignored.
+        WiFi.setSleep(S.cfg ? S.cfg->wifiSleep : false);
         WiFi.setAutoReconnect(false);  // the retry is ours, with a backoff
         WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
         WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);

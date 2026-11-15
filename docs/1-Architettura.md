@@ -240,3 +240,25 @@ corrente a 0x32/0x33 (13 bit, 0.5 mA) e percentuale a 0x18; lo stato di carica �
 punti), altrimenti la curva dalla tensione: il gauge di una pila nuova non ha imparato.
 La stima dell'autonomia usa `BATTERY_CAPACITY_MAH` e, se il PMU non riporta corrente,
 `BATTERY_AVG_MA` (Config.h).
+
+## 1.12 Camera e stream (URL in configurazione)
+
+`src/media/CameraStream.*` apre un flusso in un task proprio (12 KB): legge l'header, poi
+due strade — `multipart/x-mixed-replace` (MJPEG: cerca SOI/EOI frame per frame) oppure un
+JPEG singolo (`current.jpg`) ri-scaricato ogni ~350 ms. Il JPEG viene decodificato in un
+buffer PSRAM 368×448 (RGB565) e la pagina `Camera` (`src/ui/StreamScreen.*`) lo blitta a
+schermo intero: nessun chrome, e un tocco o un tasto fermano lo stream.
+Gli URL stanno in `streams: [{name, url, user, pass}]` dentro `/config.json`; la pagina web
+**Stream** li gestisce (aggiungi/modifica/elimina) e `POST /api/stream/play?i=N` li avvia
+sul vetro. `WiFiClient`/`WiFiClientSecure` sono oggetti statici: costruirli sullo stack del
+task lo faceva traboccare (canary e riavvio del robot).
+
+## 1.13 Eco, sleep radio e stack del loop
+
+- `eco`: il frame passa da 30 a 15 fps (`nextFrame += 2*FRAME_MS`). Il costo vero è il
+  push e la retroilluminazione; metà push è metà traffico SPI e metà CPU per l'animazione.
+- `wifiSleep`: `WiFi.setSleep(true)` dopo `WiFi.mode(WIFI_STA)`. Il web risponde lo stesso,
+  con qualche decina di ms in più sul primo pacchetto.
+- **Stack del loop**: `getArduinoLoopTaskStackSize()` è `weak` nel core; il firmware lo
+  ridefinisce a 16 KB. Con gli 8 KB di default la catena status bar + disegno pagina faceva
+  scattare il canary ~1 s dopo il boot (`Stack canary watchpoint triggered (loopTask)`).
