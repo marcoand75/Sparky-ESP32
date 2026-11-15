@@ -204,7 +204,12 @@ void MusicScreen::ensureBig() {
       size_t need = (size_t)w * h * 2;
       if (w == BIG && h == BIG && need <= (size_t)BIG * BIG * 2) {
         memset(gB, 0, (size_t)BIG * BIG * 2);
-        gBValid = f.read((uint8_t *)gB, need) == need;
+        size_t got = f.read((uint8_t *)gB, need);
+        if (got != need && f.seek(8)) {  // a short read happens when the SD is busy: retry once
+          memset(gB, 0, (size_t)BIG * BIG * 2);
+          got = f.read((uint8_t *)gB, need);
+        }
+        gBValid = got == need;
       }
     } else {
       Serial.println("music: big cache header not VTH2/VTH3");
@@ -335,9 +340,11 @@ int MusicScreen::pickNext(int step) {
   int n = WebService::musicCount();
   if (n <= 0) return -1;
   if (shuffle_ && n > 1) {
-    // A different song every time (the list is short: one retry is enough).
+    // A different song every time (the list is short: a few retries are enough). The
+    // hardware RNG is used on purpose: Arduino's random() is not seeded and repeats the
+    // same sequence on every boot, which looks like "always the same next song".
     int pick = index_;
-    for (int guard = 0; guard < 8 && pick == index_; guard++) pick = (int)random(n);
+    for (int guard = 0; guard < 8 && pick == index_; guard++) pick = (int)(esp_random() % (uint32_t)n);
     return pick;
   }
   int i = (index_ + step) % n;
@@ -351,6 +358,13 @@ void MusicScreen::skip(int step) {
   index_ = i;
   gThumbOf[0] = 0;  // the cover of the new song
   gThumbValid = false;
+  // The full screen view follows too: its art belongs to the previous song, so the next
+  // and previous buttons looked dead while the photo stayed on the old cover.
+  gBOf[0] = 0;
+  gBValid = false;
+  coverDrawn_ = false;
+  drawn_ = false;
+  if (coverFull_) ensureBig();  // the new art (or the note icon if the song has none)
   // Playing -> the next song starts. Stopped or paused -> only the selection
   // moves, like every other player.
   if (WebService::musicIsPlaying() && !WebService::musicIsPaused()) play(i);
@@ -420,6 +434,10 @@ void MusicScreen::update(const SensorState &s, uint32_t nowMs) {
   }
 
   if (s.gesture != G_TAP) return;
+  // The glass button bar (its top is 89.9 FU) is the shell's: the tap that lands there
+  // is the same press that fired KEY_LEFT/OK/RIGHT, and it must not also close the full
+  // screen view (pressing "next" used to change the song AND leave the cover page).
+  if (s.gestureY > 89.0f) return;
 
   // The full screen cover: a tap anywhere closes it.
   if (coverFull_) {

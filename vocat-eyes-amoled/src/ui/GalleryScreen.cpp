@@ -312,7 +312,14 @@ void GalleryScreen::next() {
   lastAdvance_ = millis();
 }
 
-void GalleryScreen::toggle() { slide_ = !slide_; }
+void GalleryScreen::toggle() {
+  // The slideshow is a full screen show: the centre button starts it on the photo that is
+  // on the glass, and stopping it brings the page back to that same photo.
+  slide_ = !slide_;
+  full_ = slide_;
+  drawn_ = false;
+  lastAdvance_ = millis();
+}
 
 // ---------------------------------------------------------------------------------
 void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
@@ -353,6 +360,15 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
     // Only the picture: a tap on the bottom strip (or on the three glass buttons under
     // it) must not zoom or start a double tap.
     if (s.gestureY < 66.0f) {
+      // A running slideshow stops on the current photo: the page comes back with the
+      // strip and the name of the picture that is on the glass.
+      if (slide_) {
+        slide_ = false;
+        full_ = false;
+        tapPending_ = false;
+        drawn_ = false;
+        return;
+      }
       // Full screen: the first tap leaves it (there is nothing else to do with a tap).
       if (full_) {
         tapPending_ = false;
@@ -362,7 +378,7 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
       if (tapPending_ && (uint32_t)(nowMs - tapAt_) <= 400 && fabsf(s.gestureX - tapX_) < 8.0f &&
           fabsf(s.gestureY - tapY_) < 8.0f) {
         tapPending_ = false;
-        // The double tap is the full screen (not a 2.5x zoom: the whole point is to see the
+        // The double tap is the full screen (not a zoom: the whole point is to see the
         // photo with nothing on top of it). A second double tap comes back.
         setFull(true);
       } else {
@@ -375,8 +391,8 @@ void GalleryScreen::update(const SensorState &s, uint32_t nowMs) {
   }
   if (tapPending_ && (uint32_t)(nowMs - tapAt_) > 400) {
     tapPending_ = false;
-    // A single tap toggles the zoom: 1x -> 2x centred, then back to fit.
-    if (zoom_ > 1.01f) {
+    // A single tap cycles the zoom 1x -> 2x -> 3x -> 1x, always centred on the picture.
+    if (zoom_ >= 3.0f - 0.01f) {
       zoom_ = 1.0f;
       panX_ = panY_ = 0.0f;
       clampPan();

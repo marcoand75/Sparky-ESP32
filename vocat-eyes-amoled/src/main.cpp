@@ -762,10 +762,14 @@ static void openApp(AppId id) {
 
 // Every frame goes out through here, so the network indicator and the two activity
 // icons are on top of whatever page is being drawn.
-static void pushFrame(Canvas &c) {
+static void pushFrame(Canvas &c, bool chrome = true) {
   uint32_t t = micros();
-  NetBadge::draw(c, UiTheme::W - UiTheme::MARGIN, UiTheme::TOP, millis());
-  NetActivity::draw(c, millis());
+  // `chrome` is false on the gallery full screen: the photo is meant to be alone on the
+  // glass, and the network badge and the activity dot are still "something on top".
+  if (chrome) {
+    NetBadge::draw(c, UiTheme::W - UiTheme::MARGIN, UiTheme::TOP, millis());
+    NetActivity::draw(c, millis());
+  }
   lcd.push(c);
   Perf::add(Perf::S_PUSH, micros() - t);
   Perf::tick(millis());
@@ -775,7 +779,10 @@ static void pushFrame(Canvas &c) {
 // They are the way to drive every menu without touching the list itself.
 // `visible` is false on the home page: there the touch areas stay active but
 // nothing is drawn, and the confirm button does not exist at all.
-static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool player = false, bool playing = false) {
+// `mode` selects the glyphs: 0 = menu (arrows + check), 1 = music player (transport),
+// 2 = gallery (arrows + play/stop for the slideshow). `playing` is the state the centre
+// glyph shows: the song is on (mode 1) or the slideshow is running (mode 2).
+static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, int mode = 0, bool playing = false) {
   if (!visible) return;
   // A square icon centred in each third of the width; the touch area is the whole
   // third (see Touch::hitButton), the drawing is only the icon.
@@ -798,7 +805,7 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
     c.fillRoundRect(x - half, y - half, half * 2.0f, half * 2.0f, rad, Paint(on ? 0x123448 : 0x101722, 0.92f));
     c.roundRect(x - half, y - half, half * 2.0f, half * 2.0f, rad, half * 0.11f, Paint(ink, on ? 1.0f : 0.55f));
 
-    if (player) {
+    if (mode == 1) {
       // Transport: |<   play/pause   >|
       if (btns[i].id == BTN_LEFT) {
         c.fillRect(x - d * 0.75f, y - d * 0.70f, half * 0.26f, d * 1.40f, Paint(ink, 0.95f));
@@ -811,6 +818,20 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, bool play
       } else if (playing) {
         c.fillRect(x - d * 0.42f, y - d * 0.70f, half * 0.30f, d * 1.40f, Paint(ink, 0.95f));
         c.fillRect(x + d * 0.12f, y - d * 0.70f, half * 0.30f, d * 1.40f, Paint(ink, 0.95f));
+      } else {
+        c.fillTriangle(x - d * 0.45f, y - d * 0.75f, x - d * 0.45f, y + d * 0.75f, x + d * 0.75f, y,
+                       Paint(ink, 0.95f));
+      }
+      continue;
+    }
+    if (mode == 2) {
+      // Gallery: arrows on the sides, play/stop of the slideshow in the middle.
+      if (btns[i].id == BTN_LEFT) {
+        c.fillTriangle(x + d, y - d, x + d, y + d, x - d, y, Paint(ink, on ? 1.0f : 0.85f));
+      } else if (btns[i].id == BTN_RIGHT) {
+        c.fillTriangle(x - d, y - d, x - d, y + d, x + d, y, Paint(ink, on ? 1.0f : 0.85f));
+      } else if (playing) {
+        c.fillRect(x - d * 0.55f, y - d * 0.55f, half * 0.77f, d * 1.10f, Paint(ink, 0.95f));
       } else {
         c.fillTriangle(x - d * 0.45f, y - d * 0.75f, x - d * 0.45f, y + d * 0.75f, x + d * 0.75f, y,
                        Paint(ink, 0.95f));
@@ -1331,6 +1352,35 @@ void loop() {
     Serial.println("screen: off");
   }
 
+  // ---- clock: SNTP once the link is up -----------------------------------------------
+  // The comment below always said "the NTP-synced system clock", but nothing ever called
+  // configTime(): the system clock stayed at 1970, the RTC (factory 2000-01-01) was never
+  // written, and the info page showed "--:--" forever.
+  static bool sntpTried = false;
+  static uint32_t sntpAt = 0;
+  if (!sntpTried && Net::connected()) {
+    sntpTried = true;
+    sntpAt = millis();
+    // Italy: CET/CEST with the EU DST rules. With TZ set, localtime_r() returns local
+    // time while SNTP keeps UTC in the system clock.
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com", "it.pool.ntp.org");
+    Serial.println("sntp: started");
+  }
+  // If the first sync did not land (DNS slow, server unreachable) try again every 30 s
+  // until the clock is real.
+  if (sntpTried && !gRtcWritten && (uint32_t)(millis() - sntpAt) >= 30000UL) {
+    sntpAt = millis();
+    time_t probe = time(nullptr);
+    struct tm pm;
+    localtime_r(&probe, &pm);
+    if (pm.tm_year + 1900 < 2024) {
+      configTime(0, 0, "pool.ntp.org", "time.cloudflare.com", "it.pool.ntp.org");
+      Serial.println("sntp: retry");
+    }
+  }
+
   // Copy the NTP-synced system clock into the PCF85063A once, so the time
   // survives a reboot and the info clock is always plausible.
   if (!gRtcWritten && Net::connected()) {
@@ -1488,8 +1538,10 @@ void loop() {
       // The gallery full screen (a double tap) takes the whole glass: the bar goes too, or
       // the photo would have three buttons on top of it.
       bool bar = !((app->id == APP_GALLERY) && galleryScreen.fullScreen());
-      drawTouchButtons(canvas, btn, bar, app->playerBar, WebService::musicIsPlaying());
-      pushFrame(canvas);
+      int barMode = app->playerBar ? 1 : (app->id == APP_GALLERY ? 2 : 0);
+      bool barOn = app->playerBar ? WebService::musicIsPlaying() : galleryScreen.slideshow();
+      drawTouchButtons(canvas, btn, bar, barMode, barOn);
+      pushFrame(canvas, bar);  // the full screen photo is alone: no badge, no activity dot
       if (app->frameMs) nextFrame = now + app->frameMs;  // the budget of the page (player 25 fps, gallery 30 fps)
       updateBacklight(s);
       talk.update(now);  // a conversation keeps running behind any screen

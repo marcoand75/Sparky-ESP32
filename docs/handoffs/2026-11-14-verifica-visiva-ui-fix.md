@@ -160,3 +160,62 @@ sinistro (il tap generava anche uno swipe che spostava il cursore).
 - Provati con tap iniettati: tap su riga impostazioni (30% -> 40%), tap copertina ->
   fullscreen con art, tap foto -> x2 centrato, pausa + next + play -> parte il brano
   selezionato, copertina visibile prima del play.
+
+## Terza passata — orologio, galleria, player, Wi-Fi, pagina di controllo
+
+### Orologio: NTP non è mai stato avviato
+Il commento in `main.cpp` parlava di "NTP-synced system clock", ma `configTime()` non
+esisteva nel firmware: l'ora di sistema restava al 1970, l'RTC (uscito di fabbrica al
+2000-01-01) non veniva mai scritto e la pagina mostrava `--:--`. Ora, appena la rete è
+su, si imposta `TZ=CET-1CEST,M3.5.0,M10.5.0/3` e si chiama `configTime(0,0,pool.ntp.org,
+time.cloudflare.com,it.pool.ntp.org)`; se la prima sincronizzazione non arriva si
+riprova ogni 30 s finché l'RTC non è scritto. Verificato: `rtcValid:true`, ora locale
+corretta e secondi che avanzano.
+
+### Galleria
+- Il tasto centrale della barra mostra **play/stop dello slideshow** (nuova modalità
+  "gallery" in `drawTouchButtons`).
+- Il tap cicla lo zoom **1x → 2x → 3x → 1x**, sempre centrato (`zoomBy` riscala il pan).
+- Lo slideshow parte **in fullscreen** sulla foto corrente; un tap durante lo slideshow
+  lo ferma e torna alla pagina con la foto attuale.
+- In fullscreen c'è **solo la foto**: niente striscia, niente testi, niente barra e
+  niente badge di rete/attività (`pushFrame(canvas, chrome=false)`).
+
+### Player MP3
+- In fullscreen i tasti precedente/successivo aggiornano **copertina e titolo**: `skip()`
+  azzera la cache grande e la ricarica; se la canzone non ha copertina resta l'icona con
+  spettro e titolo.
+- Il tap sui tasti di vetro non chiude più il fullscreen (la barra è del guscio).
+- Il chip LINEARE/CASUALE commuta davvero (prima il tap era classificato come swipe) e
+  l'ordine casuale usa `esp_random()` (Arduino `random()` non è seminato e ripeteva la
+  stessa sequenza a ogni avvio).
+
+### Tocco
+- `Touch::read()`: con `fingers==0` e INT basso restituisce l'ultimo punto valido invece
+  dei registri azzerati (che finivano nella zona del tasto sinistro: era il "si sposta in
+  su e poi torna giù"). I salti di posizione impossibili (>90 px in un frame) vengono
+  ignorati.
+- I tasti di vetro usano un latch per pressione: una sola azione per tocco.
+- In Impostazioni il cursore non fa più il giro: agli estremi si ferma (il salto
+  dall'alto al fondo sembrava un rimbalzo).
+
+### Wi-Fi
+Politica rifatta: ciclo rapido 1,5 / 3 / 6 / 12 / 30 / 60 / 120 / **300 s**, senza mai
+arrendersi. Dopo 8 tentativi lo stato diventa FAILED per la UI ma la radio resta accesa e
+un nuovo tentativo è schedulato a 5 minuti (`case FAILED` non è più un vicolo cieco).
+
+### Pagina di controllo remoto — `/control`
+Servita dal firmware (PROGMEM), stesso origin dell'API:
+- anteprima del vetro con **modalità a bassa qualità**: nuovo `GET /api/screen.vlq?step=N`
+  (default 4 → 92×112, ~31 KB) costruito in PSRAM e inviato in un colpo solo (~230-600 ms
+  per frame, contro 1,5 s con l'invio riga per riga);
+- polling **sequenziale** (un solo socket: frame ogni ~150 ms, info ogni 6 frame) per non
+  far scadere le connessioni del server a socket singolo; misurato **1,3-1,8 fps**;
+- stato iniziale **disconnesso**: niente viene interrogato finché non si preme Start, e
+  Stop ferma tutto;
+- tasti fisici BOOT/PWR (brevi e lunghi) → `/api/input/button`; i tre tasti di vetro e il
+  tap sul canvas → `/api/input/tap` in face units;
+- pannello con uptime, heap, rete/RSSI e ora.
+
+Verifica: boot 3/3 e 5/5 puliti, `api_sweep` 38 ok / 0 not ok, tap dal canvas che apre
+davvero l'app sul device, Stop che riporta la pagina a "disconnesso".

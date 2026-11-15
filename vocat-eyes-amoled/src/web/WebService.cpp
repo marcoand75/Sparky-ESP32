@@ -60,6 +60,7 @@ static bool gScreenOn = true;
 
 // Defined at the bottom of this file (large PROGMEM page).
 extern const char kHtmlPage[];
+extern const char kControlPage[];  // /control: the remote control page
 
 // ---- audio playback state -----------------------------------------------------------
 static File playFile_;
@@ -538,6 +539,18 @@ static void handleRoot() {
   server->send_P(200, "text/html", kHtmlPage);
 }
 
+// /control: the remote control page (preview + buttons). It lives in PROGMEM like the
+// main page, so it is always there, also on a device whose SD card is empty.
+static void handleControlPage() {
+  if (!server) return;
+  NetActivity::wifi();
+  server->client().setNoDelay(true);
+  server->sendHeader("Access-Control-Allow-Origin", "*");
+  server->sendHeader("Cache-Control", "no-store");
+  server->sendHeader("Connection", "close");
+  server->send_P(200, "text/html", kControlPage);
+}
+
 static void handleChartJs() {
   if (!server) return;
   server->client().setNoDelay(true);
@@ -831,6 +844,79 @@ static void handleApiScreenBmp() {
     if ((y & 31) == 0) delay(1);
   }
   free(rowBuf);
+  server->client().println();
+}
+
+// ---- a very small frame for the remote-control page --------------------------------
+// The full BMP is 494 KB; the control page asks for one frame a second and must not
+// compete with the glass. This returns the same picture sampled every `step` pixels
+// (default 4 -> 92x112, ~31 KB), so the cost is a tenth of the full grab and the page can
+// hold 1 fps over Wi-Fi without slowing the device.
+static void handleApiScreenVlq() {
+  NetActivity::wifi();
+  if (!canvas.ready()) {
+    sendJson(503, "{\"ok\":false,\"error\":\"no framebuffer\"}");
+    return;
+  }
+  int step = server->arg("step").toInt();
+  if (step < 2) step = 4;
+  if (step > 8) step = 8;
+  const int W = SCREEN_W / step;
+  const int H = SCREEN_H / step;
+  const size_t row = (size_t)W * 3;
+  const size_t pad = (4 - (row & 3)) & 3;
+  const size_t pitch = row + pad;
+  const size_t pixels = pitch * H;
+  const size_t total = 54 + pixels;
+
+  uint8_t hdr[54] = {0};
+  hdr[0] = 'B';
+  hdr[1] = 'M';
+  auto w32 = [&](int off, uint32_t v) {
+    hdr[off] = (uint8_t)v;
+    hdr[off + 1] = (uint8_t)(v >> 8);
+    hdr[off + 2] = (uint8_t)(v >> 16);
+    hdr[off + 3] = (uint8_t)(v >> 24);
+  };
+  auto w16 = [&](int off, uint16_t v) {
+    hdr[off] = (uint8_t)v;
+    hdr[off + 1] = (uint8_t)(v >> 8);
+  };
+  w32(2, (uint32_t)total);
+  w32(10, 54);
+  w32(14, 40);
+  w32(18, (uint32_t)W);
+  w32(22, (uint32_t)H);
+  w16(26, 1);
+  w16(28, 24);
+  w32(34, (uint32_t)pixels);
+
+  server->setContentLength((size_t)total);
+  server->send(200, "image/bmp", "");
+  // The whole frame is built in PSRAM and sent in one go: 112 small sendContent() calls
+  // cost a TCP packet each and turned a 31 KB frame into 1.5 s on the wire.
+  uint8_t *frame = (uint8_t *)ps_malloc(total);
+  if (!frame) {
+    server->sendContent((const char *)hdr, sizeof(hdr));
+    server->client().println();
+    return;
+  }
+  memcpy(frame, hdr, sizeof(hdr));
+  uint8_t *out = frame + sizeof(hdr);
+  const uint16_t *fb = canvas.pixels();
+  for (int y = H - 1; y >= 0; y--) {
+    const uint16_t *src = fb + (size_t)(y * step) * SCREEN_W;
+    for (int x = 0; x < W; x++) {
+      uint16_t p = src[x * step];
+      out[x * 3 + 0] = (uint8_t)((p & 0x1F) << 3);          // B
+      out[x * 3 + 1] = (uint8_t)(((p >> 5) & 0x3F) << 2);   // G
+      out[x * 3 + 2] = (uint8_t)(((p >> 11) & 0x1F) << 3);  // R
+    }
+    for (size_t k = row; k < pitch; k++) out[k] = 0;
+    out += pitch;
+  }
+  server->sendContent((const char *)frame, total);
+  free(frame);
   server->client().println();
 }
 
@@ -3639,6 +3725,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   migrateToSd();
 
   server->on("/", handleRoot);
+  server->on("/control", handleControlPage);
   server->on("/app/chart.umd.min.js", handleChartJs);
   server->on("/api/info", handleApiInfo);
   server->on("/api/perf", handleApiPerf);
@@ -3678,6 +3765,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   // The glass, remotely: a screenshot and the input injection (the debug/verification
   // door of the API: the page can see what the device shows and click on it).
   server->on("/api/screen.bmp", handleApiScreenBmp);
+  server->on("/api/screen.vlq", handleApiScreenVlq);  // small frame for /control
   server->on("/api/input/tap", HTTP_POST, handleApiInputTap);
   server->on("/api/input/tap", HTTP_GET, handleApiInputTap);
   server->on("/api/input/button", HTTP_POST, handleApiInputButton);
@@ -4761,3 +4849,215 @@ else showTab('info');
 </body>
 </html>
 )rawliteral";
+// -------------------------------------------------------------------------------------
+// /control: the remote control page. A live (1 fps) preview of the glass, the three
+// on-glass keys, the two physical side buttons and a tap that goes to the device as a
+// real touch. It starts DISCONNECTED: nothing is polled until Start, and Stop freezes
+// the preview, so the device is not loaded while the page is left open.
+const char kControlPage[] = R"CTRLPAGE_7f3(
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voki &mdash; controllo remoto</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0b0f14;--card:#121924;--line:#1e2b3a;--ink:#e8f1ff;--muted:#7d8fa6;--cyan:#41e6c3;--amber:#ffb84d}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;background:radial-gradient(1200px 600px at 70% -10%,#132033,#0b0f14 60%);color:var(--ink);min-height:100vh}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);background:#0d131ccc;position:sticky;top:0;z-index:5}
+h1{font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:0;color:var(--cyan);font-weight:700}
+.pill{padding:4px 10px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--muted)}
+.pill.on{color:#062018;background:var(--cyan);border-color:var(--cyan);font-weight:600}
+.pill.err{color:#2b0b0b;background:var(--amber);border-color:var(--amber);font-weight:600}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#16202d;color:var(--ink);padding:8px 14px;transition:border-color .15s,transform .05s}
+button:hover:enabled{border-color:#2b4a63}
+button:active:enabled{transform:translateY(1px)}
+button:disabled{opacity:.4;cursor:not-allowed}
+#start{background:var(--cyan);color:#05221c;border-color:var(--cyan);font-weight:700}
+#stop{background:#2a1620;border-color:#43202f}
+select{font:inherit;background:#16202d;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+main{display:grid;grid-template-columns:auto 1fr;gap:22px;padding:20px;align-items:start}
+.stage{display:flex;gap:14px;align-items:flex-start}
+.frame{padding:10px;border-radius:22px;background:linear-gradient(160deg,#1a2736,#0d131c);border:1px solid var(--line);box-shadow:0 18px 50px #0008}
+canvas{display:block;width:276px;height:336px;border-radius:14px;background:#000;image-rendering:pixelated;cursor:crosshair;touch-action:manipulation}
+.side{display:flex;flex-direction:column;gap:8px;min-width:126px}
+.side b{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin:6px 0 2px}
+.glass{display:flex;gap:8px}
+.glass button{flex:1;height:46px;font-size:17px;padding:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;max-width:520px}
+.panel h2{margin:0 0 8px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-variant-numeric:tabular-nums}
+dt{color:var(--muted)}
+dd{margin:0;text-align:right}
+small{color:var(--muted)}
+@media (max-width:760px){main{grid-template-columns:1fr}.stage{flex-direction:column;align-items:center}.side{flex-direction:row;flex-wrap:wrap;min-width:0}.panel{max-width:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Controllo remoto</h1>
+  <span id="link" class="pill">disconnesso</span>
+  <button id="start">Start</button>
+  <button id="stop" disabled>Stop</button>
+  <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+    <small>qualit&agrave;</small>
+    <select id="q">
+      <option value="6">minima &middot; 61 px</option>
+      <option value="4" selected>bassa &middot; 92 px</option>
+      <option value="3">media &middot; 122 px</option>
+      <option value="2">alta &middot; 184 px</option>
+    </select>
+    <span id="fps" class="pill">&mdash;</span>
+  </span>
+</header>
+<main>
+  <section class="stage">
+    <div class="frame"><canvas id="screen" width="368" height="448"></canvas></div>
+    <div class="side">
+      <b>Tasti fisici</b>
+      <button data-side="boot" data-kind="short">BOOT</button>
+      <button data-side="boot" data-kind="long">BOOT lungo</button>
+      <button data-side="pwr" data-kind="short">PWR</button>
+      <button data-side="pwr" data-kind="long">PWR lungo</button>
+      <b>Tasti touch</b>
+      <div class="glass">
+        <button data-key="left" title="precedente">&#9664;</button>
+        <button data-key="ok" title="conferma">OK</button>
+        <button data-key="right" title="successivo">&#9654;</button>
+      </div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Dispositivo</h2>
+    <dl>
+      <dt>Stato</dt><dd id="i-state">&mdash;</dd>
+      <dt>Uptime</dt><dd id="i-up">&mdash;</dd>
+      <dt>Heap</dt><dd id="i-heap">&mdash;</dd>
+      <dt>Rete</dt><dd id="i-net">&mdash;</dd>
+      <dt>Ora</dt><dd id="i-time">&mdash;</dd>
+      <dt>Ultimo frame</dt><dd id="i-frame">&mdash;</dd>
+    </dl>
+    <p><small>Il tap sullo schermo diventa un tocco reale (face units). I tasti touch sono i tre tasti di vetro; quelli fisici sono BOOT e PWR, brevi o lunghi.</small></p>
+  </section>
+</main>
+<script>
+(function(){
+  var cv=document.getElementById('screen'), ctx=cv.getContext('2d');
+  var linkEl=document.getElementById('link'), fpsEl=document.getElementById('fps');
+  var bStart=document.getElementById('start'), bStop=document.getElementById('stop');
+  var qSel=document.getElementById('q'), frameEl=document.getElementById('i-frame');
+  var CW=368, CH=448, FUPX=2.875, FUY=129;
+  var running=false, timer=0, busy=false, frames=0, fpsT0=0, errs=0;
+  var tmp=document.createElement('canvas');
+  var ctrls=document.querySelectorAll('button[data-side],button[data-key]');
+
+  function setLink(cls,txt){ linkEl.className='pill '+(cls||''); linkEl.textContent=txt; }
+  function ui(on){
+    running=on;
+    bStart.disabled=on; bStop.disabled=!on; qSel.disabled=on;
+    for(var i=0;i<ctrls.length;i++) ctrls[i].disabled=!on;
+    if(!on){ clearTimeout(timer); timer=0; setLink('','disconnesso'); fpsEl.innerHTML='&mdash;'; }
+  }
+  function api(url,opt){
+    return fetch(url,Object.assign({cache:'no-store'},opt||{}))
+      .then(function(r){ return r.json(); }).catch(function(){ return null; });
+  }
+  function tap(fx,fy){
+    return api('/api/input/tap?x='+fx.toFixed(1)+'&y='+fy.toFixed(1),{method:'POST'});
+  }
+
+  function grabFrame(){
+    var t0=performance.now();
+    return fetch('/api/screen.vlq?step='+qSel.value+'&t='+Date.now(),{cache:'no-store'})
+      .then(function(r){ if(!r.ok) throw new Error('http '+r.status); return r.arrayBuffer(); })
+      .then(function(buf){
+        var b=new Uint8Array(buf), dv=new DataView(buf);
+        var off=dv.getUint32(10,true), w=dv.getInt32(18,true), h=dv.getInt32(22,true);
+        var pitch=(w*3+3)&~3;
+        tmp.width=w; tmp.height=h;
+        var tctx=tmp.getContext('2d');
+        var img=tctx.createImageData(w,h), d=img.data;
+        for(var y=0;y<h;y++){
+          var s0=off+(h-1-y)*pitch;
+          for(var x=0;x<w;x++){
+            var s=s0+x*3, o=(y*w+x)*4;
+            d[o]=b[s+2]; d[o+1]=b[s+1]; d[o+2]=b[s]; d[o+3]=255;
+          }
+        }
+        tctx.putImageData(img,0,0);
+        ctx.imageSmoothingEnabled=false;
+        ctx.drawImage(tmp,0,0,CW,CH);
+        frames++; errs=0;
+        frameEl.textContent=Math.round(performance.now()-t0)+' ms · '+w+'×'+h;
+        if(running){
+          setLink('on','connesso');
+          var now=performance.now();
+          if(!fpsT0) fpsT0=now;
+          if(now-fpsT0>=2000){ fpsEl.textContent=(frames*1000/(now-fpsT0)).toFixed(1)+' fps'; frames=0; fpsT0=now; }
+        }
+      });
+  }
+
+  function infoOnce(){
+    return fetch('/api/info',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+      if(!running||!d) return;
+      var g=function(id){ return document.getElementById(id); };
+      g('i-state').textContent='attivo';
+      var up=d.uptime||0;
+      g('i-up').textContent=Math.floor(up/60)+'m '+String(up%60).padStart(2,'0')+'s';
+      g('i-heap').textContent=(d.heapKb!==undefined?d.heapKb:'?')+' KB / min '+(d.heapMinKb!==undefined?d.heapMinKb:'?');
+      g('i-net').textContent=(d.netOk?'':'no ')+(d.ssid||'?')+' '+(d.rssi||0)+' dBm';
+      g('i-time').textContent=(d.rtcValid?'':'~')+(d.time||'--:--');
+    }).catch(function(){});
+  }
+
+  // One request at a time: the device serves a single socket, and two parallel polls
+  // (frame + info) were enough to make one of them time out.
+  var tick=0;
+  function loop(){
+    if(!running||busy) return;
+    busy=true;
+    grabFrame().then(function(){
+      tick++;
+      if(tick%6===0) return infoOnce();
+    }).catch(function(){
+      errs++;
+      if(running) setLink('err', errs>2?'rete assente':'errore');
+    }).then(function(){
+      busy=false;
+      if(running) timer=setTimeout(loop, errs>2?1500:150);
+    });
+  }
+  bStart.onclick=function(){ ui(true); frames=0; fpsT0=0; errs=0; busy=false; tick=0; loop(); };
+  bStop.onclick=function(){ ui(false); };
+
+  cv.addEventListener('pointerdown',function(e){
+    if(!running) return;
+    var r=cv.getBoundingClientRect();
+    var px=(e.clientX-r.left)*(CW/r.width);
+    var py=(e.clientY-r.top)*(CH/r.height);
+    tap(px/FUPX,(py-FUY)/FUPX);
+  });
+
+  for(var i=0;i<ctrls.length;i++){
+    (function(b){
+      if(b.dataset.key){
+        var k=b.dataset.key;
+        var fx=k==='left'?61:(k==='right'?307:184);
+        b.onclick=function(){ tap(fx/FUPX,(417-FUY)/FUPX); };
+      }else{
+        b.onclick=function(){
+          api('/api/input/button?btn='+b.dataset.side+'&kind='+b.dataset.kind,{method:'POST'});
+        };
+      }
+    })(ctrls[i]);
+  }
+
+  ui(false);
+})();
+</script>
+</body>
+</html>
+)CTRLPAGE_7f3";

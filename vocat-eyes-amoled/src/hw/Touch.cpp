@@ -102,12 +102,19 @@ TouchPoint Touch::read() {
 
   // The interrupt line is the most reliable "a finger is on the glass" signal.
   bool intLow = (digitalRead(PIN_TOUCH_INT) == LOW);
-  if (fingers == 0 && !intLow) {
-    // LIFTED. The controller reports no coordinates once the finger is gone, but the
-    // release frame is exactly when the gesture is classified: returning a zeroed point
-    // made every tap look like a swipe from (0,0) and no page ever saw G_TAP. Keep the
-    // last real position and only clear the "down" flag.
-    last_.down = false;
+  if (fingers == 0) {
+    if (!intLow) {
+      // LIFTED. The controller reports no coordinates once the finger is gone, but the
+      // release frame is exactly when the gesture is classified: returning a zeroed point
+      // made every tap look like a swipe from (0,0) and no page ever saw G_TAP. Keep the
+      // last real position and only clear the "down" flag.
+      last_.down = false;
+      return last_;
+    }
+    // INT still low but no coordinate report in these registers (a read between two
+    // reports, a second finger, the first frame of a new touch). Reusing the last point
+    // is right; using the zeroed registers hit-tested as the LEFT button, which is what
+    // made the key fire "up" before the real one.
     return last_;
   }
 
@@ -128,6 +135,17 @@ TouchPoint Touch::read() {
   if (p.y < 0) p.y = 0;
   if (p.x >= SCREEN_W) p.x = SCREEN_W - 1;
   if (p.y >= SCREEN_H) p.y = SCREEN_H - 1;
+
+  // A single report cannot teleport across the glass while the finger is down: a stray
+  // (0, y) sample would land in the LEFT third and fire the wrong key. Ignore it and
+  // keep the last point.
+  if (last_.down) {
+    int32_t dx = (int32_t)p.x - last_.x, dy = (int32_t)p.y - last_.y;
+    if (dx * dx + dy * dy > 90 * 90) {
+      p.x = last_.x;
+      p.y = last_.y;
+    }
+  }
 
   if (reported_ < 12) {
     reported_++;

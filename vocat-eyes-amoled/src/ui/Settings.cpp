@@ -97,12 +97,17 @@ void SettingsScreen::close() {
 
 void SettingsScreen::moveCursor(int d) {
   if (!open_) return;
-  int i = cursor_;
-  for (int guard = 0; guard < kRowCount; guard++) {
-    i += d;
-    if (i < 0) i = kRowCount - 1;
-    if (i >= kRowCount) i = 0;
-    if (kRows[i].item >= 0) break;  // skip category titles
+  // No wrap-around: from the first entry "previous" stays there (wrapping to the last
+  // row scrolled the whole list to the bottom, which reads as "it moved up and then came
+  // back down").
+  int i = cursor_ + (d > 0 ? 1 : -1);
+  if (i < 0) i = 0;
+  if (i >= kRowCount) i = kRowCount - 1;
+  // A category title is not a stop: take the closest real entry in the same direction.
+  while (i >= 0 && i < kRowCount && kRows[i].item < 0) i += (d > 0 ? 1 : -1);
+  if (i < 0 || i >= kRowCount) {
+    // The edge was a header: stay where we are.
+    return;
   }
   if (i == cursor_) return;
   cursor_ = i;

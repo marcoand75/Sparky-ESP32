@@ -10,12 +10,14 @@ namespace Net {
 namespace {
 
 // ---- the policy ---------------------------------------------------------------------
-// "A reasonable number of attempts, then stop": six joins with an exponential
-// backoff (2, 4, 8, 16, 32, 60 s). After the last one the radio is turned off and the
-// state goes to FAILED: nothing is retried until the user asks (the Wi-Fi setup, the
-// badge, or a new setCredentials()).
-const uint8_t MAX_ATTEMPTS = 6;
-const uint32_t BACKOFF_MS[MAX_ATTEMPTS] = {2000, 4000, 8000, 16000, 32000, 60000};
+// A quick cycle first (so a router that is rebooting comes back in seconds), then longer
+// and longer pauses up to five minutes. The device never gives up: after the fast
+// attempts the state becomes FAILED for the UI, but a retry is still scheduled at the
+// slow interval, so a network that appears later is picked up on its own.
+const uint8_t GIVE_UP_AFTER = 8;  // after these, the UI says "failed" and the wait is 5 min
+const uint32_t BACKOFF_MS[] = {1500, 3000, 6000, 12000, 30000, 60000, 120000, 300000};
+const uint8_t BACKOFF_N = (uint8_t)(sizeof(BACKOFF_MS) / sizeof(BACKOFF_MS[0]));
+const uint32_t BACKOFF_MAX_MS = BACKOFF_MS[BACKOFF_N - 1];
 
 // The link is considered up only after it has been stable for a moment: the ESP32
 // reports WL_CONNECTED before DHCP has an address, and the web server would answer
@@ -279,16 +281,21 @@ void poll(uint32_t now) {
       if (!S.started) {
         if (S.nextTryMs && now < S.nextTryMs) break;
         S.attempts++;
-        if (S.attempts > MAX_ATTEMPTS) {
-          snprintf(S.reason, sizeof(S.reason), "%s", "gave up");
-          stopRadio();
+        if (S.attempts > GIVE_UP_AFTER && S.state != NetState::FAILED) {
+          // Enough: show the failure, but keep the radio and a slow retry. The glass can
+          // still open the Wi-Fi setup, and the link comes back by itself if the network
+          // does.
+          snprintf(S.reason, sizeof(S.reason), "%s", "in attesa");
+          S.started = false;
+          S.nextTryMs = now + BACKOFF_MAX_MS;
           setState(NetState::FAILED, now);
-          Metrics::log("wifi", "gave up");
-          Serial.println("net: gave up (the user has to retry)");
+          Metrics::log("wifi", "slow retry");
+          Serial.printf("net: too many attempts, retrying every %u s\n",
+                        (unsigned)(BACKOFF_MAX_MS / 1000));
           break;
         }
-        Serial.printf("net: join attempt %u/%u -> '%s'\n", (unsigned)S.attempts, (unsigned)MAX_ATTEMPTS,
-                      S.ssid);
+        Serial.printf("net: join attempt %u (max %u) -> '%s'\n", (unsigned)S.attempts,
+                      (unsigned)(GIVE_UP_AFTER + 1), S.ssid);
         WiFi.mode(WIFI_STA);
         WiFi.setSleep(false);
         WiFi.setAutoReconnect(false);  // the retry is ours, with a backoff
@@ -306,8 +313,9 @@ void poll(uint32_t now) {
         if (r) snprintf(S.reason, sizeof(S.reason), "%s", reasonText(r));
         WiFi.disconnect(false, false);
         S.started = false;
-        uint8_t a = S.attempts;  // the next attempt uses the next backoff
-        uint32_t wait = a < MAX_ATTEMPTS ? BACKOFF_MS[a] : BACKOFF_MS[MAX_ATTEMPTS - 1];
+        // The wait of the attempt that just failed: 1.5 s, 3 s ... up to 5 minutes.
+        uint8_t a = S.attempts ? (uint8_t)(S.attempts - 1) : 0;
+        uint32_t wait = a < BACKOFF_N ? BACKOFF_MS[a] : BACKOFF_MAX_MS;
         S.nextTryMs = now + wait;
       }
       break;
@@ -337,9 +345,16 @@ void poll(uint32_t now) {
       break;
     }
 
-    case NetState::FAILED:
-      // Nothing to do: the radio is off and the user has to ask again.
+    case NetState::FAILED: {
+      // The long pause (up to 5 minutes): the radio stays up and a new attempt is made
+      // when the timer expires. Before this the state was a dead end.
+      if (S.nextTryMs && now >= S.nextTryMs) {
+        S.started = false;
+        S.nextTryMs = 0;
+        setState(NetState::CONNECTING, now);
+      }
       break;
+    }
   }
 }
 
@@ -354,7 +369,7 @@ const char *ip() {
 int8_t rssi() { return S.state == NetState::CONNECTED ? S.rssi : 0; }
 const char *reason() { return S.reason; }
 uint8_t attempts() { return S.attempts; }
-uint8_t maxAttempts() { return MAX_ATTEMPTS; }
+uint8_t maxAttempts() { return GIVE_UP_AFTER + 1; }
 
 void requestScan() {
   if (S.scanState == 0) {
