@@ -20,24 +20,33 @@ IDLE ──(credenziali)──▶ SCANNING ──▶ CONNECTING ──▶ CONNEC
 | `CONNECTED` | link attivo | verde `0x35E07A` |
 | `FAILED` | tentativi esauriti | rosso `0xE5484D` |
 
-API: `Net::begin()`, `Net::poll(nowMs)` (mai bloccante), `Net::setCredentials(ssid,pass)`,
-`Net::retry()`, `Net::forget()`, `Net::scan()`/`scanResult()`/`scanDone()`/`scanBusy()`,
+API: `Net::begin()` (con la `Settings` del firmware), `Net::poll(nowMs)` (mai bloccante),
+`Net::setCredentials(ssid,pass)`, `Net::retry()`, `Net::reloadFromSettings()`, `Net::forget()`,
+`Net::scan()`/`scanResult()`/`scanDone()`/`scanBusy()`,
 `Net::saveNetwork()/savedCount()/savedAt()/forgetSaved()`, `Net::state()/connected()/ip()/ssid()/rssi()`.
 
-## 6.2 Il retry (percorso voluto)
+**La lista delle reti è nei settaggi**: `networks[]` e `wifiLast` dentro `/config.json`
+(vedi `1-Architettura.md` §1.10). L'NVS `wifi` resta solo come sorgente di migrazione per
+un robot installato con il firmware precedente: alla prima accensione viene copiato nel
+file e non è più usato.
 
-- Backoff progressivo: `BACKOFF_MS[] = {1500, 3000, 6000, 12000, 30000, 60000, 120000, 300000}`.
-  Il primo tentativo è quasi immediato (1,5 s), poi si allunga fino a **5 minuti**.
-- `GIVE_UP_AFTER = 8`: oltre questo numero lo stato diventa **`FAILED`** (il badge è rosso e
-  la UI dice "in attesa"), ma la radio resta accesa e un nuovo tentativo è già schedulato a
-  300 s. **`FAILED` non è più terminale**: se il router torna, il device si riconnette da solo.
-- `SETTLE_MS = 1500`: dopo il link si aspetta che lo stack si assesti (DHCP compreso).
-- Dopo un `FAILED` l'utente può accelerare: `/api/net/retry` o il tasto "riprova" nella
-  pagina Wi‑Fi (azzera i tentativi e riparte dal ciclo rapido).
-- Se il link cade dopo essere stato su, il ciclo riparte da zero (`attempts = 0`).
+## 6.2 Il retry e il ciclo fra le reti
 
-Nota: `stopRadio()` resta solo per `forget()` (nessuna credenziale). Spegnere la radio in
-`FAILED` era la ragione per cui una rete tornata disponibile non veniva più vista.
+- **Prima l'ultima usata** (`wifiLast`), poi le altre nell'ordine del file.
+- Ogni rete ha **2 tentativi** (join con timeout 8 s): poi si passa alla successiva e, alla
+  fine della lista, si riparte dalla prima — il ciclo continua finché una risponde.
+  Log: `net: next network 'MARCO' (2/3)`.
+- Backoff progressivo per la rete corrente: 1,5 / 3 / 6 / 12 / 30 / 60 / 120 / **300 s**;
+  dopo il passaggio a un'altra rete il ritardo torna a 1,5 s.
+- `GIVE_UP_AFTER = 8`: oltre questo numero lo stato diventa **`FAILED`** (badge rosso, la UI
+  dice "in attesa"), ma la radio resta accesa e il ciclo continua: **`FAILED` non è
+  terminale**, un nuovo tentativo è schedulato e il loop fra le reti prosegue.
+- Alla connessione il SSID diventa `wifiLast` e viene salvato: il prossimo avvio parte da lì.
+- `SETTLE_MS = 1500`: il link è "su" solo dopo che lo stack si è assestato (DHCP).
+- Se il link cade, il ciclo riparte da zero.
+
+Verifica (log seriale, rete inesistente messa come `wifiLast`): `NOPE-NET` ×2 → `MARCO` →
+`NETGEAR-72` → `NOPE-NET` → `MARCO` → *link up*, e `wifiLast` diventa `MARCO`.
 
 ## 6.3 Il badge (`src/ui/NetBadge`)
 

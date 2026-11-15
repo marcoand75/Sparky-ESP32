@@ -10,6 +10,22 @@
 #include "../brain/Sensors.h"
 #include "../core/Canvas.h"
 
+// One Wi-Fi network the robot may join. The list lives in /config.json (like every other
+// setting): the user can add a network from a PC by editing the file, and the robot tries
+// them in order until one answers.
+struct SavedNet {
+  char ssid[33] = {0};
+  char pass[65] = {0};
+};
+constexpr int NET_MAX = 8;
+
+// One news source of the News page ("feeds" in /config.json): a name and an RSS/Atom URL.
+struct FeedSrc {
+  char name[20] = {0};
+  char url[100] = {0};
+};
+constexpr int FEED_MAX = 4;
+
 struct Settings {
   // The initialisers below are the defaults: Config::load() starts from a fresh
   // Settings and overlays what was saved, so a missing key falls back to these.
@@ -28,10 +44,23 @@ struct Settings {
   bool csvLog = false;      // write /metrics/events.csv on the SD (off by default)
   bool bleEnabled = false;  // BLE peripheral on boot (off: it costs internal RAM)
 
+  // ---- the things that are lists, not scalars -------------------------------------
+  // The Wi-Fi networks are part of the same file: "networks" in /config.json. The one
+  // that connected last is remembered in "wifiLast" and tried first at the next boot.
+  SavedNet networks[NET_MAX];
+  uint8_t networkCount = 0;
+  char wifiLast[33] = {0};
+  // The news sources of the News page ("feeds").
+  FeedSrc feeds[FEED_MAX];
+  uint8_t feedCount = 0;
+
   static const char *const VOICES[];
   static const int VOICE_COUNT;
   static const uint8_t TALK_END_S[];
   static const int TALK_END_COUNT;
+  static const char *const DEFAULT_FEED_NAME;
+  static const char *const DEFAULT_FEED_URL;
+
 
   const char *voiceName() const { return VOICES[voice % VOICE_COUNT]; }
   uint32_t talkEndMs() const { return TALK_END_S[talkEnd % TALK_END_COUNT] * 1000UL; }

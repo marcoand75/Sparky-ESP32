@@ -20,6 +20,8 @@
 
 #include <stdint.h>
 
+#include "../ui/Settings.h"  // SavedNet, NET_MAX: the network list lives in the config
+
 // The four states the badge can show, plus the transient ones.
 enum class NetState : uint8_t {
   IDLE = 0,      // no credentials configured
@@ -36,19 +38,17 @@ struct NetAp {
   bool open;
 };
 
-// One entry of the saved list: the SSID and its password, in plain text on the SD/NVS
+// One entry of the saved list: the SSID and its password, in plain text in /config.json
 // (they are the credentials of the robot, and the user asked for a list he can edit).
-struct NetSaved {
-  char ssid[33];
-  char pass[65];
-};
-const int NET_MAX = 8;
+typedef SavedNet NetSaved;
 
 namespace Net {
 
-// Reads the credentials from the NVS ("wifi") and starts the state machine.
-// Without credentials it stays IDLE and the badge shows "searching".
-void begin();
+// Reads the network list from `cfg` (the one Settings instance of the firmware) and
+// starts the state machine. A robot coming from the previous firmware, whose
+// credentials were in the "wifi" NVS key, is migrated once (the list is written back to
+// the config). Without any network it stays IDLE and the badge shows "searching".
+void begin(Settings *cfg = nullptr);
 // Drives the state machine: call it from the loop, it never blocks.
 void poll(uint32_t nowMs);
 
@@ -57,6 +57,9 @@ void poll(uint32_t nowMs);
 void setCredentials(const char *ssid, const char *pass);
 // After a FAILED: clears the failure and tries again now (the user asked for it).
 void retry();
+// The configuration was edited (web config editor): adopt the new network list and the
+// new "wifiLast"; if anything changed the state machine starts over from that one.
+void reloadFromSettings();
 // Forgets the network and goes back to IDLE (the badge says "searching").
 void clearCredentials();
 

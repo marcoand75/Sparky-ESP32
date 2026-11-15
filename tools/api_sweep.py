@@ -22,6 +22,7 @@ ROUTES = [
     ("/api/info", "device"),
     ("/api/perf", "perf"),
     ("/api/net", "net"),
+    ("/api/news", "news"),
     ("/api/config", "config"),
     ("/api/levels", "levels"),
     ("/api/app", "apps"),

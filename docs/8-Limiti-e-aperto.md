@@ -30,6 +30,12 @@ Un URL che restituisce un **singolo JPEG** (una webcam snapshot) non produce fra
 aspetta il boundary. Per quelle sorgenti serve una modalità a polling (riconnessione periodica),
 non implementata.
 
+### Il fetch delle news vuole ~30 KB contigui
+Come il TLS dell'assistente: la pagina News rifiuta l'aggiornamento (`memoria bassa`) se il
+blocco più grande è sotto 30 KB. Con l'assistente in corso la lista non si aggiorna; è una
+scelta, non un bug: meglio nessun titolo che una mano libera presa al TLS. Il fetch gira in
+un task `news` (12 KB) e non blocca il vetro.
+
 ### L'emulatore non compila (P6)
 `emulator/Makefile` non include `main.cpp` né metà `src/` (UiKit, Launcher, MusicScreen,
 GalleryScreen, Assistant, Diagnostics, NetActivity, Metrics, Perf, ThumbCache) e
@@ -63,6 +69,11 @@ non è ottenibile.
 | SNTP con `TZ=CET-1CEST` e copia nell'RTC | senza `configTime()` l'ora restava al 1970 e l'RTC al 2000: orologio `--:--` |
 | Retry Wi‑Fi fino a 5 min, mai terminale | spegnere la radio in `FAILED` impediva di riprendere la rete tornata disponibile |
 | `/api/screen.vlq` per l'anteprima | 494 KB di BMP non reggono 1 fps: 92×112 (31 KB) costruiti in PSRAM e inviati in blocco |
+| Un solo `config.json` con `networks[]`, `wifiLast`, `feeds[]` | l'utente aggiunge una rete o un feed da un PC; NVS resta solo cache/migrazione |
+| Wi-Fi: ultima usata, poi ciclo su tutte | "la prima rete disponibile", non "la prima del file"; 2 tentativi per rete e wrap |
+| A schermo spento il tocco non sveglia | il pannello è scuro di proposito: il dito non vede dove tocca; sveglia solo un tasto fisico |
+| Il launcher non è nella propria lista | la riga "App" (icona android) apriva la pagina già aperta: nascosta |
+| News in un task one-shot | il TLS nella loop task (8 KB) sarebbe al limite; 10–14 s senza congelare il vetro |
 
 ## 8.3 Tentativi da non ripetere
 
@@ -96,14 +107,16 @@ non è ottenibile.
 
 ## 8.5 Le misure di riferimento (2026-11-15)
 
-- Build: **RAM 45,4% (148.656 B)**, **Flash 37,3% (2.346.786 B)**.
+- Build: **RAM 47,6% (156.080 B)**, **Flash 37,7% (2.370.290 B)**.
 - Boot: **5/5** puliti (e 3/3, 8/8 nei giri precedenti).
-- Heap a riposo: **88 KB liberi, 45–47 KB nel blocco più grande** (PSRAM 5,2 MB).
-- Frame: faccia 22 fps, launcher 24, galleria 30, player fermo 22, player in riproduzione
-  13–15.
-- API: **38 ok / 0 errori** (`api_sweep.py`).
+- Heap a riposo: **77–88 KB liberi, 35–45 KB nel blocco più grande** (PSRAM 5,2 MB).
+- Frame: faccia 22–24 fps, launcher 24, galleria 30, player fermo 22, player in riproduzione
+  13–15, news a riposo 24.
+- API: **39 ok / 0 errori** (`api_sweep.py`).
 - Orologio: `rtcValid:true` dopo il primo SNTP; l'ora avanza fra i riavvii grazie all'RTC.
 - Telecomando `/control`: anteprima 92×112, **1,3–1,8 fps**, frame 230–600 ms.
+- News: 2 sorgenti (HN + BBC) → **24 titoli** in 10–14 s; il fetch costa ~10 KB di heap
+  interno nel punto più basso (guardia a 30 KB contigui).
 - Foto: 64; brani: 62 (la cartella `/voki/music` ha 90 file: 62 mp3 + copertine).
 
 ## 8.6 Dove guardare i dettagli

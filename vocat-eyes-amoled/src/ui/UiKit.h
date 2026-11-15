@@ -24,6 +24,7 @@ enum Icon : uint8_t {
   ICON_SHUFFLE,
   ICON_PHOTO,
   ICON_NETWORK,
+  ICON_NEWS,
 };
 
 // Black page + a card-coloured surface from the top of the screen to the bottom.

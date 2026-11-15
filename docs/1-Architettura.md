@@ -62,22 +62,24 @@ Regole:
 
 | id | api | titolo | icona | hidden | overFace | barra | frameMs |
 |---|---|---|---|---|---|---|---|
-| 0 | `launcher` | App | android | – | – | menu | 0 |
+| 0 | `launcher` | App | android | **sì** | – | menu | 0 |
 | 1 | `music` | MP3 player | music | – | – | trasporto | 40 |
 | 2 | `gallery` | Foto | photo | – | – | slide ▶/■ | 33 |
-| 3 | `info` | Informazioni | info | – | sì | menu | 0 |
-| 4 | `settings` | Impostazioni | settings | – | sì | menu | 0 |
-| 5 | `assistant` | Assistente AI | assistant | – | – | menu | 0 |
-| 6 | `diag` | Verifica globale | check | – | – | menu | 0 |
-| 7 | `wifi` | Wi-Fi | network | **sì** | sì | menu | 0 |
+| 3 | `news` | News | news | – | – | menu | 0 |
+| 4 | `info` | Informazioni | info | – | sì | menu | 0 |
+| 5 | `settings` | Impostazioni | settings | – | sì | menu | 0 |
+| 6 | `assistant` | Assistente AI | assistant | – | – | menu | 0 |
+| 7 | `diag` | Verifica globale | check | – | – | menu | 0 |
+| 8 | `wifi` | Wi-Fi | network | **sì** | sì | menu | 0 |
+
+Il launcher è **nascosto come il Wi-Fi**: prima la prima riga della lista era "App" con
+l'icona verde e apriva la pagina che si stava già guardando. Adesso la lista comincia dal
+player (7 voci visibili: music, gallery, news, info, settings, assistant, diag).
 
 La barra in basso ha tre modalità (`drawTouchButtons(c, hot, visible, mode, on)`): **menu**
 (frecce + ✓), **trasporto** del player (|◀ ⏯ ▶|) e **galleria** (frecce + ▶/■ dello
 slideshow). Nel fullscreen della galleria la barra sparisce del tutto (`bar=false`), e con
 essa anche badge e attività (`pushFrame(canvas, chrome=false)`): resta solo la foto.
-
-Il launcher disegna solo le righe `!hidden`; il contatore in alto a destra dice `n/tot`
-(1/7 con la lista completa).
 
 ## 1.4 Il frame (una iterazione del loop)
 
@@ -120,6 +122,7 @@ launcher il draw scende e si arriva a 24 fps.
 | `player` (I2S) | 4096 | 1 | 6 | sempre (audio) |
 | `listener` (microfono) | 6144 | 0 | 7 | sempre |
 | `music` (decoder MP3) | 22528 | 1 | 1 | al primo play, liberato alla chiusura |
+| `news` (feed RSS/Atom) | 12288 | 1 | 1 | solo durante un aggiornamento (task one-shot) |
 | `voice` (TTS + LLM) | 20480 | 1 | 1 | su richiesta, liberato dopo 60 s |
 | `chat` | 24576 | 1 | 1 | su richiesta |
 | `gemini` (Live) | 24576 | 0 | 3 | su richiesta |
@@ -187,3 +190,30 @@ Il primo tentativo avviene appena `Net::connected()` è vero; se dopo 30 s l'ora
 1970 si richiama `configTime()` finché l'RTC non è stato scritto (`gRtcWritten`). Senza
 questo passaggio il clock di sistema resta al 1970, l'RTC (uscito di fabbrica al
 2000-01-01) non viene mai scritto e l'orologio mostra `--:--` per sempre.
+
+## 1.10 Un solo file di configurazione
+
+Tutti i settaggi stanno in **`/config.json`**, in un solo documento:
+
+```json
+{
+  "volume": 25, "brightness": 75, "voice": 0, "talkEnd": 2, "mp3Volume": 30,
+  "wakeWord": true, "sounds": true, "autonomous": true, "imuEnabled": false,
+  "audioEnabled": false, "csvLog": true, "bleEnabled": false,
+  "networks": [{"ssid": "MARCO", "pass": "…"}, {"ssid": "NETGEAR-72", "pass": "…"}],
+  "wifiLast": "MARCO",
+  "feeds": [{"name": "Hacker News", "url": "https://hnrss.org/frontpage"}]
+}
+```
+
+- `Settings` (`src/ui/Settings.h`) contiene anche le due liste (`SavedNet networks[]`,
+  `FeedSrc feeds[]`) e `wifiLast`.
+- `Config::toJson/fromJson` è l'unico posto che conosce i nomi delle chiavi.
+- La cache NVS è **lo stesso JSON** sotto la chiave `cfg/json` (le vecchie chiavi scalari
+  si leggono ancora per migrare un robot già installato).
+- `vocat_settings.ini` era l'avanzo del firmware precedente: non è mai stato letto da
+  questa versione ed è stato rimosso dalle schede.
+
+Chi legge i settaggi in una `Settings` **deve** passare da `Config::load()` (che include
+le liste): costruire una `Settings` dalle sole chiavi NVS e salvarla riscriveva il file
+con `networks: []` e `feeds: []` — era il difetto per cui il file sembrava incompleto.

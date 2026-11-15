@@ -41,6 +41,7 @@
 #include "ui/Launcher.h"
 #include "ui/MusicScreen.h"
 #include "ui/GalleryScreen.h"
+#include "ui/NewsScreen.h"
 #include "ui/NetActivity.h"
 #include "ui/NetBadge.h"
 #include "ui/AssistantScreen.h"
@@ -564,6 +565,9 @@ static void applyWebSettings(const Settings &s) {
   applySetting(SettingsScreen::CSV);
   // The MP3 has its own volume: if a song is playing, that is the one on the codec.
   if (WebService::isMusic()) codec.setVolume(settings.mp3Volume);
+  // The lists (Wi-Fi networks, news sources) are settings too: a save from the web's
+  // config editor can change them, and the services must pick the new values up now.
+  Net::reloadFromSettings();
   Serial.println("web: settings applied");
 }
 
@@ -708,7 +712,20 @@ static bool appKeyWifi(AppKey k) {
 }
 
 static bool appActiveLauncher() { return launcher.active(); }
-static void appOpenLauncher() { launcher.open(); }
+
+// ---- the news page ------------------------------------------------------------------
+static bool appActiveNews() { return newsScreen.active(); }
+static void appOpenNews() { newsScreen.open(); }
+static void appCloseNews() { newsScreen.close(); }
+static void appUpdateNews(const SensorState &s, uint32_t now) { newsScreen.update(s, now); }
+static void appDrawNews(Canvas &c, uint32_t now) { newsScreen.draw(c, now); }
+static bool appKeyNews(AppKey k) {
+  if (k == KEY_LEFT || k == KEY_UP) newsScreen.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) newsScreen.move(1);
+  else if (k == KEY_OK) newsScreen.requestRefresh();
+  else return false;
+  return true;
+}static void appOpenLauncher() { launcher.open(); }
 static void appCloseLauncher() { launcher.close(); }
 static void appUpdateLauncher(const SensorState &s, uint32_t now) { launcher.update(s, now); }
 static void appDrawLauncher(Canvas &c, uint32_t now) { launcher.draw(c, now); }
@@ -721,12 +738,17 @@ static bool appKeyLauncher(AppKey k) {
 }
 
 static const App kApps[] = {
-    {APP_LAUNCHER, "App", "launcher", UiKit::ICON_ANDROID, false, false, false, 0, appActiveLauncher,
+    // The launcher is not in its own list: its first row used to be "App" with a green
+    // robot icon, and tapping it only re-opened the page you were already on. Hidden,
+    // like the Wi-Fi setup (the shell opens it with a long press / the web).
+    {APP_LAUNCHER, "App", "launcher", UiKit::ICON_ANDROID, true, false, false, 0, appActiveLauncher,
      appOpenLauncher, appCloseLauncher, appUpdateLauncher, appDrawLauncher, appKeyLauncher},
     {APP_MUSIC, "MP3 player", "music", UiKit::ICON_MUSIC, false, false, true, 40,
      appActiveMusic, appOpenMusic, appCloseMusic, appUpdateMusic, appDrawMusic, appKeyMusic},
     {APP_GALLERY, "Foto", "gallery", UiKit::ICON_PHOTO, false, false, false, 33,
      appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery, appKeyGallery},
+    {APP_NEWS, "News", "news", UiKit::ICON_NEWS, false, false, false, 0, appActiveNews, appOpenNews,
+     appCloseNews, appUpdateNews, appDrawNews, appKeyNews},
     {APP_INFO, "Informazioni", "info", UiKit::ICON_INFO, false, true, false, 0, appActiveInfo,
      appOpenInfo, appCloseInfo, appUpdateInfo, appDrawInfo, appKeyInfo},
     {APP_SETTINGS, "Impostazioni", "settings", UiKit::ICON_SETTINGS, false, true, false, 0,
@@ -1072,7 +1094,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   wakeWord.begin(&listener);
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
-  Net::begin();  // the network service: it owns the link, the retry and the badge
+  Net::begin(&settings);  // the network service: list and last-used come from the settings
+  newsScreen.begin(&settings);  // the sources of the news page are settings too
   // The player is wired here; the decoder task is created on the first play, not at boot:
   // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
   WebService::attach(&player, &listener);
@@ -1280,11 +1303,13 @@ void loop() {
   else if (s.gesture == G_SWIPE_UP) Metrics::log("touch", "swipe up");
   else if (s.gesture == G_SWIPE_DOWN) Metrics::log("touch", "swipe down");
 
-  // Screen off: a touch or a fresh button press wakes it. Ignore the events for a
-  // moment after turning off so the same press cannot immediately re-light it.
+  // Screen off: ONLY a physical button brings the glass back. A touch does nothing at
+  // all while the screen is dark — it must not wake the robot (the panel is off on
+  // purpose and the finger cannot see where it lands) and it must not reach any page.
+  // The 600 ms guard keeps the very press that turned it off from turning it back on,
+  // and the waking press is consumed (it only lights the glass, the next press acts).
   if (gScreenOff) {
-    bool wake = s.touching ||
-                ((now - gScreenOffAt) > 600 && (bootShort || bootLong || pwrShort || pwrLong || pwrVery));
+    bool wake = (now - gScreenOffAt) > 600 && (bootShort || bootLong || pwrShort || pwrLong || pwrVery);
     if (wake) {
       gScreenOff = false;
       light = 0.0f;

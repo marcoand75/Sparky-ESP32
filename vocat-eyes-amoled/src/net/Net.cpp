@@ -5,6 +5,7 @@
 #include <Preferences.h>
 
 #include "../brain/Metrics.h"
+#include "../app/Config.h"
 
 namespace Net {
 namespace {
@@ -45,7 +46,9 @@ struct State {
 
   // the saved list (the connectivity page)
   uint8_t savedN = 0;
-  NetSaved saved[NET_MAX];
+  SavedNet saved[NET_MAX];
+  uint8_t cand = 0;         // which entry is being tried right now
+  Settings *cfg = nullptr;  // the firmware settings: the list is persisted there
 };
 
 State S;
@@ -92,47 +95,110 @@ const char *reasonText(uint8_t r) {
 }  // namespace
 
 // ---- lifecycle ----------------------------------------------------------------------
-void begin() {
-  Preferences p;
-  if (p.begin("wifi", true)) {
-    String s = p.getString("ssid", "");
-    if (s.length()) {
-      strncpy(S.ssid, s.c_str(), sizeof(S.ssid) - 1);
-      strncpy(S.pass, p.getString("pass", "").c_str(), sizeof(S.pass) - 1);
-    }
-    // The saved list: one blob per entry, "ssid\tpass" (the SSID has no tab, so the
-    // split is unambiguous). It is the human-editable list of the connectivity page.
-    int n = p.getUChar("n", 0);
-    if (n > NET_MAX) n = NET_MAX;
-    S.savedN = (uint8_t)n;
-    for (int i = 0; i < n; i++) {
-      String blob = p.getString(("s" + String(i)).c_str(), "");
-      int tab = blob.indexOf('\t');
-      String ss = tab >= 0 ? blob.substring(0, tab) : blob;
-      String pw = tab >= 0 ? blob.substring(tab + 1) : "";
-      snprintf(S.saved[i].ssid, sizeof(S.saved[i].ssid), "%.32s", ss.c_str());
-      snprintf(S.saved[i].pass, sizeof(S.saved[i].pass), "%.64s", pw.c_str());
-    }
-    p.end();
+// The list and "the last one that worked" are part of the settings: they are written to
+// /config.json (the same file as the volume), not to a private NVS key any more.
+static void saveList() {
+  if (!S.cfg) return;
+  S.cfg->networkCount = S.savedN;
+  for (int i = 0; i < S.savedN; i++) S.cfg->networks[i] = S.saved[i];
+  Config::save(*S.cfg);
+  Serial.printf("net: list saved (%u networks in %s)\n", (unsigned)S.savedN, Config::path());
+}
+
+static void rememberLast(const char *ssid) {
+  if (!S.cfg || !ssid || !ssid[0]) return;
+  if (!strcmp(S.cfg->wifiLast, ssid)) return;
+  snprintf(S.cfg->wifiLast, sizeof(S.cfg->wifiLast), "%s", ssid);
+  Config::save(*S.cfg);
+}
+
+static void useCandidate(uint8_t i) {
+  if (i >= S.savedN) return;
+  S.cand = i;
+  snprintf(S.ssid, sizeof(S.ssid), "%s", S.saved[i].ssid);
+  snprintf(S.pass, sizeof(S.pass), "%s", S.saved[i].pass);
+}
+
+// Two failed joins on one network are enough: try the next one. When the end is
+// reached it wraps, so the loop is "any network that answers", not "the first one".
+static void hopToNext() {
+  if (S.savedN < 2) return;
+  useCandidate((uint8_t)((S.cand + 1) % S.savedN));
+  Serial.printf("net: next network '%s' (%u/%u)\n", S.ssid, (unsigned)(S.cand + 1), (unsigned)S.savedN);
+}
+
+void begin(Settings *cfg) {
+  S.cfg = cfg;
+  S.savedN = 0;
+  if (cfg && cfg->networkCount) {
+    S.savedN = cfg->networkCount > NET_MAX ? NET_MAX : cfg->networkCount;
+    for (int i = 0; i < S.savedN; i++) S.saved[i] = cfg->networks[i];
   }
+  // Migration from the previous firmware: the active network was in the NVS "wifi" key
+  // and the list in "wifi"/"s0..s7". Those keys are read once and written into the
+  // config, which then becomes the only home of the credentials.
+  if (S.savedN == 0) {
+    Preferences p;
+    if (p.begin("wifi", true)) {
+      String ac = p.getString("ssid", "");
+      if (ac.length()) {
+        snprintf(S.saved[0].ssid, sizeof(S.saved[0].ssid), "%.32s", ac.c_str());
+        snprintf(S.saved[0].pass, sizeof(S.saved[0].pass), "%.64s", p.getString("pass", "").c_str());
+        S.savedN = 1;
+      }
+      int n = p.getUChar("n", 0);
+      if (n > NET_MAX) n = NET_MAX;
+      for (int i = 0; i < n; i++) {
+        String blob = p.getString(("s" + String(i)).c_str(), "");
+        int tab = blob.indexOf('\t');
+        String ss = tab >= 0 ? blob.substring(0, tab) : blob;
+        if (!ss.length()) continue;
+        bool dup = false;
+        for (int k = 0; k < S.savedN; k++)
+          if (!strcmp(S.saved[k].ssid, ss.c_str())) dup = true;
+        if (dup || S.savedN >= NET_MAX) continue;
+        snprintf(S.saved[S.savedN].ssid, sizeof(S.saved[0].ssid), "%.32s", ss.c_str());
+        snprintf(S.saved[S.savedN].pass, sizeof(S.saved[0].pass), "%.64s",
+                 tab >= 0 ? blob.substring(tab + 1).c_str() : "");
+        S.savedN++;
+      }
+      p.end();
+    }
+    if (S.savedN && S.cfg) {
+      Serial.printf("net: migrated %u networks from the NVS\n", (unsigned)S.savedN);
+      saveList();
+    }
+  }
+  // Start from the one that connected last (the "wifiLast" of the config), then the
+  // others in file order.
+  S.cand = 0;
+  if (cfg && cfg->wifiLast[0])
+    for (int i = 0; i < S.savedN; i++)
+      if (!strcmp(S.saved[i].ssid, cfg->wifiLast)) {
+        S.cand = (uint8_t)i;
+        break;
+      }
+  if (S.savedN) useCandidate(S.cand);
   S.state = NetState::IDLE;
   S.started = false;
   S.attempts = 0;
-  Serial.printf("net: %s (%u saved)\n", S.ssid[0] ? S.ssid : "no credentials", (unsigned)S.savedN);
+  Serial.printf("net: %s (%u networks, first '%s')\n", S.savedN ? S.ssid : "no credentials",
+                (unsigned)S.savedN, S.savedN ? S.saved[S.cand].ssid : "");
 }
 
-// The saved list is a small array in RAM, written to NVS as one key per entry: NVS
-// has no array type, and a single blob with a separator is cheaper than a JSON array
-// on every write (the page saves a password, and flash wears).
-static void saveList() {
-  Preferences p;
-  if (!p.begin("wifi", false)) return;
-  p.putUChar("n", S.savedN);
-  for (int i = 0; i < S.savedN; i++) {
-    String blob = String(S.saved[i].ssid) + "\t" + String(S.saved[i].pass);
-    p.putString(("s" + String(i)).c_str(), blob);
-  }
-  p.end();
+int savedCount() { return S.savedN; }
+
+const NetSaved *savedAt(int i) {
+  if (i < 0 || i >= S.savedN) return nullptr;
+  return &S.saved[i];
+}
+
+void forgetSaved(int i) {
+  if (i < 0 || i >= S.savedN) return;
+  memmove(&S.saved[i], &S.saved[i + 1], (S.savedN - i - 1) * sizeof(SavedNet));
+  S.savedN--;
+  saveList();
+  Serial.printf("net: forgot entry %d (%u left)\n", i, (unsigned)S.savedN);
 }
 
 void saveNetwork(const char *ssid, const char *pass) {
@@ -147,7 +213,7 @@ void saveNetwork(const char *ssid, const char *pass) {
     if (S.savedN >= NET_MAX) {
       // Full: replace the oldest (the list is short and the user manages it).
       slot = 0;
-      memmove(&S.saved[0], &S.saved[1], (NET_MAX - 1) * sizeof(NetSaved));
+      memmove(&S.saved[0], &S.saved[1], (NET_MAX - 1) * sizeof(SavedNet));
       S.savedN = NET_MAX - 1;
     }
     slot = S.savedN++;
@@ -158,35 +224,16 @@ void saveNetwork(const char *ssid, const char *pass) {
   Serial.printf("net: saved '%s' (%u in the list)\n", ssid, (unsigned)S.savedN);
 }
 
-int savedCount() { return S.savedN; }
-
-const NetSaved *savedAt(int i) {
-  if (i < 0 || i >= S.savedN) return nullptr;
-  return &S.saved[i];
-}
-
-void forgetSaved(int i) {
-  if (i < 0 || i >= S.savedN) return;
-  memmove(&S.saved[i], &S.saved[i + 1], (S.savedN - i - 1) * sizeof(NetSaved));
-  S.savedN--;
-  saveList();
-  Serial.printf("net: forgot entry %d (%u left)\n", i, (unsigned)S.savedN);
-}
-
 void setCredentials(const char *ssid, const char *pass) {
-  strncpy(S.ssid, ssid, sizeof(S.ssid) - 1);
-  strncpy(S.pass, pass, sizeof(S.pass) - 1);
-  S.ssid[sizeof(S.ssid) - 1] = 0;
-  S.pass[sizeof(S.pass) - 1] = 0;
-  // The active network is also the first entry of the list: the page shows it as
-  // "in use" without a second concept to keep in sync.
-  Preferences p;
-  if (p.begin("wifi", false)) {
-    p.putString("ssid", S.ssid);
-    p.putString("pass", S.pass);
-    p.end();
-  }
+  // The network the user just chose goes to the front of the list (it is added if it was
+  // not there) and becomes the "last used": the next boot starts from it.
   saveNetwork(ssid, pass);
+  for (int i = 0; i < S.savedN; i++)
+    if (!strcmp(S.saved[i].ssid, ssid)) {
+      useCandidate((uint8_t)i);
+      break;
+    }
+  rememberLast(ssid);
   // A new network: start over, from the scan, right away.
   S.attempts = 0;
   S.settle = false;
@@ -206,12 +253,53 @@ void retry() {
   Serial.println("net: retry");
 }
 
-void clearCredentials() {
-  Preferences p;
-  if (p.begin("wifi", false)) {
-    p.remove("ssid");
-    p.remove("pass");
-    p.end();
+// Called when the web saved a new configuration: the network list and "wifiLast" are
+// settings, so they may have changed under our feet. Nothing restarts unless the list
+// or the last-used network really differs (a volume change must not drop the link).
+void reloadFromSettings() {
+  if (!S.cfg) return;
+  uint8_t n = S.cfg->networkCount > NET_MAX ? NET_MAX : S.cfg->networkCount;
+  bool same = (n == S.savedN);
+  for (int i = 0; same && i < n; i++)
+    same = !strcmp(S.saved[i].ssid, S.cfg->networks[i].ssid) && !strcmp(S.saved[i].pass, S.cfg->networks[i].pass);
+  if (!same) {
+    S.savedN = 0;
+    for (int i = 0; i < n; i++) S.saved[S.savedN++] = S.cfg->networks[i];
+  }
+  uint8_t want = 0;
+  if (S.cfg->wifiLast[0])
+    for (int i = 0; i < S.savedN; i++)
+      if (!strcmp(S.saved[i].ssid, S.cfg->wifiLast)) {
+        want = (uint8_t)i;
+        break;
+      }
+  uint8_t prevCand = S.cand;
+  if (S.savedN) useCandidate(want);
+  bool restart = !same || prevCand != S.cand || !S.ssid[0];
+  if (!restart) return;
+  S.attempts = 0;
+  S.settle = false;
+  S.started = false;
+  S.nextTryMs = 0;
+  if (S.savedN) {
+    setState(NetState::SCANNING, millis());
+  } else {
+    S.ssid[0] = 0;
+    S.pass[0] = 0;
+    stopRadio();
+    setState(NetState::IDLE, millis());
+  }
+  Serial.printf("net: config reloaded (%u networks, first '%s')\n", (unsigned)S.savedN, S.ssid);
+}
+
+void clearCredentials() {  // Forget everything: the list is part of the settings, so it is the config that is
+  // rewritten (an empty "networks" array, no "wifiLast").
+  S.savedN = 0;
+  S.cand = 0;
+  if (S.cfg) {
+    S.cfg->networkCount = 0;
+    S.cfg->wifiLast[0] = 0;
+    Config::save(*S.cfg);
   }
   S.ssid[0] = 0;
   S.pass[0] = 0;
@@ -273,6 +361,8 @@ void poll(uint32_t now) {
           snprintf(S.reason, sizeof(S.reason), "%s", "");
           setState(NetState::CONNECTED, now);
           Metrics::log("wifi", "connected");
+          // This is the network that worked: the next boot starts from it.
+          rememberLast(S.ssid);
         }
         break;
       }
@@ -316,6 +406,13 @@ void poll(uint32_t now) {
         // The wait of the attempt that just failed: 1.5 s, 3 s ... up to 5 minutes.
         uint8_t a = S.attempts ? (uint8_t)(S.attempts - 1) : 0;
         uint32_t wait = a < BACKOFF_N ? BACKOFF_MS[a] : BACKOFF_MAX_MS;
+        // More than one network configured: two failed joins on this SSID are enough to
+        // move to the next one, and when the list ends it wraps. The loop ends as soon
+        // as one network answers — "the first available", not "the first in the file".
+        if (S.savedN > 1 && S.attempts >= 2) {
+          hopToNext();
+          wait = 1500;
+        }
         S.nextTryMs = now + wait;
       }
       break;

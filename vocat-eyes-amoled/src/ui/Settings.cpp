@@ -15,6 +15,10 @@ const char *const Settings::VOICES[] = {"Puck", "Charon", "Kore", "Fenrir", "Aoe
 const int Settings::VOICE_COUNT = 8;
 const uint8_t Settings::TALK_END_S[] = {10, 20, 30, 60};
 const int Settings::TALK_END_COUNT = 4;
+// The news page needs at least one source out of the box; the users add their own in
+// /config.json ("feeds": [{"name":"…","url":"…"}]).
+const char *const Settings::DEFAULT_FEED_NAME = "Hacker News";
+const char *const Settings::DEFAULT_FEED_URL = "https://hnrss.org/frontpage";
 uint32_t Settings::sVersion_ = 0;
 
 #ifdef EMULATOR
@@ -23,6 +27,9 @@ void Settings::load() {
   wakeWord = WAKE_WORD != 0;
   for (int i = 0; i < VOICE_COUNT; i++)
     if (!strcmp(VOICES[i], GEMINI_VOICE)) voice = (uint8_t)i;
+  snprintf(feeds[0].name, sizeof(feeds[0].name), "%s", DEFAULT_FEED_NAME);
+  snprintf(feeds[0].url, sizeof(feeds[0].url), "%s", DEFAULT_FEED_URL);
+  feedCount = 1;
 }
 void Settings::save() const { Serial.println("settings: saved (emulator: in memory only)"); }
 #else
@@ -34,6 +41,13 @@ void Settings::load() {
   // keep the previous values for every key that is missing from both stores.
   *this = Settings();
   Config::load(*this);
+  // At least one news source: a fresh card (or a file without "feeds") starts on
+  // Hacker News. The list is then editable in /config.json.
+  if (feedCount == 0) {
+    snprintf(feeds[0].name, sizeof(feeds[0].name), "%s", DEFAULT_FEED_NAME);
+    snprintf(feeds[0].url, sizeof(feeds[0].url), "%s", DEFAULT_FEED_URL);
+    feedCount = 1;
+  }
 }
 
 void Settings::save() const { Config::save(*this); }

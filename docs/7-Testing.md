@@ -85,7 +85,7 @@ footer, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
 ```
 
 Chiama tutte le route di lettura, le POST-only con un corpo, e le 8 app una per una.
-Esito atteso: `38 ok, 0 not ok` (con `/api/assistant/voicebox`, `/api/levels`, `/api/screen`
+Esito atteso: `39 ok, 0 not ok` (con `/api/assistant/voicebox`, `/api/levels`, `/api/screen`
 che rispondono 400 senza parametri: è corretto).
 
 ## 7.6 Il tocco e i tasti
@@ -111,6 +111,20 @@ iniettabile).
 Attenzione al **tap sui tasti di vetro**: è la stessa pressione che fa scattare il tasto,
 quindi la pagina deve ignorare i tap con `gestureY > 89` (il player chiudeva il fullscreen
 premendo "successivo").
+
+### Lo schermo spento
+
+```
+POST /api/screen {"on":false}          → seriale: "screen: off (web)"
+POST /api/input/tap?x=64&y=20          → NESSUN "screen: on" (il tocco non sveglia)
+POST /api/input/button?btn=boot&kind=short → seriale: "screen: on"
+```
+
+- Il tasto **BOOT corto sulla faccia** spegne il vetro (`screen: off`); **PWR tenuto 1,5 s**
+  lo spegne da qualsiasi pagina.
+- A schermo spento il tocco non fa nulla: non sveglia, non arriva alle pagine.
+- Solo un tasto **fisico** riaccende, e la pressione che sveglia viene consumata (non esegue
+  anche la sua azione): serve una seconda pressione per agire.
 
 ## 7.7 Il player
 
@@ -138,7 +152,18 @@ anche in fullscreen. Se la canzone non ha copertina resta l'icona con titolo e s
   mostra `x2 …`). Il primo ingresso in una foto senza `.vth` decodifica (1–2 s); dal secondo
   è immediato.
 
-## 7.9 Il telecomando `/control`
+## 7.9 La pagina News
+
+- `GET /api/news` → `{loading, count, error, items:[{t,s}]}`; `POST /api/news?cmd=refresh`
+  avvia un aggiornamento (ritorna subito: il fetch è un task).
+- Sul vetro: `POST /api/app/news`, aspettare **10–15 s** (DNS + TLS + due feed) e catturare.
+  La riga di stato dice `2 sorgenti - 0m`; il contatore in alto è il numero di titoli.
+- Se compare `memoria bassa` il blocco contiguo era sotto 30 KB (assistente in corso):
+  chiudere l'assistente e riprovare.
+- Le sorgenti si cambiano dal web (scheda **News**) o direttamente in `config.json`; il
+  vetro usa le stesse: nessun secondo elenco.
+
+## 7.10 Il telecomando `/control`
 
 Aprire `http://<ip>/control` dal browser:
 
@@ -151,7 +176,7 @@ Aprire `http://<ip>/control` dal browser:
 
 È il modo più rapido per provare una schermata senza monitor seriale né script.
 
-## 7.10 Il seriale
+## 7.11 Il seriale
 
 ```powershell
 & "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py log 12
@@ -162,7 +187,7 @@ Il seriale è **solo diagnostica**: `Serial.setTxTimeoutMs(0)` fa sì che una sc
 blocchi il frame. Se serve un log continuo, si apre `serial_log.py log N` e si tiene il
 monitor collegato: il frame non rallenta (misurato 17–30 fps in entrambi i casi).
 
-## 7.11 Checklist di accettazione
+## 7.12 Checklist di accettazione
 
 Per ogni modifica che tocca l'UI o un servizio:
 
@@ -179,7 +204,7 @@ Per ogni modifica che tocca l'UI o un servizio:
 - [ ] se tocca il tempo: `/api/info` → `rtcValid:true` e `time` che avanza di minuto in minuto
 - [ ] commit con le misure nel corpo
 
-## 7.12 Cosa non si può testare da remoto
+## 7.13 Cosa non si può testare da remoto
 
 - Il **tocco reale** (le dita): l'API inietta tap e tasti e `/control` li invia dal browser,
   ma il trascinamento (pan), il doppio tap "vero" e i difetti del controller (letture

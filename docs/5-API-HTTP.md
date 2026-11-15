@@ -93,10 +93,22 @@ validazione era in pixel e la metà alta del vetro non era iniettabile.
 
 | Route | Metodo | Cosa |
 |---|---|---|
-| `/api/config` | GET | il `/config.json` completo (net, audio, display, assistant, apps) |
-| `/api/config` | POST | `{"volume":…,"brightness":…,…}`: valida, salva su SD (con fallback NVS) e risponde |
-| `/api/levels` | POST | `{"volume":n,"brightness":n,"mp3Volume":n,"voice":"Puck"}` — la via veloce per i cursori (salva in NVS) |
-| `/api/settings` | GET/POST | alias di `/api/config` |
+| `/api/config` | GET | il `/config.json` completo: scalari **+ `networks` + `wifiLast` + `feeds`** |
+| `/api/config` | POST | il documento intero: valida, salva su SD (+ cache NVS) e **riapplica subito** (volume, luminosità, voce, reti, feed) |
+| `/api/levels` | POST | `{"volume":n,"brightness":n,"mp3Volume":n,"voice":"Puck"}` — la via veloce per i cursori |
+| `/api/settings` | GET/POST | alias di `/api/config` (il POST accetta anche un sottoinsieme) |
+
+Il POST di `/api/config` passa da `Config::fromJson` (clamp inclusi) e poi dall'`apply` del
+guscio: `Net::reloadFromSettings()` confronta la lista reti con quella viva e riparte solo
+se è cambiata (un cambio di volume non stacca il Wi-Fi). Le chiavi che arrivano senza le
+liste **non** le azzerano: `networks`/`feeds` assenti significano "lascia com'è".
+
+### Le due schede del web
+
+- **News**: una sorgente per riga (`Nome | URL`), con anteprima dei titoli presa da
+  `/api/news`.
+- **Config**: editor del documento JSON intero, con "Salva e applica". È il modo per
+  aggiungere una rete Wi-Fi o un feed da un PC senza toccare la scheda SD.
 
 Chiavi: `volume, brightness, voice, talkEnd, mp3Volume, wakeWord, sounds, autonomous,
 imuEnabled, audioEnabled, csvLog, bleEnabled`.

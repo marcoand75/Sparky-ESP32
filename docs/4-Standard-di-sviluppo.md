@@ -100,6 +100,9 @@ bruciano RAM per sempre e il heap si esaurisce.
 | Offset JPEGDEC sommati due volte | foto spostate di (24, 134) px, metà nera | `pDraw->x/y` sono **già assoluti** (`iXOffset` incluso) |
 | Stride dell'anteprima galleria | righe lette a metà immagine successiva (rumore) | `blit565Region(..., stride_)`, 184 per `.vth`, 368 per decode |
 | Tap sui tasti di vetro dentro la pagina | il tap della stessa pressione chiude il fullscreen | le pagine ignorano i tap con `gestureY > 89` |
+| `Settings` costruita a mano dalle chiavi NVS | salva `networks: []` / `feeds: []` sopra il file | si legge sempre con `Config::load()` (l'unico che conosce le liste) |
+| Caratteri tipografici nei testi (`, ·, 😀) | il font 5×7 li stampa come `??` | normalizzare in ASCII prima di disegnare (`NewsScreen::toAscii`), o usare solo ASCII nei letterali |
+| `configTime()` mai chiamato | orologio fermo a `--:--` per sempre | avviare SNTP al primo `Net::connected()` e copiare l'ora nell'RTC |
 
 ## 4.7 Come si verifica una modifica
 

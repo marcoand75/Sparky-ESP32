@@ -32,6 +32,7 @@
 // The framebuffer is owned by the shell (main.cpp): the screenshot reads it from here.
 extern Canvas canvas;
 #include "../ui/Settings.h"
+#include "../ui/NewsScreen.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
 #include "../hw/AmoledLcd.h"
@@ -96,26 +97,12 @@ static uint32_t gSettingsCacheVer = 0xFFFFFFFFu;  // never equal to the live one
 
 static Settings readSettings() {
   if (gSettingsCacheOk && gSettingsCacheVer == Settings::version()) return gSettingsCache;
-  Preferences p;
+  // The whole configuration, from the same two stores the firmware uses: the NVS cache
+  // and /config.json. Reading only the scalar NVS keys (what this function used to do)
+  // built a Settings with empty networks and feeds, and the next save from the web
+  // wrote those empty lists back to the file — the reason the file looked incomplete.
   Settings s;
-  if (!p.begin("cfg", true)) {
-    gSettingsCache = s;
-    gSettingsCacheVer = Settings::version();
-    gSettingsCacheOk = true;
-    return s;
-  }
-  s.volume = p.getUChar("vol", s.volume);
-  s.brightness = p.getUChar("bright", s.brightness);
-  s.voice = p.getUChar("voice", s.voice) % Settings::VOICE_COUNT;
-  s.wakeWord = p.getBool("wake", s.wakeWord);
-  s.sounds = p.getBool("sounds", s.sounds);
-  s.autonomous = p.getBool("auto", s.autonomous);
-  s.talkEnd = p.getUChar("talkend", s.talkEnd) % Settings::TALK_END_COUNT;
-  s.imuEnabled = p.getBool("imu", s.imuEnabled);
-  s.audioEnabled = p.getBool("aud", s.audioEnabled);
-  s.mp3Volume = p.getUChar("mp3vol", s.mp3Volume);
-  s.csvLog = p.getBool("csv", s.csvLog);
-  p.end();
+  Config::load(s);
   gSettingsCache = s;
   gSettingsCacheVer = Settings::version();
   gSettingsCacheOk = true;
@@ -671,6 +658,30 @@ static void handleApiConfigPost() {
   gSettingsCacheVer = 0xFFFFFFFFu;
   if (apply_) apply_(readSettings());
   sendJson(200, String("{\"ok\":true,\"sd\":") + (sd ? "true" : "false") + "}");
+}
+
+// The news page, for the web UI and for verifying a feed without the glass.
+static void handleApiNews() {
+  NetActivity::wifi();
+  if (server->method() == HTTP_POST && server->arg("cmd") == "refresh") {
+    newsScreen.requestRefresh();
+    sendJson(200, "{\"ok\":true,\"refresh\":true}");
+    return;
+  }
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["loading"] = newsScreen.loading();
+  doc["count"] = newsScreen.itemCount();
+  doc["error"] = newsScreen.error();
+  JsonArray arr = doc["items"].to<JsonArray>();
+  for (int i = 0; i < newsScreen.itemCount(); i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["t"] = newsScreen.itemTitle(i);
+    o["s"] = newsScreen.itemSource(i);
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 // The network state, as the badge sees it: the four states plus the retry counter.
@@ -3734,6 +3745,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/config", HTTP_GET, handleApiConfigGet);
   server->on("/api/config", HTTP_POST, handleApiConfigPost);
   server->on("/api/net", handleApiNet);
+  server->on("/api/news", handleApiNews);
   server->on("/api/net/retry", HTTP_POST, handleApiNetRetry);
   server->on("/api/net/retry", HTTP_GET, handleApiNetRetry);
   server->on("/api/net/forget", HTTP_POST, handleApiNetForget);
@@ -4190,6 +4202,8 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-api" onclick="showTab('api')">API</button>
   <button id="tab-chat" onclick="showTab('chat')">Chat</button>
   <button id="tab-conn" onclick="showTab('conn')">Connettività</button>
+  <button id="tab-news" onclick="showTab('news')">News</button>
+  <button id="tab-config" onclick="showTab('config')">Config</button>
 </nav>
 
 <section id="settings">
@@ -4341,6 +4355,34 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="news" hidden>
+  <div class="card">
+    <div class="row"><b>Sorgenti news</b><span class="muted">una per riga, formato <code>Nome | URL</code> (RSS o Atom)</span></div>
+    <textarea id="newsText" spellcheck="false" style="width:100%;height:150px;margin-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#0f131a;color:#e8edf5;border:1px solid #232a36;border-radius:10px;padding:10px"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button onclick="newsLoad()">Ricarica</button>
+      <button onclick="newsSave()">Salva feed</button>
+      <button onclick="newsPreview()">Anteprima titoli</button>
+      <span id="newsMsg" class="muted"></span>
+    </div>
+    <p class="muted">Le sorgenti finiscono in <code>feeds</code> dentro <code>/config.json</code>: le stesse che mostra la pagina News sul vetro.</p>
+    <pre id="newsPreview" class="muted" style="white-space:pre-wrap;margin:10px 0 0;max-height:280px;overflow:auto"></pre>
+  </div>
+</section>
+
+<section id="config" hidden>
+  <div class="card">
+    <div class="row"><b>config.json</b><span class="muted">il file unico dei settaggi: volumi, reti Wi-Fi e sorgenti news</span></div>
+    <textarea id="cfgText" spellcheck="false" style="width:100%;height:380px;margin-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.35;background:#0f131a;color:#e8edf5;border:1px solid #232a36;border-radius:10px;padding:10px"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button onclick="cfgLoad()">Ricarica dal device</button>
+      <button onclick="cfgSave()">Salva e applica</button>
+      <span id="cfgMsg" class="muted"></span>
+    </div>
+    <p class="muted">Salvando: il file viene riscritto sulla SD, la cache NVS aggiornata e la configurazione <b>riapplicata subito</b> (volume, luminosità, voce, reti Wi-Fi con riconnessione, sorgenti news).</p>
+  </div>
+</section>
+
 <section id="api" hidden>
   <div class="card">
     <h2>HTTP API</h2>
@@ -4441,12 +4483,14 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','config'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','config'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='conn') loadConn();
   if(t==='tools') loadList();
   if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
   if(t==='chat') chatRefresh();
+  if(t==='news'){ newsLoad(); newsPreview(); }
+  if(t==='config') cfgLoad();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
   if(t==='files') loadFs(window._fsPath||'/voki');
@@ -4454,6 +4498,59 @@ function showTab(t){
   if(t==='assistant') loadAssistant();
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
+// ---- config editor ------------------------------------------------------------------
+async function cfgLoad(){
+  try{
+    const t=await (await fetch('/api/config',{cache:'no-store'})).text();
+    document.getElementById('cfgText').value=t;
+    document.getElementById('cfgMsg').textContent='caricato dal device';
+  }catch(e){ document.getElementById('cfgMsg').textContent='errore di rete'; }
+}
+async function cfgSave(){
+  const el=document.getElementById('cfgText'), msg=document.getElementById('cfgMsg');
+  let doc;
+  try{ doc=JSON.parse(el.value); }catch(e){ msg.textContent='JSON non valido: '+e.message; return; }
+  msg.textContent='salvo...';
+  try{
+    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(doc)});
+    const d=await r.json();
+    msg.textContent=d.ok?('salvato e applicato'+(d.sd===false?' (solo NVS: SD non scrivibile)':'')):'errore';
+    if(d.ok){ await load(); await newsLoad(); }
+  }catch(e){ msg.textContent='errore di rete'; }
+}
+// ---- news sources -------------------------------------------------------------------
+async function newsLoad(){
+  try{
+    const d=await (await fetch('/api/config',{cache:'no-store'})).json();
+    const lines=(d.feeds||[]).map(f=>(f.name||'')+' | '+(f.url||'')).join('\n');
+    document.getElementById('newsText').value=lines;
+  }catch(e){}
+}
+async function newsSave(){
+  const msg=document.getElementById('newsMsg');
+  const lines=document.getElementById('newsText').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const feeds=lines.map(l=>{ const i=l.indexOf('|'); return i<0?{name:l,url:''}:{name:l.slice(0,i).trim(),url:l.slice(i+1).trim()}; }).filter(f=>f.url);
+  msg.textContent='salvo...';
+  try{
+    const cur=await (await fetch('/api/config',{cache:'no-store'})).json();
+    cur.feeds=feeds;
+    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cur)});
+    const d=await r.json();
+    msg.textContent=d.ok?('salvato: '+feeds.length+' sorgenti'):'errore';
+    if(d.ok){ cfgLoad(); newsPreview(); }
+  }catch(e){ msg.textContent='errore di rete'; }
+}
+async function newsPreview(){
+  const el=document.getElementById('newsPreview');
+  el.textContent='carico...';
+  try{
+    let d=await (await fetch('/api/news',{cache:'no-store'})).json();
+    if(d.loading){ await new Promise(r=>setTimeout(r,2500)); d=await (await fetch('/api/news',{cache:'no-store'})).json(); }
+    if(d.loading){ el.textContent='ancora in caricamento...'; return; }
+    const items=d.items||[];
+    el.textContent=(d.error?('errore: '+d.error+'\n'):'')+(items.length?items.map((x,i)=>(i+1)+'. ['+x.s+'] '+x.t).join('\n'):'nessun titolo');
+  }catch(e){ el.textContent='errore di rete'; }
+}
 async function load(){
   try{
     const r=await fetch('/api/settings'); const d=await r.json();

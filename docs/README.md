@@ -42,11 +42,22 @@ Invoke-RestMethod http://192.168.100.59/api/perf
 
 ## Controllo remoto dal browser
 
-`http://192.168.100.59/control` (pagina servita dal firmware, in PROGMEM): anteprima del
-vetro a bassa qualità (~1,3–1,8 fps con `step=4`, 92×112), tap sull'immagine che diventa un
-tocco reale, i tre tasti di vetro, i due tasti fisici (brevi e lunghi) e il pannello con
+`http://<ip>/control` (pagina servita dal firmware, in PROGMEM): anteprima del vetro a
+bassa qualità (~1,3–1,8 fps con `step=4`, 92×112), tap sull'immagine che diventa un tocco
+reale, i tre tasti di vetro, i due tasti fisici (brevi e lunghi) e il pannello con
 uptime/heap/rete/ora. Parte **disconnessa**: niente viene interrogato finché non si preme
 **Start**, e **Stop** ferma tutto. Dettagli in `7-Testing.md` e `5-API-HTTP.md`.
+
+## Un solo file di configurazione
+
+Tutti i settaggi — volumi, luminosità, voce, reti Wi-Fi **e sorgenti delle news** — stanno
+in `/config.json` nella root della SD (formato in `1-Architettura.md` §1.10). Si modificano
+in tre modi equivalenti: dalla pagina **Config** del web (editor JSON con "Salva e
+applica"), dalla scheda **News** (una sorgente per riga) o con un editor di testo sulla
+scheda. `vocat_settings.ini` del vecchio firmware non esiste più.
+
+La connessione Wi-Fi usa la **rete usata per ultima** e, se non risponde, prova le altre in
+ciclo finché una si connette.
 
 
 ## I cinque fatti che spiegano il firmware

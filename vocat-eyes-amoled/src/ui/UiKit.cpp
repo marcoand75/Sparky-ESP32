@@ -218,6 +218,15 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
       c.fillCircle(cx, cy + r * 0.55f, r * 0.12f, p);
       break;
     }
+    case ICON_NEWS: {
+      // A newspaper: the sheet with a headline block and three text lines.
+      c.fillRoundRect(cx - r * 0.75f, cy - r * 0.62f, r * 1.5f, r * 1.30f, r * 0.18f, p);
+      c.fillRect(cx - r * 0.55f, cy - r * 0.44f, r * 0.55f, r * 0.34f, Paint(UiTheme::BG, alpha));
+      c.fillRect(cx - r * 0.55f, cy - r * 0.02f, r * 1.10f, r * 0.12f, Paint(UiTheme::BG, alpha));
+      c.fillRect(cx - r * 0.55f, cy + r * 0.16f, r * 1.10f, r * 0.12f, Paint(UiTheme::BG, alpha));
+      c.fillRect(cx - r * 0.55f, cy + r * 0.34f, r * 0.70f, r * 0.12f, Paint(UiTheme::BG, alpha));
+      break;
+    }
     default:
       c.fillCircle(cx, cy, r * 0.7f, p);
       break;

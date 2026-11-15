@@ -2,17 +2,20 @@
 Capture one screen as PNG.
   .\snap.ps1 -App launcher -Name launcher
   .\snap.ps1 -Raw -Name face          # capture current screen without opening an app
+  .\snap.ps1 -App news -Name news -Ip 192.168.100.73
 Waits -Wait seconds after the POST (default 2.0) before the BMP fetch.
+The device IP is DHCP: if the default fails, read it with the serial `net` command
+(or the Info page) and pass it with -Ip.
 #>
 param(
   [string]$App = "",
   [string]$Name = "shot",
   [switch]$Raw,
-  [double]$Wait = 2.0
+  [double]$Wait = 2.0,
+  [string]$Ip = "192.168.100.73"
 )
 $ErrorActionPreference = 'Stop'
-$ip = '192.168.100.59'
-$base = "http://$ip"
+$base = "http://$Ip"
 $outDir = Join-Path $PSScriptRoot 'out'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 

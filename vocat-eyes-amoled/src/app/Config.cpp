@@ -84,6 +84,27 @@ const char *path() { return "/config.json"; }
 void toJson(const Settings &s, JsonObject out) {
   for (int i = 0; i < kNumCount; i++) out[kNum[i].name] = (s.*(kNum[i].u8));
   for (int i = 0; i < kBoolCount; i++) out[kBool[i].name] = (s.*(kBool[i].b));
+
+  // The Wi-Fi networks are settings too: they belong in the same file, so a single
+  // document on the card is everything the robot needs. "wifiLast" is the one that
+  // connected last (tried first at the next boot).
+  JsonArray nets = out["networks"].to<JsonArray>();
+  int n = s.networkCount > NET_MAX ? NET_MAX : s.networkCount;
+  for (int i = 0; i < n; i++) {
+    JsonObject e = nets.add<JsonObject>();
+    e["ssid"] = s.networks[i].ssid;
+    e["pass"] = s.networks[i].pass;
+  }
+  out["wifiLast"] = s.wifiLast;
+
+  // The news sources of the News page.
+  JsonArray feeds = out["feeds"].to<JsonArray>();
+  int f = s.feedCount > FEED_MAX ? FEED_MAX : s.feedCount;
+  for (int i = 0; i < f; i++) {
+    JsonObject e = feeds.add<JsonObject>();
+    e["name"] = s.feeds[i].name;
+    e["url"] = s.feeds[i].url;
+  }
 }
 
 bool fromJson(JsonObject in, Settings &s) {
@@ -116,6 +137,36 @@ bool fromJson(JsonObject in, Settings &s) {
   // The two fields with a range of their own (the others are clamped above).
   s.voice = (uint8_t)(s.voice % Settings::VOICE_COUNT);
   s.talkEnd = (uint8_t)(s.talkEnd % Settings::TALK_END_COUNT);
+
+  // ---- the lists -----------------------------------------------------------------
+  // "networks": [{ssid, pass}]. A file without the key leaves the list untouched (so a
+  // partial file does not wipe the credentials).
+  if (in["networks"].is<JsonArray>()) {
+    s.networkCount = 0;
+    for (JsonObject e : in["networks"].as<JsonArray>()) {
+      if (s.networkCount >= NET_MAX) break;
+      const char *ssid = e["ssid"] | "";
+      if (!ssid[0]) continue;
+      SavedNet &n = s.networks[s.networkCount++];
+      snprintf(n.ssid, sizeof(n.ssid), "%.32s", ssid);
+      snprintf(n.pass, sizeof(n.pass), "%.64s", (const char *)(e["pass"] | ""));
+    }
+  }
+  if (in["wifiLast"].is<const char *>())
+    snprintf(s.wifiLast, sizeof(s.wifiLast), "%.32s", in["wifiLast"].as<const char *>());
+
+  // "feeds": [{name, url}]. Same rule: absent means "leave what is there".
+  if (in["feeds"].is<JsonArray>()) {
+    s.feedCount = 0;
+    for (JsonObject e : in["feeds"].as<JsonArray>()) {
+      if (s.feedCount >= FEED_MAX) break;
+      const char *url = e["url"] | "";
+      if (!url[0]) continue;
+      FeedSrc &f = s.feeds[s.feedCount++];
+      snprintf(f.name, sizeof(f.name), "%.19s", (const char *)(e["name"] | "news"));
+      snprintf(f.url, sizeof(f.url), "%.99s", url);
+    }
+  }
   return true;
 }
 
@@ -170,22 +221,30 @@ static bool replaceFile(const char *tmp, const char *dst, size_t expect) {
   return ok;
 }
 
+// The whole configuration as the JSON text that goes on the card (and into the NVS
+// cache): ONE document, so every setting — networks and feeds included — has a single
+// representation.
+static String jsonOf(const Settings &s) {
+  JsonDocument d;
+  JsonObject o = d.to<JsonObject>();
+  toJson(s, o);
+  String body;
+  serializeJsonPretty(d, body);
+  return body;
+}
+
 bool saveToSd(const Settings &s) {
   if (!lockSd()) {
     Serial.println("config: sd busy (another save is running)");
     return false;
   }
+  String body = jsonOf(s);
   String tmp = String(path()) + ".tmp";
   bool ok = false;
   File f = SD_MMC.open(tmp.c_str(), "w");
   if (!f) {
     Serial.printf("config: cannot write %s\n", tmp.c_str());
   } else {
-    JsonDocument d;
-    JsonObject o = d.to<JsonObject>();
-    toJson(s, o);
-    String body;
-    serializeJsonPretty(d, body);
     size_t n = f.print(body);
     f.close();
     if (n != body.length()) {
@@ -202,12 +261,16 @@ bool saveToSd(const Settings &s) {
 }
 
 // ---- NVS cache ----------------------------------------------------------------------
+// The cache is the same JSON text under one key ("json"). The scalar keys of the
+// previous firmware are still written (so a downgrade keeps the numbers) and still read
+// when "json" is missing (the migration of an existing robot).
 static void saveNvs(const Settings &s) {
   Preferences p;
   if (!p.begin("cfg", false)) {
     Serial.println("config: NVS open failed");
     return;
   }
+  p.putString("json", jsonOf(s));
   for (int i = 0; i < kNumCount; i++) p.putUChar(nvsKey(kNum[i].name), (s.*(kNum[i].u8)));
   for (int i = 0; i < kBoolCount; i++) p.putBool(nvsKey(kBool[i].name), (s.*(kBool[i].b)));
   p.end();
@@ -216,6 +279,17 @@ static void saveNvs(const Settings &s) {
 static void loadNvs(Settings &s) {
   Preferences p;
   if (!p.begin("cfg", true)) return;  // nothing saved yet: the defaults stand
+  String blob = p.getString("json", "");
+  if (blob.length()) {
+    JsonDocument d;
+    if (!deserializeJson(d, blob) && d.is<JsonObject>()) {
+      fromJson(d.as<JsonObject>(), s);
+      p.end();
+      return;
+    }
+  }
+  // Older installs: the scalar keys only (networks and feeds come from the SD file, or
+  // from the legacy "wifi" NVS, which Net migrates once).
   for (int i = 0; i < kNumCount; i++)
     (s.*(kNum[i].u8)) = p.getUChar(nvsKey(kNum[i].name), (s.*(kNum[i].u8)));
   for (int i = 0; i < kBoolCount; i++)
