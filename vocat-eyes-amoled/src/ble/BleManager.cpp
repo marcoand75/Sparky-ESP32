@@ -44,6 +44,7 @@ const int SCAN_MAX = 20;
 ScanResult gScan[SCAN_MAX];
 int gScanN = 0;
 volatile bool gScanBusy = false;
+volatile uint32_t gScanMs = 3000;  // how long the blocking scan runs
 TaskHandle_t gScanTask = nullptr;
 
 // ---- the central (inspect) -------------------------------------------------------------
@@ -93,7 +94,10 @@ ChrCallbacks gChrCb;
 void scanTask(void *) {
   NimBLEScan *scan = NimBLEDevice::getScan();
   gScanN = 0;
-  NimBLEScanResults res = scan->getResults();
+  // getResults(duration) starts a scan and waits for it: the plain getResults() only
+  // returns what a previous scan left behind (nothing), which is why the list was always
+  // empty while the task reported "scan done, 0 devices".
+  NimBLEScanResults res = scan->getResults(gScanMs);
   int n = res.getCount();
   int c = 0;
   for (int i = 0; i < n && c < SCAN_MAX; i++) {
@@ -329,6 +333,7 @@ bool scanStart(uint32_t durationMs) {
   if (durationMs > 10000) durationMs = 10000;
   gScanN = 0;
   gScanBusy = true;
+  gScanMs = durationMs;
   NimBLEScan *scan = NimBLEDevice::getScan();
   scan->clearResults();
   scan->setActiveScan(true);

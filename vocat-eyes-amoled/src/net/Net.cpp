@@ -322,6 +322,9 @@ void poll(uint32_t now) {
       S.scanNets[i].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
     }
     Serial.printf("net: scan %d networks\n", n);
+    // The results are copied into S.scanNets: the driver's copy is the big one (up to
+    // tens of KB with many APs) and nothing else needs it.
+    WiFi.scanDelete();
     // The results are valid only now: the page that polls sees the count and the
     // "done" flag flip together (the scan itself runs blocking here).
     S.scanState = 2;
@@ -402,6 +405,10 @@ void poll(uint32_t now) {
         uint8_t r = WiFi.status() == WL_CONNECT_FAILED ? 201 : 0;
         if (r) snprintf(S.reason, sizeof(S.reason), "%s", reasonText(r));
         WiFi.disconnect(false, false);
+        // Every WiFi.begin() runs a scan; its results stay in the driver until deleted.
+        // With a dozen APs around that is tens of KB of internal RAM, and the robot only
+        // has ~160 KB: free them after each attempt.
+        WiFi.scanDelete();
         S.started = false;
         // The wait of the attempt that just failed: 1.5 s, 3 s ... up to 5 minutes.
         uint8_t a = S.attempts ? (uint8_t)(S.attempts - 1) : 0;

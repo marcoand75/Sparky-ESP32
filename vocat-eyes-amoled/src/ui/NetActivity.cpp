@@ -39,31 +39,28 @@ void tick(uint32_t now) {
   (void)now;
 }
 
-void draw(Canvas &c, uint32_t now) {
-  const float x1 = UiTheme::MARGIN + 5.0f;   // Wi-Fi
-  const float x2 = UiTheme::MARGIN + 13.0f;  // chip
-  const float y = UiTheme::TOP + UiTheme::HEADER_H * 0.5f;
+float wifiLevel(uint32_t now) { return glowAlpha(gWifiUntil, now); }
+float cpuLevel(uint32_t now) { return glowAlpha(gCpuUntil, now); }
 
-  float aw = glowAlpha(gWifiUntil, now);
-  if (aw > 0.01f) {
-    Paint p(UiTheme::ACCENT, aw);
-    // three arcs opening upward, and the dot
-    c.arc(x1, y + 1.6f, 4.2f, 3.14159265f, 6.28318530f, 0.85f, p);
-    c.arc(x1, y + 1.6f, 2.7f, 3.14159265f, 6.28318530f, 0.85f, p);
-    c.fillCircle(x1, y + 2.2f, 0.75f, p);
-  }
+void drawWifi(Canvas &c, float cx, float cy, uint32_t now) {
+  float a = glowAlpha(gWifiUntil, now);
+  if (a <= 0.01f) return;
+  Paint p(UiTheme::ACCENT, a);
+  c.arc(cx, cy + 1.6f, 4.2f, 3.14159265f, 6.28318530f, 0.85f, p);
+  c.arc(cx, cy + 1.6f, 2.7f, 3.14159265f, 6.28318530f, 0.85f, p);
+  c.fillCircle(cx, cy + 2.2f, 0.75f, p);
+}
 
-  float ac = glowAlpha(gCpuUntil, now);
-  if (ac > 0.01f) {
-    Paint p(UiTheme::OK, ac);
-    // the chip: a rounded body, a core and four pins
-    c.roundRect(x2 - 3.0f, y - 3.0f, 6.0f, 6.0f, 1.0f, 0.8f, p);
-    c.fillRect(x2 - 1.4f, y - 1.4f, 2.8f, 2.8f, p);
-    c.fillRect(x2 - 2.0f, y - 4.4f, 0.7f, 1.5f, p);
-    c.fillRect(x2 + 1.3f, y - 4.4f, 0.7f, 1.5f, p);
-    c.fillRect(x2 - 2.0f, y + 2.9f, 0.7f, 1.5f, p);
-    c.fillRect(x2 + 1.3f, y + 2.9f, 0.7f, 1.5f, p);
-  }
+void drawChip(Canvas &c, float cx, float cy, uint32_t now) {
+  float a = glowAlpha(gCpuUntil, now);
+  if (a <= 0.01f) return;
+  Paint p(UiTheme::OK, a);
+  c.roundRect(cx - 3.0f, cy - 3.0f, 6.0f, 6.0f, 1.0f, 0.8f, p);
+  c.fillRect(cx - 1.4f, cy - 1.4f, 2.8f, 2.8f, p);
+  c.fillRect(cx - 2.0f, cy - 4.4f, 0.7f, 1.5f, p);
+  c.fillRect(cx + 1.3f, cy - 4.4f, 0.7f, 1.5f, p);
+  c.fillRect(cx - 2.0f, cy + 2.9f, 0.7f, 1.5f, p);
+  c.fillRect(cx + 1.3f, cy + 2.9f, 0.7f, 1.5f, p);
 }
 
 }  // namespace NetActivity

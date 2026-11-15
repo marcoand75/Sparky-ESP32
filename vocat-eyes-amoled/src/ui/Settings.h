@@ -44,6 +44,21 @@ struct Settings {
   bool csvLog = false;      // write /metrics/events.csv on the SD (off by default)
   bool bleEnabled = false;  // BLE peripheral on boot (off: it costs internal RAM)
 
+  // ---- power management ------------------------------------------------------------
+  // Minutes of inactivity before the low-power state (CPU 80 MHz, brightness reduced)
+  // and before the screen turns off. 0 = never: the first entry of both tables is 0.
+  uint8_t idleDim = 2;  // index in IDLE_DIM_MIN (default 2 min)
+  uint8_t idleOff = 0;  // index in IDLE_OFF_MIN (default: never)
+
+  // ---- status bar ------------------------------------------------------------------
+  // What the top of the home screen shows. Every item is optional: the glass is small and
+  // the user decides what deserves the space.
+  bool statusBattery = true;   // cell + percentage, top left
+  bool statusNet = true;       // the Wi-Fi fan, top right
+  bool statusActivity = true;  // the wifi/chip pulses next to it
+  bool statusPower = true;     // a leaf while the robot is in low power
+  bool micAlways = false;      // the microphone icon on the home even when idle
+
   // ---- the things that are lists, not scalars -------------------------------------
   // The Wi-Fi networks are part of the same file: "networks" in /config.json. The one
   // that connected last is remembered in "wifiLast" and tried first at the next boot.
@@ -58,12 +73,17 @@ struct Settings {
   static const int VOICE_COUNT;
   static const uint8_t TALK_END_S[];
   static const int TALK_END_COUNT;
+  static const uint16_t IDLE_DIM_MIN[];  // 0, 1, 2, 5, 10, 15 minutes (0 = mai)
+  static const int IDLE_DIM_COUNT;
+  static const uint16_t IDLE_OFF_MIN[];  // 0, 5, 10, 30, 60 minutes (0 = mai)
+  static const int IDLE_OFF_COUNT;
   static const char *const DEFAULT_FEED_NAME;
   static const char *const DEFAULT_FEED_URL;
 
-
   const char *voiceName() const { return VOICES[voice % VOICE_COUNT]; }
   uint32_t talkEndMs() const { return TALK_END_S[talkEnd % TALK_END_COUNT] * 1000UL; }
+  uint32_t idleDimMs() const { return (uint32_t)IDLE_DIM_MIN[idleDim % IDLE_DIM_COUNT] * 60000UL; }
+  uint32_t idleOffMs() const { return (uint32_t)IDLE_OFF_MIN[idleOff % IDLE_OFF_COUNT] * 60000UL; }
   void load();  // defaults from Config.h, then what was saved
   // Persists through Config (NVS cache + /config.json on the SD). Config is the only
   // writer: this is a thin alias so the call sites keep reading naturally.
@@ -80,7 +100,8 @@ struct Settings {
 class SettingsScreen {
  public:
   enum Item : uint8_t {
-    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, BLE, ITEM_COUNT
+    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, BLE, DIM, SCREEN_OFF,
+    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ITEM_COUNT
   };
   // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);

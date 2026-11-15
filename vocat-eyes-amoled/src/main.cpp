@@ -44,6 +44,7 @@
 #include "ui/NewsScreen.h"
 #include "ui/NetActivity.h"
 #include "ui/NetBadge.h"
+#include "ui/StatusBar.h"
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
 #include "web/WebService.h"
@@ -457,7 +458,30 @@ static void readSerial() {
   }
 }
 
-// Asleep the screen is dim; at night it does not dazzle.
+// ---- power management ----------------------------------------------------------------
+// After `idleDim` minutes without a touch or a button the robot enters LOW POWER: the CPU
+// drops to 80 MHz and the glass dims to a fraction of the configured brightness. Every
+// service (Wi-Fi, web, audio, assistant) stays exactly as it is — only the clock and the
+// light change. The first input restores 240 MHz and the standard brightness. After
+// `idleOff` minutes the screen goes off (and only a physical button brings it back).
+static uint32_t gLastInputMs = 0;
+// Not static: the web (/api/info) reports the power state.
+bool gLowPower = false;
+static const uint8_t CPU_FULL_MHZ = 240;
+static const uint8_t CPU_LOW_MHZ = 80;
+
+static void enterLowPower(bool on, const char *why) {
+  if (on == gLowPower) return;
+  gLowPower = on;
+  setCpuFrequencyMhz(on ? CPU_LOW_MHZ : CPU_FULL_MHZ);
+  Serial.printf("power: %s, cpu %u MHz\n", why, (unsigned)(on ? CPU_LOW_MHZ : CPU_FULL_MHZ));
+  Metrics::log("power", on ? "low" : "full");
+  settingsScreen.invalidate();
+  musicScreen.invalidate();
+}
+
+// Asleep the screen is dim; at night it does not dazzle. In low power the whole scale is
+// brought down with it: the setting stays the "standard" brightness to come back to.
 static void updateBacklight(const SensorState &s) {
   if (gScreenOff) {
     light = 0.0f;
@@ -468,6 +492,8 @@ static void updateBacklight(const SensorState &s) {
   float want = top;
   if (brain.activity() == Brain::SLEEPING) want = fminf(top, BACKLIGHT_ASLEEP);
   else if (brain.night() || s.dark) want = fminf(top, BACKLIGHT_DARK_ROOM);
+  // Low power: dimmer, but never below a readable floor.
+  if (gLowPower) want = fmaxf(14.0f, want * 0.45f);
   light += (want - light) * 0.08f;
   uint8_t level = (uint8_t)(light + 0.5f);
   if (level != lcd.backlight()) lcd.setBacklight(level);
@@ -777,20 +803,23 @@ static void openApp(AppId id) {
   // open player killed the music a few seconds after "play").
   const App *cur = AppRegistry::find(id);
   if (cur && cur->isActive()) return;
+  gLastInputMs = millis();  // an app opened from the web is activity too
+  enterLowPower(false, "app");
   closeAllApps();
   const App *app = AppRegistry::find(id);
   if (app && app->onOpen) app->onOpen();
 }
 
-// Every frame goes out through here, so the network indicator and the two activity
-// icons are on top of whatever page is being drawn.
-static void pushFrame(Canvas &c, bool chrome = true) {
+// Every frame goes out through here: the status bar (battery, network, activity, power)
+// is on top of whatever page is being drawn.
+static void pushFrame(Canvas &c, bool chrome = true, const BatteryState *b = nullptr, bool face = false) {
   uint32_t t = micros();
   // `chrome` is false on the gallery full screen: the photo is meant to be alone on the
-  // glass, and the network badge and the activity dot are still "something on top".
+  // glass. `face` is true on the home: only there the bar also has the battery (a page
+  // has its title in that half).
   if (chrome) {
-    NetBadge::draw(c, UiTheme::W - UiTheme::MARGIN, UiTheme::TOP, millis());
-    NetActivity::draw(c, millis());
+    static BatteryState none;
+    StatusBar::draw(c, b ? *b : none, face, millis());
   }
   lcd.push(c);
   Perf::add(Perf::S_PUSH, micros() - t);
@@ -1079,12 +1108,16 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   uint32_t seed = esp_random();
 #endif
 
+  Serial.printf("heap: %u after boot\n", (unsigned)ESP.getFreeHeap());
   sensors.begin();
+  Serial.printf("heap: %u after sensors\n", (unsigned)ESP.getFreeHeap());
   face.begin(seed, EX_NORMAL);
   brain.begin(&face, seed ^ 0xB4A1u);
 
   // sound: codecs, I2S, the speaker queue, the microphones, the wake word, Gemini
+  Serial.printf("heap: %u before settings\n", (unsigned)ESP.getFreeHeap());
   settings.load();
+  Serial.printf("heap: %u after settings\n", (unsigned)ESP.getFreeHeap());
   codec.begin();
   codec.setVolume(settings.volume);
   wakeWord.setEnabled(settings.wakeWord);  // before begin: off means ESP-SR is never loaded
@@ -1094,10 +1127,12 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   wakeWord.begin(&listener);
   gemini.begin(&player, &listener);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
+  Serial.printf("heap: %u before net\n", (unsigned)ESP.getFreeHeap());
   Net::begin(&settings);  // the network service: list and last-used come from the settings
   newsScreen.begin(&settings);  // the sources of the news page are settings too
   // The player is wired here; the decoder task is created on the first play, not at boot:
   // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
+  Serial.printf("heap: %u after audio\n", (unsigned)ESP.getFreeHeap());
   WebService::attach(&player, &listener);
   // BLE last: NimBLE takes internal RAM for the controller, and it must not compete
   // with the framebuffer or the I2S DMA. It is off unless the user turns it on (a
@@ -1105,7 +1140,9 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   if (settings.bleEnabled) Ble::begin();
   // The stream listens from boot (a client may connect at any time), but every buffer
   // is in PSRAM: the 322 KB frame and the 18 KB decoder cost nothing in internal RAM.
+  Serial.printf("heap: %u before stream\n", (unsigned)ESP.getFreeHeap());
   VideoStream::begin();
+  Serial.printf("heap: %u after stream\n", (unsigned)ESP.getFreeHeap());
   wifiSetup.begin();
   // Note: WebService::begin() is called later in loop(), once WiFi is connected.
   gemini.setVoice(settings.voiceName());
@@ -1146,6 +1183,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   Serial.printf("metrics: csv %s\n", settings.csvLog ? "on" : "off");
   Perf::begin();
   nextFrame = millis();
+  gLastInputMs = millis();  // the power timers start from the end of the boot
+  Serial.printf("heap: %u ready`n", (unsigned)ESP.getFreeHeap());
   Serial.println("robot ready (type 'list')");
 }
 
@@ -1160,12 +1199,14 @@ void loop() {
   // Start the resident web service once the link is up (one-shot).
   static bool webServiceStarted = false;
   if (!webServiceStarted && Net::connected()) {
+    Serial.printf("heap: %u before web\n", (unsigned)ESP.getFreeHeap());
     WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen,
                       &listener, appJson);
     // The app control: the web can open/close any app, but the shell stays the owner of
     // the lifecycle (it is the one that knows what "close" releases).
     WebService::setAppControl((WebService::AppOpenFn)(openApp), (WebService::AppCloseFn)(closeAllApps));
     webServiceStarted = true;
+    Serial.printf("heap: %u after web\n", (unsigned)ESP.getFreeHeap());
   }
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web
   // server itself is served once per frame, after the device work, below.
@@ -1266,7 +1307,7 @@ void loop() {
       }
       if (!drewCover) {
         drawPlaybackScreen(canvas, WebService::nowPlaying(), now);
-        pushFrame(canvas);
+        pushFrame(canvas, true, &s.battery, false);
       }
       updateBacklight(s);
       return;
@@ -1314,11 +1355,31 @@ void loop() {
       gScreenOff = false;
       light = 0.0f;
       gScreenOffAt = 0;
+      gLastInputMs = now;       // the button that wakes also counts as activity
+      enterLowPower(false, "wake");
       Serial.println("screen: on");
     }
     updateBacklight(s);
     talk.update(now);  // keep a conversation alive behind a dark screen
     return;
+  }
+
+  // ---- power management: idle -> low power -> screen off ---------------------------
+  // "Activity" is a real input (a touch, a side button) or a conversation in progress: a
+  // page left open is not activity, or the glass would never dim while browsing.
+  if (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery) gLastInputMs = now;
+  if (talk.active()) gLastInputMs = now;
+  uint32_t idleFor = now - gLastInputMs;
+  if (gLowPower && (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery))
+    enterLowPower(false, "input");
+  uint32_t dimMs = settings.idleDimMs();
+  uint32_t offMs = settings.idleOffMs();
+  if (!gLowPower && dimMs && idleFor >= dimMs) enterLowPower(true, "idle");
+  if (offMs && idleFor >= offMs) {
+    gScreenOff = true;
+    gScreenOffAt = now;
+    Metrics::log("power", "screen off idle");
+    Serial.println("screen: off (idle)");
   }
 
   // ---- which screen is active ------------------------------------------------------
@@ -1566,7 +1627,7 @@ void loop() {
       int barMode = app->playerBar ? 1 : (app->id == APP_GALLERY ? 2 : 0);
       bool barOn = app->playerBar ? WebService::musicIsPlaying() : galleryScreen.slideshow();
       drawTouchButtons(canvas, btn, bar, barMode, barOn);
-      pushFrame(canvas, bar);  // the full screen photo is alone: no badge, no activity dot
+      pushFrame(canvas, bar, &s.battery, false);  // a page: no battery, the title is there
       if (app->frameMs) nextFrame = now + app->frameMs;  // the budget of the page (player 25 fps, gallery 30 fps)
       updateBacklight(s);
       talk.update(now);  // a conversation keeps running behind any screen
@@ -1609,10 +1670,10 @@ void loop() {
     face.render(canvas);
     drawVoiceHud(canvas, now);
     Perf::add(Perf::S_FACE, micros() - _pf);
-    MicIcon::draw(canvas, talk.state(), now);
+    MicIcon::draw(canvas, talk.state(), now, settings.micAlways);
   }
   drawTouchButtons(canvas, btn, false);  // home: invisible, but the touch areas stay active
-  pushFrame(canvas);
+  pushFrame(canvas, true, &s.battery, true);  // home: the full status bar, battery included
   updateBacklight(s);
 
   talk.update(now);  // conversation, wake word, pads; plays the chirps of the face

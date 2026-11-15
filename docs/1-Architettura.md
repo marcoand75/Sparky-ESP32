@@ -217,3 +217,26 @@ Tutti i settaggi stanno in **`/config.json`**, in un solo documento:
 Chi legge i settaggi in una `Settings` **deve** passare da `Config::load()` (che include
 le liste): costruire una `Settings` dalle sole chiavi NVS e salvarla riscriveva il file
 con `networks: []` e `feeds: []` — era il difetto per cui il file sembrava incompleto.
+## 1.11 Status bar, risparmio e batteria
+
+**Status bar** (`src/ui/StatusBar.*`): una sola zona, un solo gestore. La barra occupa la
+banda dell'header (`TOP..TOP+16`) e dispone gli elementi da destra verso sinistra (fan di
+rete, impulsi wifi/chip, foglia del risparmio) e la pila a sinistra. Ogni voce si accende
+o si spegne da Settings → **Statusbar** (`statusBattery`, `statusNet`, `statusActivity`,
+`statusPower`) più `micAlways` per il microfono sempre visibile in home. La pila usa
+`Battery` (AXP2101) e i colori sono volutamente trasparenti (alpha 0.62): informazione,
+non allarme. Sulle pagine la barra disegna solo il cluster di destra (a sinistra c'è il
+titolo), e nello schermo intero della galleria non disegna nulla (`pushFrame(chrome=false)`).
+
+**Risparmio** (`main.cpp`): dopo `idleDim` minuti senza tocchi o tasti il robot entra in
+**low power** — CPU a 80 MHz e luminosità al 45% di quella impostata (mai sotto 14) — senza
+spegnere nessun servizio. Il primo input riporta 240 MHz e la luminosità standard. Dopo
+`idleOff` minuti lo schermo si spegne (e solo un tasto fisico lo riaccende). Le due soglie
+sono in Settings → Sistema (`Risparmio`, `Schermo off`, 0 = mai).
+
+**Batteria** (`src/hw/Battery.cpp`): l'AXP2101 riporta tensione a 0x34/0x35 (14 bit, 1 mV),
+corrente a 0x32/0x33 (13 bit, 0.5 mA) e percentuale a 0x18; lo stato di carica è in 0x00
+(bits 7:5). La percentuale usa il gauge se è coerente con la curva Li-ion (scarto < 25
+punti), altrimenti la curva dalla tensione: il gauge di una pila nuova non ha imparato.
+La stima dell'autonomia usa `BATTERY_CAPACITY_MAH` e, se il PMU non riporta corrente,
+`BATTERY_AVG_MA` (Config.h).

@@ -25,6 +25,9 @@ void log(const char *type, const char *detail, float value = 0.0f);
 void logPower(uint32_t up, int percent, int milliamps, bool usb, bool charging, int millivolts);
 // JSON for the dashboard.
 String statsJson();
+// The same statistics but for a range: the CSV is aggregated in 24 buckets and only
+// the lines inside the window are read. `hours` 0 = 24.
+String statsRangeJson(uint32_t hours);
 // The power history (battery %, mA, USB, charging), oldest first.
 String powerJson();
 // Raw CSV history (for download).

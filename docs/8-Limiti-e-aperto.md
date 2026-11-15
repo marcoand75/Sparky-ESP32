@@ -129,3 +129,20 @@ non è ottenibile.
   `gemini_live_model_free_tier`, `gemini_live_ws_tls_not_viable`,
   `boot_pmu_i2c_dependency`, `mp3_decoder_task_priority`, `mp3_cover_decode_in_screen_task`,
   `i2c_100khz_no_benefit`, `no_return_inside_portenter_critical`.
+## 8.7 Memoria: il numero che conta (2026-11-15, sera)
+
+| Configurazione | heap libero | blocco più grande |
+|---|---|---|
+| boot, prima del Wi-Fi | 168 KB | — |
+| Wi-Fi + web (BLE **off**) | **78–79 KB** | 36 KB |
+| Wi-Fi + web + **BLE on** | **15 KB** | 7,6 KB |
+
+Il BLE (NimBLE) costa **63 KB** di RAM interna: si avvia solo se `bleEnabled` è vero e
+parte *prima* del Wi-Fi, quando il blocco libero è ancora ~98 KB. Con BLE attivo restano
+15 KB: musica, assistente e news TLS non possono allocare. Quindi BLE è opt-in e va
+spento quando serve l'audio. **Non è un problema hardware**: la scansione non trovava
+nulla perché il task leggeva `getResults()` senza aver mai avviato la scansione; ora usa
+`getResults(durata)` e trova i dispositivi (verificato: 3 periferiche, tra cui un Quest 3).
+
+Le statistiche a intervallo leggono il CSV dal punto giusto (offset calcolato dagli epoch):
+24 h ≈ 1,5 s, 6 h ≈ 0,7 s, 1 h ≈ 0,6 s — solo quando la pagina le chiede.

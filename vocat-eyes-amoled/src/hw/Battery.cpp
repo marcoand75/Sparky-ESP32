@@ -5,39 +5,56 @@
 
 #include "../../Config.h"
 
-// AXP2101 register addresses (from XPowersLib)
-#define AXP2101_CHIP_ID           0x00
-#define AXP2101_BAT_VOLTAGE_H     0x30
-#define AXP2101_BAT_VOLTAGE_L     0x31
+// AXP2101 register addresses. These were checked against the dump of a real board
+// (/api/pmu): the battery voltage lives at 0x34/0x35 (14 bit, 1 mV/LSB) and the old map
+// read 0x30/0x31, which answers 3 — the reason `valid` was always false and the page
+// could never show a battery.
+#define AXP2101_STATUS1           0x00  // bit3 = VBUS good, bits[7:5] = charge state
+#define AXP2101_CHIP_ID           0x03
+#define AXP2101_BAT_PERCENT       0x18  // fuel gauge, when the pack has one
 #define AXP2101_BAT_CURRENT_H     0x32
 #define AXP2101_BAT_CURRENT_L     0x33
-#define AXP2101_BAT_SOC           0x34
-#define AXP2101_BAT_TEMP_H        0x35
-#define AXP2101_BAT_TEMP_L        0x36
-#define AXP2101_VBUS_VOLTAGE_H    0x5C
-#define AXP2101_VBUS_VOLTAGE_L    0x5D
-#define AXP2101_VBUS_CURRENT_H    0x5E
-#define AXP2101_VBUS_CURRENT_L    0x5F
-#define AXP2101_SYS_VOLTAGE_H     0x58
-#define AXP2101_SYS_VOLTAGE_L     0x59
-#define AXP2101_CHARGE_STATUS     0x1A
-#define AXP2101_POWER_STATUS      0x1B
+#define AXP2101_BAT_VOLTAGE_H     0x34
+#define AXP2101_BAT_VOLTAGE_L     0x35
+
+namespace {
+
+// Li-ion discharge curve, at rest under a light load: the chip has no capacity counter,
+// so the percentage comes from the voltage. Interpolated, 3200 mV = empty.
+struct Point {
+  uint16_t mv;
+  uint8_t pct;
+};
+const Point kCurve[] = {{4200, 100}, {4100, 90}, {4000, 80}, {3900, 70}, {3800, 55},
+                        {3700, 40},  {3650, 30}, {3500, 15}, {3400, 8},  {3300, 3},
+                        {3200, 0}};
+const int kCurveN = (int)(sizeof(kCurve) / sizeof(kCurve[0]));
+
+uint8_t percentFromMv(uint16_t mv) {
+  if (mv >= kCurve[0].mv) return 100;
+  if (mv <= kCurve[kCurveN - 1].mv) return 0;
+  for (int i = 1; i < kCurveN; i++) {
+    if (mv >= kCurve[i].mv) {
+      const Point &hi = kCurve[i - 1];
+      const Point &lo = kCurve[i];
+      float t = (float)(mv - lo.mv) / (float)(hi.mv - lo.mv);
+      return (uint8_t)(lo.pct + t * (hi.pct - lo.pct) + 0.5f);
+    }
+  }
+  return 0;
+}
+
+}  // namespace
 
 void Battery::begin() {
-  // I2C already initialized by hwBoardInit()
   delay(10);
-
-  // Check chip ID (accept 0x28 for AXP2101 variant, 0x41 for standard)
   uint8_t chipId = 0;
   readReg8(AXP2101_CHIP_ID, chipId);
-  if (chipId != 0x28 && chipId != 0x41) {
+  if (chipId != 0x28 && chipId != 0x41 && chipId != 0x4A) {
     Serial.printf("AXP2101: unexpected chip ID 0x%02X\n", chipId);
+  } else {
+    Serial.printf("AXP2101: id 0x%02X\n", chipId);
   }
-
-  // Enable ADC for battery monitoring
-  // This is typically done in the PMU initialization
-  // For now, we assume the PMU is already configured by the bootloader
-  Serial.println("AXP2101 battery monitor initialized");
 }
 
 bool Battery::readReg8(uint8_t reg, uint8_t &out) {
@@ -54,49 +71,57 @@ bool Battery::readReg16(uint8_t reg, uint16_t &out) {
   Wire.write(reg);
   if (Wire.endTransmission(false) != 0) return false;
   if (Wire.requestFrom(PMU_ADDR, (uint8_t)2) != 2) return false;
-  uint8_t lo = Wire.read();
   uint8_t hi = Wire.read();
-  out = (uint16_t)(lo | (hi << 8));
+  uint8_t lo = Wire.read();
+  out = (uint16_t)((hi << 8) | lo);
   return true;
 }
 
 BatteryState Battery::read() {
   BatteryState b;
 
-  uint16_t voltRaw = 0, currRaw = 0, socRaw = 0, statusRaw = 0, vbusVoltRaw = 0;
-
-  if (!readReg16(AXP2101_BAT_VOLTAGE_H, voltRaw) ||
-      !readReg16(AXP2101_BAT_CURRENT_H, currRaw) ||
-      !readReg8(AXP2101_BAT_SOC, (uint8_t&)socRaw) ||
-      !readReg8(AXP2101_CHARGE_STATUS, (uint8_t&)statusRaw) ||
-      !readReg16(AXP2101_VBUS_VOLTAGE_H, vbusVoltRaw)) {
+  uint16_t voltRaw = 0, currRaw = 0;
+  uint8_t status1 = 0;
+  if (!readReg16(AXP2101_BAT_VOLTAGE_H, voltRaw) || !readReg16(AXP2101_BAT_CURRENT_H, currRaw) ||
+      !readReg8(AXP2101_STATUS1, status1)) {
     if (fails_ < 250) fails_++;
     return b;
   }
   fails_ = 0;
 
-  // AXP2101 battery voltage: 0.1 mV per LSB (register is 16-bit)
-  // Actually, the formula depends on the specific register layout
-  // Voltage register: 16-bit, 0.1mV/LSB
-  b.millivolts = voltRaw / 10;  // Convert 0.1mV to mV
+  // 14 bit, 1 mV/LSB.
+  b.millivolts = (uint16_t)(voltRaw & 0x3FFF);
 
-  // Battery current: 0.1 mA per LSB, signed
-  // Current register uses two's complement
-  int16_t currSigned = (int16_t)currRaw;
-  b.milliamps = currSigned / 10;  // Convert 0.1mA to mA
+  // 13 bit two's complement, 0.5 mA/LSB (negative = discharging).
+  int16_t rawCur = (int16_t)(currRaw & 0x1FFF);
+  if (rawCur & 0x1000) rawCur = (int16_t)(rawCur - 0x2000);
+  b.milliamps = (int16_t)(rawCur / 2);
 
-  // State of Charge (0-100%)
-  b.percent = socRaw > 100 ? 100 : (uint8_t)socRaw;
+  // Charge state in bits[7:5]: 1 = charging, 2 = discharging, 3 = charged.
+  uint8_t chg = (status1 >> 5) & 0x07;
+  b.charging = (chg == 1);
+  b.usbPresent = (status1 & 0x08) != 0;
 
-  // Charging status
-  // Bit 6: charging (1 = charging), Bit 5: charge done
-  b.charging = (statusRaw & 0x40) != 0;
+  // The percentage: the fuel gauge if it answers plausibly, else the voltage curve. A
+  // brand new pack has a gauge that has not learned it (this board answered 10% at
+  // 3.85 V): when the two disagree by more than 25 points the voltage wins, because it
+  // is physics and the gauge is a counter.
+  uint8_t soc = 0;
+  uint8_t fromV = percentFromMv(b.millivolts);
+  if (readReg8(AXP2101_BAT_PERCENT, soc) && soc >= 1 && soc <= 100 &&
+      (soc > fromV ? soc - fromV : fromV - soc) <= 25) {
+    b.percent = soc;
+  } else {
+    b.percent = fromV;
+  }
 
-  // USB/VBUS present
-  b.usbPresent = vbusVoltRaw > 3000;  // VBUS > 3V
-
-  // Valid if voltage is in reasonable range for Li-ion
-  b.valid = b.millivolts > 2500 && b.millivolts < 4500;
-
+  // A plausible pack voltage is what "valid" means: without a pack the ADC reads a few
+  // millivolts, and (0%, red icon) would be a lie.
+  b.valid = b.millivolts >= 2800 && b.millivolts <= 4400;
+  if (!b.valid) {
+    b.percent = 0;
+    b.milliamps = 0;
+  }
+  b.low = b.valid && b.percent <= BATTERY_LOW_PCT && !b.charging;
   return b;
 }

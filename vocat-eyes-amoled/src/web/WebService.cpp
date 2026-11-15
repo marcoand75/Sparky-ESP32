@@ -16,6 +16,7 @@
 #include <FS.h>
 #include <SD_MMC.h>
 #include <WiFiClientSecure.h>
+#include <Wire.h>
 #include <math.h>
 
 #include "../audio/Listener.h"
@@ -29,8 +30,9 @@
 #include "../core/Canvas.h"
 #include "../net/Net.h"
 
-// The framebuffer is owned by the shell (main.cpp): the screenshot reads it from here.
+// The framebuffer and the power state are owned by the shell (main.cpp).
 extern Canvas canvas;
+extern bool gLowPower;
 #include "../ui/Settings.h"
 #include "../ui/NewsScreen.h"
 #include "../ui/NetActivity.h"
@@ -62,6 +64,7 @@ static bool gScreenOn = true;
 // Defined at the bottom of this file (large PROGMEM page).
 extern const char kHtmlPage[];
 extern const char kControlPage[];  // /control: the remote control page
+extern const char kFacesPage[];    // /faces: the expressions, rendered in the browser
 
 // ---- audio playback state -----------------------------------------------------------
 static File playFile_;
@@ -526,6 +529,18 @@ static void handleRoot() {
   server->send_P(200, "text/html", kHtmlPage);
 }
 
+
+// /faces: every expression of the firmware, with the geometry the glass uses. The page is
+// generated from the table (the same numbers), so the preview is not a re-drawing.
+static void handleFacesPage() {
+  if (!server) return;
+  NetActivity::wifi();
+  server->client().setNoDelay(true);
+  server->sendHeader("Cache-Control", "no-store");
+  server->sendHeader("Connection", "close");
+  server->send_P(200, "text/html", kFacesPage);
+}
+
 // /control: the remote control page (preview + buttons). It lives in PROGMEM like the
 // main page, so it is always there, also on a device whose SD card is empty.
 static void handleControlPage() {
@@ -593,6 +608,27 @@ static void handleApiInfo() {
   doc["sdTotalMb"] = (uint32_t)(SD_MMC.totalBytes() / (1024ULL * 1024ULL));
   doc["sdUsedMb"] = (uint32_t)(SD_MMC.usedBytes() / (1024ULL * 1024ULL));
   doc["screenOn"] = gScreenOn;
+  // Power management, as the glass sees it: the CPU frequency changes in low power.
+  doc["lowPower"] = gLowPower;
+  doc["cpuMhz"] = (uint32_t)getCpuFrequencyMhz();
+  // Battery: the PMU reports volts, amps and the state of charge every second. The
+  // remaining time is an estimate (percent of the pack / the current draw): the PMU has
+  // no capacity register, so the number comes from BATTERY_CAPACITY_MAH.
+  const BatteryState &bat = s.battery;
+  doc["battValid"] = bat.valid;
+  doc["battPct"] = bat.valid ? (int)bat.percent : -1;
+  doc["battMv"] = (int)bat.millivolts;
+  doc["battMa"] = (int)bat.milliamps;
+  doc["battCharging"] = bat.charging;
+  doc["battUsb"] = bat.usbPresent;
+  int etaMin = -1;
+  if (bat.valid && !bat.charging) {
+    // The PMU reports the current when its ADC does: with 0 mA (this board) the estimate
+    // uses the average draw of Config.h, and the page marks it with a "~".
+    int ma = bat.milliamps < -20 ? -bat.milliamps : BATTERY_AVG_MA;
+    etaMin = (int)((BATTERY_CAPACITY_MAH * (bat.percent / 100.0f)) / ma * 60.0f);
+  }
+  doc["battEtaMin"] = etaMin;
   doc["batteryValid"] = s.battery.valid;
   doc["batteryPct"] = s.battery.percent;
   doc["batteryMv"] = s.battery.millivolts;
@@ -607,7 +643,12 @@ static void handleApiInfo() {
 static void handleApiStats() {
   NetActivity::wifi();
   NetActivity::cpu();
-
+  // ?hours=N: the aggregates of the window (24 h by default). Without it the old
+  // session JSON is returned, which the dashboard still uses for the live ring.
+  if (server->hasArg("hours")) {
+    sendJson(200, Metrics::statsRangeJson((uint32_t)server->arg("hours").toInt()));
+    return;
+  }
   sendJson(200, Metrics::statsJson());
 }
 
@@ -617,6 +658,27 @@ static void handleApiStatsExport() {
   String csv = Metrics::historyCsv();
   server->sendHeader("Content-Disposition", "attachment; filename=\"metrics.csv\"");
   server->send(200, "text/csv", csv);
+}
+
+// The AXP2101 registers, raw: the battery readings were based on a wrong register map,
+// and the only way to fix a map is to look at what the chip really answers.
+static void handleApiPmu() {
+  NetActivity::wifi();
+  if (!server) return;
+  JsonDocument doc;
+  char hex[3 * 64 + 1];
+  int o = 0;
+  for (int r = 0x00; r < 0x40; r++) {
+    Wire.beginTransmission(PMU_ADDR);
+    Wire.write((uint8_t)r);
+    uint8_t v = 0;
+    if (Wire.endTransmission(false) == 0 && Wire.requestFrom(PMU_ADDR, (uint8_t)1) == 1) v = Wire.read();
+    o += snprintf(hex + o, sizeof(hex) - o, "%02X%s", v, (r == 0x3F) ? "" : " ");
+  }
+  doc["regs"] = hex;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 // The power history: battery %, mA, USB and charging, oldest first (20 minutes).
@@ -3737,11 +3799,13 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
 
   server->on("/", handleRoot);
   server->on("/control", handleControlPage);
+  server->on("/faces", handleFacesPage);
   server->on("/app/chart.umd.min.js", handleChartJs);
   server->on("/api/info", handleApiInfo);
   server->on("/api/perf", handleApiPerf);
   server->on("/api/stats", handleApiStats);
   server->on("/api/power", handleApiPower);
+  server->on("/api/pmu", handleApiPmu);
   server->on("/api/config", HTTP_GET, handleApiConfigGet);
   server->on("/api/config", HTTP_POST, handleApiConfigPost);
   server->on("/api/net", handleApiNet);
@@ -4175,7 +4239,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 </head>
 <body>
 <header>
-  <div class="hrow"><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span></div>
+  <div class="hrow"><h1>Voki</h1><span id="hdrStatus" class="pill">connecting...</span><button id="btnLink" onclick="setLinked(!gLinked)">Disconnetti</button></div>
   <div class="live">
     <div class="liveTitle">Controllo rapido</div>
     <div class="liveGrid">
@@ -4192,8 +4256,8 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </header>
 <nav>
-  <button id="tab-settings" class="active" onclick="showTab('settings')">Settings</button>
-  <button id="tab-info" onclick="showTab('info')">Info</button>
+  <button id="tab-info" class="active" onclick="showTab('info')">Info</button>
+  <button id="tab-settings" onclick="showTab('settings')">Settings</button>
   <button id="tab-tools" onclick="showTab('tools')">Tools</button>
   <button id="tab-mp3" onclick="showTab('mp3')">MP3 Player</button>
   <button id="tab-stats" onclick="showTab('stats')">Stats</button>
@@ -4206,7 +4270,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-config" onclick="showTab('config')">Config</button>
 </nav>
 
-<section id="settings">
+<section id="settings" hidden>
   <div class="card">
     <label>Voice</label>
     <select id="voice"></select>
@@ -4243,7 +4307,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
-<section id="info" hidden>
+<section id="info">
   <div class="card">
     <h2>Device info</h2>
     <div id="infoBody"></div>
@@ -4253,32 +4317,41 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 <section id="stats" hidden>
   <div class="dash">
     <div class="kpis">
-      <div class="kpi"><b id="kEvents">-</b><span>eventi</span></div>
+      <div class="kpi"><b id="kEvents">-</b><span>eventi nell'intervallo</span></div>
+      <div class="kpi"><b id="kPerHour">-</b><span>eventi / ora</span></div>
+      <div class="kpi"><b id="kBusy">-</b><span>fascia piu attiva</span></div>
+      <div class="kpi"><b id="kTop2">-</b><span>dettaglio top</span></div>
       <div class="kpi"><b id="kUp">-</b><span>uptime</span></div>
-      <div class="kpi"><b id="kHeap">-</b><span>heap libero</span></div>
+      <div class="kpi"><b id="kHeap">-</b><span>heap libero / min</span></div>
       <div class="kpi"><b id="kRssi">-</b><span>wi-fi</span></div>
-      <div class="kpi"><b id="kSd">-</b><span>storage</span></div>
-      <div class="kpi"><b id="kTop">-</b><span>volto top</span></div>
       <div class="kpi"><b id="kPwr">-</b><span>pila</span></div>
-    </div>
-    <div class="panel">
-      <h2>Attività per minuto</h2>
-      <div class="chartBox"><canvas id="chTime"></canvas></div>
-    </div>
-    <div class="panel">
-      <h2>Tipi di evento</h2>
-      <div class="chartBox"><canvas id="chTypes"></canvas></div>
-    </div>
-    <div class="panel">
-      <h2>Eventi per tipo</h2>
-      <div class="chartBox"><canvas id="chTypesBar"></canvas></div>
-    </div>
-    <div class="panel">
-      <h2>Volti più frequenti</h2>
-      <div class="chartBox"><canvas id="chFaces"></canvas></div>
+      <div class="kpi"><b id="kSd">-</b><span>storage</span></div>
     </div>
     <div class="panel wide">
-      <h2>Potenza (ultimi 20 min)</h2>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">Volume nel tempo</h2>
+        <span class="row" style="gap:8px;align-items:center">
+          <span class="muted" id="rangeLbl"></span>
+          <select id="stRange" onchange="loadStats(+this.value)">
+            <option value="1">1 ora</option>
+            <option value="6">6 ore</option>
+            <option value="24" selected>24 ore</option>
+            <option value="72">3 giorni</option>
+            <option value="168">7 giorni</option>
+            <option value="720">30 giorni</option>
+          </select>
+        </span>
+      </div>
+      <div class="chartBox"><canvas id="chTime"></canvas></div>
+    </div>
+    <div class="panel"><h2>Tipi di evento</h2><div class="chartBox"><canvas id="chTypes"></canvas></div></div>
+    <div class="panel"><h2>Dettagli piu frequenti</h2><div class="chartBox"><canvas id="chTop"></canvas></div></div>
+    <div class="panel wide">
+      <h2>Ripartizione per tipo</h2>
+      <table id="stTable" style="width:100%;border-collapse:collapse;font-size:13px"></table>
+    </div>
+    <div class="panel wide">
+      <h2>Potenza (sessione)</h2>
       <div class="chartBox" style="height:220px"><canvas id="chPwr"></canvas></div>
     </div>
     <div class="panel wide">
@@ -4583,13 +4656,13 @@ function levelsInput(k,v){
 }
 // The player line: the track that is playing and the stored MP3 volume. The
 // slider is not touched while the user is dragging it.
-async function refreshPlayer(){ try{ const d=await (await fetch('/api/music/status')).json();
+async function refreshPlayer(){ if(!gLinked) return; try{ const d=await (await fetch('/api/music/status')).json();
   const now=document.getElementById('mp3BarNow'); if(now) now.textContent=(d&&d.music)?d.music:'No track';
   const el=document.getElementById('mp3Vol');
   if(d&&typeof d.volume==='number'&&el&&document.activeElement!==el){ el.value=d.volume;
     const lb=document.getElementById('mp3VolVal'); if(lb) lb.textContent=d.volume+'%'; }
 }catch(e){} }
-setInterval(refreshPlayer,2000);
+
 async function save(){
   const body={
     voice:document.getElementById('voice').value,
@@ -4620,47 +4693,99 @@ async function loadList(){
 }
 async function play(n){const v=+((document.getElementById('playVol')||{}).value||60);try{await fetch('/api/audio/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,volume:v})});flash();}catch(e){}}
 async function del(n){const base=n.replace(/\.[^.]+$/,'');if(!confirm('Delete '+n+'?'))return;try{await fetch('/api/audio/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:base})});loadList();}catch(e){}}
-let chTypes=null, chFaces=null, chTime=null, chBar=null, chPwr=null;
+let chFaces=null, chBar=null;
 function fmtUp(s){ s=+s||0; if(s>=3600) return Math.floor(s/3600)+'h '+String(Math.floor(s%3600/60)).padStart(2,'0')+'m'; if(s>=60) return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; return s+'s'; }
-async function loadStats(){
-  let d; try{ d=await (await fetch('/api/stats')).json(); }catch(e){ return; }
-  const top=(d.top||[]).slice(0,10);
-  const t0=(d.top||[])[0];
-  const kp=(id,v)=>{ const e=document.getElementById(id); if(e) e.textContent=v; };
-  kp('kEvents', d.lines); kp('kUp', fmtUp(d.uptime)); kp('kHeap', (d.heap/1024).toFixed(0)+' KB');
-  kp('kRssi', d.rssi? d.rssi+' dBm':'-'); kp('kSd', d.sd?'SD':'LFS'); kp('kTop', t0?t0.name+' ('+t0.count+')':'-');
-  // Activity: the in-memory ring (last 60 events) bucketed per minute for the last 10.
-  const B=10, bins=new Array(B).fill(0), now=+d.uptime||0;
-  (d.recent||[]).forEach(e=>{ const age=now-(+e.up||0); if(age>=0 && age<B*60){ const i=B-1-Math.floor(age/60); if(i>=0&&i<B) bins[i]++; } });
-  const labels=bins.map((_,i)=> i===B-1?'now':'-'+(B-1-i)+'m');
-  if(window.Chart){
-    if(chTime) chTime.destroy();
-    chTime=new Chart(document.getElementById('chTime'),{type:'bar',data:{labels,datasets:[{data:bins,backgroundColor:'#3a7bd5',borderRadius:4}]},options:{plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{display:false}},y:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'},beginAtZero:true}},maintainAspectRatio:false}});
-    const types=(d.types||[]).filter(t=>t.count>0);
-    if(chTypes) chTypes.destroy();
-    chTypes=new Chart(document.getElementById('chTypes'),{type:'doughnut',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:['#3a7bd5','#245a3a','#d58a3a','#b5483a','#7a5ad5','#3ab5a0','#d53a8a','#5a7a3a','#3a5ad5','#d5c33a','#8a3a3a','#3ad5c3'],borderWidth:0}]},options:{plugins:{legend:{position:'right',labels:{color:'#e8edf5'}}},maintainAspectRatio:false}});
-    if(chBar) chBar.destroy();
-    chBar=new Chart(document.getElementById('chTypesBar'),{type:'bar',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:'#3ab5a0',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
-    if(chFaces) chFaces.destroy();
-    chFaces=new Chart(document.getElementById('chFaces'),{type:'bar',data:{labels:top.map(t=>t.name),datasets:[{data:top.map(t=>t.count),backgroundColor:'#3a7bd5',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
+var stHours=24;
+var chTime=null, chTypes=null, chTop=null, chPwr=null;
+async function loadStats(h){
+  if(h) stHours=+h;
+  const hours=stHours;
+  const sel=document.getElementById('stRange'); if(sel && +sel.value!==hours) sel.value=String(hours);
+  const g=id=>document.getElementById(id);
+  const set=(id,v)=>{const e=g(id); if(e) e.textContent=v;};
+  const lbl=g('rangeLbl'); if(lbl) lbl.textContent='ultime '+hours+' ore';
+  let d=null, inf=null, pd=null;
+  try{ d=await (await fetch('/api/stats?hours='+hours,{cache:'no-store'})).json(); }catch(e){}
+  try{ inf=await (await fetch('/api/info',{cache:'no-store'})).json(); }catch(e){}
+  try{ pd=await (await fetch('/api/power',{cache:'no-store'})).json(); }catch(e){}
+
+  // ---- the cards: the window, the live device, the battery ------------------------
+  const total = d ? (d.total||0) : 0;
+  set('kEvents', String(total));
+  set('kPerHour', d ? String(d.perHour||0) : '-');
+  const sec = d && d.bucketSec ? d.bucketSec : 3600;
+  const fmtSlot = i => {
+    if(!d || !d.clock) return 'fascia '+(i+1);
+    const t0 = (Date.now()/1000) - hours*3600 + i*sec;
+    const t = new Date(t0*1000);
+    if(sec>=86400) return String(t.getDate()).padStart(2,'0')+'/'+String(t.getMonth()+1).padStart(2,'0');
+    return String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
+  };
+  if(d && d.busiest) set('kBusy', fmtSlot(d.busiestIdx)+' · '+d.busiest);
+  const top0 = d && d.top && d.top.length ? d.top[0] : null;
+  set('kTop2', top0 ? (top0.name+' · '+top0.count) : '-');
+  if(inf){
+    set('kUp', fmtUp(inf.uptime||0));
+    set('kHeap', (inf.heapKb!==undefined?inf.heapKb:'?')+' / '+(inf.heapMinKb!==undefined?inf.heapMinKb:'?')+' KB');
+    set('kRssi', (inf.ssid||'-')+' '+(inf.rssi||0)+' dBm');
+    const p = inf.battValid ? (inf.battPct+'%'+(inf.battCharging?' chg':(inf.battUsb?' usb':' batt'))) : 'n/a';
+    set('kPwr', p);
+    set('kSd', inf.sdTotalMb ? (inf.sdUsedMb+' / '+inf.sdTotalMb+' MB') : '-');
   }
-  // Power history: the battery and the current of the last 20 minutes.
-  try {
-    const pd = await (await fetch('/api/power')).json();
-    const P = pd.power || [];
-    const pk = document.getElementById('kPwr');
-    if (pk && P.length) { const l = P[P.length-1]; pk.textContent = l.pct + '% ' + (l.chg ? 'chg' : (l.usb ? 'usb' : 'batt')); }
-    if (window.Chart && P.length) {
-      if (chPwr) chPwr.destroy();
-      chPwr = new Chart(document.getElementById('chPwr'), { data: { labels: P.map(p=>fmtUp(p.up)), datasets: [
-        { type:'line', label:'batteria %', data:P.map(p=>p.pct), borderColor:'#3ab5a0', backgroundColor:'#3ab5a0', yAxisID:'y', tension:0.3, pointRadius:0 },
-        { type:'bar', label:'mA', data:P.map(p=>p.ma), backgroundColor:'#3a7bd5', yAxisID:'y1' }
-      ] }, options:{ plugins:{ legend:{ labels:{ color:'#e8edf5' } } }, scales:{ x:{ ticks:{ color:'#9fb0c8', maxTicksLimit:8 }, grid:{ display:false } }, y:{ position:'left', ticks:{ color:'#3ab5a0' }, grid:{ color:'#232a36' } }, y1:{ position:'right', ticks:{ color:'#9fb0c8' }, grid:{ display:false } } }, maintainAspectRatio:false } });
-    }
-  } catch(e) {}
-  const rc=document.getElementById('recent'); if(!rc) return;
-  rc.innerHTML='';
-  (d.recent||[]).forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm"><b>'+e.up+'s</b> '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
+
+  // ---- volume nel tempo -----------------------------------------------------------
+  const labels = (d && d.buckets ? d.buckets : []).map((_,i)=>fmtSlot(i));
+  const data = d && d.buckets ? d.buckets : [];
+  if(window.Chart){
+    const opt={plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8',maxTicksLimit:12},grid:{display:false}},y:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'},beginAtZero:true}},maintainAspectRatio:false};
+    if(chTime) chTime.destroy();
+    chTime=new Chart(g('chTime'),{type:'bar',data:{labels,datasets:[{data,backgroundColor:'#3a7bd5',borderRadius:4}]},options:opt});
+  }
+
+  // ---- tipi e dettagli ------------------------------------------------------------
+  const types = (d && d.types ? d.types : []).slice().sort((a,b)=>b.count-a.count);
+  const top = (d && d.top ? d.top : []).slice().sort((a,b)=>b.count-a.count).slice(0,8);
+  const palette=['#3a7bd5','#3ab5a0','#d58a3a','#b5483a','#7a5ad5','#3a5ad5','#d5c33a','#8a3a3a','#3ad5c3','#d53a8a'];
+  if(window.Chart){
+    if(chTypes) chTypes.destroy();
+    chTypes=new Chart(g('chTypes'),{type:'doughnut',data:{labels:types.map(t=>t.type),datasets:[{data:types.map(t=>t.count),backgroundColor:palette,borderWidth:0}]},options:{plugins:{legend:{position:'right',labels:{color:'#e8edf5',boxWidth:10}}},maintainAspectRatio:false}});
+    if(chTop) chTop.destroy();
+    chTop=new Chart(g('chTop'),{type:'bar',data:{labels:top.map(t=>t.name),datasets:[{data:top.map(t=>t.count),backgroundColor:'#3ab5a0',borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9fb0c8'},grid:{color:'#232a36'}},y:{ticks:{color:'#e8edf5'},grid:{display:false}}},maintainAspectRatio:false}});
+  }
+
+  // ---- la tabella della ripartizione ---------------------------------------------
+  const tbl=g('stTable');
+  if(tbl){
+    const sum = types.reduce((a,t)=>a+t.count,0) || 1;
+    tbl.innerHTML='<tr style="text-align:left;color:#9fb0c8"><th style="padding:4px 6px">Tipo</th><th style="text-align:right;padding:4px 6px">Eventi</th><th style="text-align:right;padding:4px 6px">Quota</th><th style="padding:4px 6px">Barra</th></tr>'+
+      types.map(t=>{
+        const pct=(t.count*100/sum);
+        return '<tr><td style="padding:4px 6px;color:#e8edf5">'+t.type+'</td>'+
+          '<td style="text-align:right;padding:4px 6px">'+t.count+'</td>'+
+          '<td style="text-align:right;padding:4px 6px">'+pct.toFixed(1)+'%</td>'+
+          '<td style="padding:4px 6px;width:45%"><div style="height:6px;border-radius:3px;background:#0f131a"><div style="height:6px;border-radius:3px;width:'+pct.toFixed(1)+'%;background:#3a7bd5"></div></div></td></tr>';
+      }).join('') || '<tr><td class="muted" style="padding:6px">nessun evento nell\'intervallo</td></tr>';
+  }
+
+  // ---- la potenza della sessione --------------------------------------------------
+  const P=(pd&&pd.power)||[];
+  if(g('kPwr') && P.length && !(inf&&inf.battValid)) set('kPwr', P[P.length-1].pct+'%');
+  if(window.Chart && P.length){
+    if(chPwr) chPwr.destroy();
+    chPwr=new Chart(g('chPwr'),{data:{labels:P.map(p=>fmtUp(p.up)),datasets:[
+      {type:'line',label:'batteria %',data:P.map(p=>p.pct),borderColor:'#3ab5a0',backgroundColor:'#3ab5a0',yAxisID:'y',tension:0.3,pointRadius:0},
+      {type:'bar',label:'mA',data:P.map(p=>p.ma),backgroundColor:'#3a7bd5',yAxisID:'y1'}
+    ]},options:{plugins:{legend:{labels:{color:'#e8edf5'}}},scales:{x:{ticks:{color:'#9fb0c8',maxTicksLimit:8},grid:{display:false}},y:{position:'left',ticks:{color:'#3ab5a0'},grid:{color:'#232a36'}},y1:{position:'right',ticks:{color:'#9fb0c8'},grid:{display:false}}},maintainAspectRatio:false}});
+  }
+
+  // ---- gli ultimi eventi (dalla sessione) ------------------------------------------
+  const rc=g('recent');
+  if(rc){
+    let ss=null;
+    try{ ss=await (await fetch('/api/stats',{cache:'no-store'})).json(); }catch(e){}
+    rc.innerHTML='';
+    ((ss&&ss.recent)||[]).forEach(e=>{ const row=document.createElement('div'); row.className='item'; row.innerHTML='<span class="nm"><b>'+e.up+'s</b> '+e.type+' '+e.detail+'</span><span>'+(+e.value).toFixed(2)+'</span>'; rc.appendChild(row); });
+  }
 }
 async function loadInfo(){
   const el=document.getElementById('infoBody'); if(!el) return;
@@ -4668,6 +4793,16 @@ async function loadInfo(){
     const d=await (await fetch('/api/info')).json();
     let events='-'; try { const s=await (await fetch('/api/stats')).json(); events=s.lines; } catch(e){}
     const kb=v=>v>=1024?(v/1024).toFixed(1)+' MB':v+' KB';
+    // The battery: percentage, volts, current and the estimated time left (the PMU has
+    // no capacity register: the robot uses BATTERY_CAPACITY_MAH in Config.h).
+    const batt = (() => {
+      if (!d.battValid) return 'n/a' + (d.battUsb ? ' (USB, nessuna pila letta)' : '');
+      const etaTxt = d.battEtaMin > 0
+        ? ' · ~' + Math.floor(d.battEtaMin / 60) + 'h' + String(d.battEtaMin % 60).padStart(2, '0') + ' rimaste'
+        : '';
+      const state = d.battCharging ? ' · in carica' : (d.battUsb ? ' · USB' : ' · a batteria');
+      return d.battPct + '% · ' + (d.battMv / 1000).toFixed(2) + ' V · ' + d.battMa + ' mA' + state + etaTxt;
+    })();
     const rows=[
       ['Uptime', fmtUp(d.uptime)],
       ['Events logged', events],
@@ -4677,7 +4812,7 @@ async function loadInfo(){
       ['Wi-Fi', (d.ssid||'-')+' '+(d.rssi||0)+' dBm'],
       ['IP', d.ip||'-'],
       ['Time', (d.rtcValid?d.time:'--:--')],
-      ['Battery', (d.batteryValid? d.batteryPct+'%'+(d.charging?' +':''):'n/a')],
+      ['Battery', batt],
       ['SD card', d.sdTotalMb? (d.sdTotalMb+' MB total, '+d.sdUsedMb+' MB used') : 'not mounted'],
       ['IMU', d.imuValid?'ok':'n/a'],
       ['Mic level', (d.micLevel||0).toFixed(3)]
@@ -4804,9 +4939,32 @@ function asSetSel(id,val){ const s=document.getElementById(id); if(!s) return; s
 function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asTtsUrl'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); asSetSel('asSttModel',''); asSetSel('asTtsModel',''); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
 function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; asSetSel('asSttModel',p.sttModel||''); document.getElementById('asTtsUrl').value=p.ttsUrl||''; asSetSel('asTtsModel',p.ttsModel||''); const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
-async function refreshHdr(){ try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); if(typeof d.screenOn==='boolean'){ _screenOn=d.screenOn; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); } }catch(e){} }
+async function refreshHdr(){ if(!gLinked) return; try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); if(typeof d.screenOn==='boolean'){ _screenOn=d.screenOn; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); } }catch(e){} }
 let _screenOn=true;
-setInterval(refreshHdr,5000); refreshHdr();
+
+// ---- the link to the device ---------------------------------------------------------
+// "Disconnetti" stops every poll: the page asks nothing and the robot is left alone.
+// "Riconnetti" (same button) starts again. One page, one switch.
+var gLinked = true;
+var gLinkTimers = [];
+function linkTimers(){
+  for (var i=0;i<gLinkTimers.length;i++) clearInterval(gLinkTimers[i]);
+  gLinkTimers = [];
+  if (!gLinked) return;
+  gLinkTimers.push(setInterval(refreshHdr, 5000));
+  gLinkTimers.push(setInterval(refreshPlayer, 2000));
+}
+function setLinked(on){
+  gLinked = !!on;
+  var b = document.getElementById('btnLink');
+  if (b) b.textContent = gLinked ? 'Disconnetti' : 'Riconnetti';
+  if (window._st){ clearInterval(window._st); window._st = null; }
+  linkTimers();
+  var st = document.getElementById('hdrStatus');
+  if (!gLinked && st) st.textContent = 'disconnesso';
+  if (gLinked){ refreshHdr(); refreshPlayer(); loadInfo(); }
+}
+linkTimers(); refreshHdr();
 // The screen switch: the glass has the same one on the buttons.
 function screenToggle(){ const n=!_screenOn; fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:n})}).then(r=>r.json()).then(d=>{ _screenOn=!!d.on; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); }).catch(()=>{}); }
 
@@ -4937,7 +5095,31 @@ async function ttsSpeak(){
     }
     if(st) st.textContent='timeout';
   }catch(e){ if(st) st.textContent='errore di rete'; }
-}function chatClear(){ const el=document.getElementById('chatLog'); if(el) el.innerHTML=''; }function rebootDevice(){ if(!confirm('Riavviare il robot?')) return; fetch('/api/reboot',{method:'POST'}).catch(()=>{}); document.body.innerHTML='<p style="padding:24px;font-size:16px">Riavvio in corso...</p>'; }
+}function chatClear(){ const el=document.getElementById('chatLog'); if(el) el.innerHTML=''; }function rebootDevice(){
+  if(!confirm('Riavviare il robot?')) return;
+  setLinked(false);
+  const st = document.getElementById('hdrStatus');
+  if (st) st.textContent = 'riavvio...';
+  fetch('/api/reboot',{method:'POST'}).catch(()=>{});
+  // Reconnect by itself: every 5 s the page asks /api/info until the robot answers
+  // again (2 minutes at most), then it reconnects and reloads the data.
+  let tries = 0;
+  const t = setInterval(async () => {
+    tries++;
+    try {
+      const r = await fetch('/api/info', { cache: 'no-store' });
+      if (r.ok) {
+        clearInterval(t);
+        if (st) st.textContent = 'riconnesso';
+        setLinked(true);
+        load(); loadInfo();
+        const act = document.querySelector('nav button.active');
+        if (act) showTab(act.id.replace('tab-',''));
+      }
+    } catch (e) {}
+    if (tries > 36) { clearInterval(t); if (st) st.textContent = 'offline: premi Riconnetti'; }
+  }, 5000);
+}
 mp3VolLoad();
 load();
 if(location.search.indexOf('tools')>=0) showTab('tools');
@@ -5158,3 +5340,268 @@ small{color:var(--muted)}
 </body>
 </html>
 )CTRLPAGE_7f3";
+
+// -------------------------------------------------------------------------------------
+// /faces: the expression table rendered in the browser. The data is baked here from
+// Expressions.cpp (the ids, the eye parameters, the lids, the mouth, the decorations):
+// one source of truth, and no heap on the device to serve it.
+const char kFacesPage[] = R"FACESPAGE_9a2(
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voki &mdash; volti</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0b0f14;--card:#121924;--line:#1e2b3a;--ink:#e8f1ff;--muted:#7d8fa6;--cyan:#41e6c3}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;background:radial-gradient(1200px 600px at 70% -10%,#132033,#0b0f14 60%);color:var(--ink);min-height:100vh}
+header{display:flex;gap:10px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);background:#0d131ccc;position:sticky;top:0;z-index:5}
+h1{font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:0;color:var(--cyan)}
+a{color:var(--cyan);text-decoration:none;font-size:13px}
+main{display:grid;grid-template-columns:320px 1fr;gap:20px;padding:18px}
+.list{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px;max-height:calc(100vh - 110px);overflow:auto}
+.grp{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:10px 8px 4px}
+.item{padding:7px 10px;border-radius:9px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.item:hover{background:#1a2434}
+.item.on{background:#1d3a5c;color:#fff}
+.item small{color:var(--muted)}
+.stage{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.frame{padding:10px;border-radius:22px;background:linear-gradient(160deg,#1a2736,#0d131c);border:1px solid var(--line);box-shadow:0 18px 50px #0008}
+canvas{display:block;border-radius:14px;background:#04070a}
+.meta{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px;max-width:520px}
+.meta b{color:var(--cyan)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--line);background:#16202d;color:var(--ink);padding:7px 12px}
+button:hover{border-color:#2b4a63}
+select{font:inherit;background:#16202d;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+@media (max-width:860px){main{grid-template-columns:1fr}.list{max-height:260px}canvas{width:100%!important;height:auto!important}}
+</style>
+</head>
+<body>
+<header><h1>Volti</h1><span class="muted" id="count"></span><span style="margin-left:auto"><a href="/">&larr; pannello</a></span></header>
+<main>
+  <div class="list" id="list"></div>
+  <div class="stage">
+    <div class="frame"><canvas id="cv" width="368" height="448"></canvas></div>
+    <div class="meta">
+      <div class="row"><b id="fName">-</b><span class="muted" id="fMood"></span>
+        <span style="margin-left:auto" class="row">
+          <select id="speed"><option value="1">1x</option><option value="0.5">0.5x</option><option value="2">2x</option></select>
+          <button id="btnPlay">Pausa</button>
+          <button id="btnBlink">Batti</button>
+        </span>
+      </div>
+      <div class="muted" id="fInfo" style="margin-top:6px"></div>
+    </div>
+  </div>
+</main>
+<script>
+var FACES=[{"id":"EX_NORMAL","n":"Normal","m":"NORMAL","e":[[0,0,34,36,4,4,0,0,0,0,0,0,0,1,0,0],[0,0,34,36,4,4,0,0,0,0,0,0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BREATHE",0.035,0.25]},{"id":"EX_CURIOUS","n":"Curious","m":"NORMAL","e":[[0.0,-3.0,36.0,40.0,3.6,3.6,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[-1.0,2.0,30.0,30.0,3.6,3.6,0.1,-6.0,0.0,0.05,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BREATHE",0.03,0.4]},{"id":"EX_FOCUSED","n":"Focused","m":"NORMAL","e":[[-1.0,1.0,36.0,26.0,5.0,5.0,0.16,7.0,0.0,0.12,0.0,0.0,0,1,0,0],[-1.0,1.0,36.0,26.0,5.0,5.0,0.16,7.0,0.0,0.12,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_SKEPTIC","n":"Skeptic","m":"NORMAL","e":[[0.0,3.0,34.0,26.0,4.5,4.0,0.38,4.0,0.0,0.05,0.0,0.0,0,1,0,0],[0.0,-4.0,34.0,38.0,4.0,4.0,0.0,0.0,0.0,0.08,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_SUSPICIOUS","n":"Suspicious","m":"NORMAL","e":[[0.0,0.0,36.0,16.0,6.0,6.0,0.2,5.0,0.0,0.18,0.0,0.0,0,1,0,0],[0.0,0.0,36.0,20.0,6.0,6.0,0.22,5.0,0.0,0.18,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["SWAY",5.0,0.35]},{"id":"EX_SQUINT","n":"Squint","m":"NORMAL","e":[[0.0,0.0,38.0,14.0,7.0,7.0,0.12,0.0,0.0,0.12,0.0,0.0,0,1,0,0],[0.0,0.0,38.0,14.0,7.0,7.0,0.12,0.0,0.0,0.12,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_UNIMPRESSED","n":"Unimpressed","m":"NORMAL","e":[[0.0,-4.0,34.0,32.0,4.0,4.0,0.48,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-4.0,34.0,32.0,4.0,4.0,0.48,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_BORED","n":"Bored","m":"NORMAL","e":[[0.0,-2.0,34.0,32.0,4.0,3.2,0.55,-3.0,0.05,0.0,0.0,0.0,0,1,0,0],[0.0,-2.0,34.0,32.0,4.0,3.2,0.55,-3.0,0.05,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["SWAY",3.0,0.12]},{"id":"EX_CONFUSED","n":"Confused","m":"NORMAL","e":[[0.0,-2.0,30.0,36.0,3.4,3.4,0.05,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,3.0,34.0,24.0,4.0,4.0,0.22,-10.0,0.0,0.06,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["QUESTION"],"w":["SWAY",2.0,0.5]},{"id":"EX_ATTENTIVE","n":"Attentive","m":"NORMAL","e":[[0.0,-2.0,32.0,40.0,3.6,3.6,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-2.0,32.0,40.0,3.6,3.6,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[10.0,0.0,0.0,22.0,3.0],"k":["SHAPE","SHAPE"],"d":["DOTS"],"w":["NONE",0.0,0.0]},{"id":"EX_LISTENING","n":"Listening","m":"NORMAL","e":[[0.0,-3.0,34.0,38.0,3.8,3.8,0.0,0.0,0.0,0.05,0.0,0.0,0,1,0,0],[0.0,0.0,34.0,34.0,3.8,3.8,0.05,0.0,0.0,0.05,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["WAVES"],"w":["NONE",0.0,0.0]},{"id":"EX_DETERMINED","n":"Determined","m":"NORMAL","e":[[0.0,1.0,36.0,28.0,5.0,5.0,0.28,12.0,0.0,0.14,0.0,0.1,0,1,0,0],[0.0,1.0,36.0,28.0,5.0,5.0,0.28,12.0,0.0,0.14,0.0,0.1,0,1,0,0]],"mo":[14.0,-1.0,0.0,22.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_HAPPY","n":"Happy","m":"HAPPY","e":[[0.0,-3.0,36.0,30.0,4.0,4.0,0.0,0.0,0.0,0.42,0.0,0.42,0,1,0,0],[0.0,-3.0,36.0,30.0,4.0,4.0,0.0,0.0,0.0,0.42,0.0,0.42,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BOUNCE",1.0,0.9]},{"id":"EX_GLEE","n":"Glee","m":"HAPPY","e":[[0,-2.0,36.0,18,9,9,0.22,0,-0.75,0.58,0,0.75,0,1,0,0],[0,-2.0,36.0,18,9,9,0.22,0,-0.75,0.58,0,0.75,0,1,0,0]],"mo":[16.0,4.0,0.0,22.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BOUNCE",2.2,2.4]},{"id":"EX_EXCITED","n":"Excited","m":"HAPPY","e":[[0.0,-3.0,38.0,40.0,3.4,5.0,0.0,0.0,0.0,0.2,0.0,0.16,0,1,0,0],[0.0,-3.0,38.0,40.0,3.4,5.0,0.0,0.0,0.0,0.2,0.0,0.16,0,1,0,0]],"mo":[12.0,3.0,0.5,25.0,0],"k":["SHAPE","SHAPE"],"d":["SPARKLE"],"w":["BOUNCE",2.6,3.0]},{"id":"EX_AWE","n":"Awe","m":"HAPPY","e":[[0.0,-1.0,38.0,44.0,3.0,3.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-1.0,38.0,44.0,3.0,3.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["GLINT","SPARKLE"],"w":["PULSE",0.03,0.8]},{"id":"EX_LOVE","n":"Love","m":"HAPPY","e":[[0.0,-1.0,36.0,34.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-1.0,36.0,34.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["HEART","HEART"],"d":["HEARTS"],"w":["PULSE",0.1,1.3]},{"id":"EX_WINK","n":"Wink","m":"HAPPY","e":[[0.0,-3.0,36.0,32.0,4.0,4.0,0.0,0.0,0.0,0.3,0.0,0.35,0,1,0,0],[0,0.0,36.0,18,9,9,0.22,0,-0.75,0.58,0,0.75,0,1,0,0]],"mo":[14.0,3.0,0.0,22.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_PROUD","n":"Proud","m":"HAPPY","e":[[0.0,-6.0,36.0,22.0,5.0,5.0,0.1,0.0,0.0,0.45,0.0,0.35,0,1,0,0],[0.0,-6.0,36.0,22.0,5.0,5.0,0.1,0.0,0.0,0.45,0.0,0.35,0,1,0,0]],"mo":[18.0,3.0,0.0,18.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BREATHE",0.04,0.3]},{"id":"EX_SHY","n":"Shy","m":"HAPPY","e":[[-2.0,0.0,26.0,26.0,3.4,3.4,0.18,-4.0,0.0,0.1,0.0,0.2,0,1,0,0],[-2.0,0.0,26.0,26.0,3.4,3.4,0.18,-4.0,0.0,0.1,0.0,0.2,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["BLUSH"],"w":["SWAY",2.0,0.4]},{"id":"EX_LAUGH","n":"Laugh","m":"HAPPY","e":[[0.0,-5.0,30.0,24.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-5.0,30.0,24.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[24.0,5.0,0.75,21.0,0],"k":["CHEVRON","CHEVRON"],"d":[],"w":["BOUNCE",3.0,4.5]},{"id":"EX_SINGING","n":"Singing","m":"HAPPY","e":[[0,-4.0,34.0,18,9,9,0.22,0,-0.75,0.58,0,0.75,0,1,0,0],[0,-4.0,34.0,18,9,9,0.22,0,-0.75,0.58,0,0.75,0,1,0,0]],"mo":[11.0,0.0,1.0,19.0,0],"k":["SHAPE","SHAPE"],"d":["NOTES"],"w":["SWAY",4.0,0.8]},{"id":"EX_SMUG","n":"Smug","m":"HAPPY","e":[[0.0,2.0,36.0,24.0,5.0,4.0,0.42,0.0,0.0,0.12,0.0,0.25,0,1,0,0],[0.0,-2.0,36.0,28.0,5.0,4.0,0.3,-7.0,0.0,0.12,0.0,0.25,0,1,0,0]],"mo":[18.0,3.0,0.0,21.0,5.0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_STARSTRUCK","n":"Starstruck","m":"HAPPY","e":[[0.0,-3.0,38.0,38.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-3.0,38.0,38.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[12.0,3.0,0.6,25.0,0],"k":["STAR","STAR"],"d":["SPARKLE"],"w":["PULSE",0.08,1.4]},{"id":"EX_CHEEKY","n":"Cheeky","m":"HAPPY","e":[[0.0,-5.0,36.0,30.0,4.0,4.0,0.0,0.0,0.0,0.3,0.0,0.35,0,1,0,0],[0,-3.0,36.0,18,9,9,0.22,0,-0.75,0.58,0,0.75,0,1,0,0]],"mo":[18.0,4.0,0.0,16.0,0],"k":["SHAPE","SHAPE"],"d":["TONGUE"],"w":["BOUNCE",1.2,1.6]},{"id":"EX_RELIEVED","n":"Relieved","m":"HAPPY","e":[[0,0.0,34.0,16,9,9,0.55,0,0.7,0.22,0,-0.7,0,1,0,0],[0,0.0,34.0,16,9,9,0.55,0,0.7,0.22,0,-0.7,0,1,0,0]],"mo":[10.0,2.0,0.5,22.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BREATHE",0.06,0.4]},{"id":"EX_SAD","n":"Sad","m":"SAD","e":[[0.0,5.0,34.0,28.0,5.0,3.0,0.32,-20.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,5.0,34.0,28.0,5.0,3.0,0.32,-20.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BREATHE",0.03,0.18]},{"id":"EX_WORRIED","n":"Worried","m":"SAD","e":[[0.0,1.0,32.0,34.0,4.0,3.6,0.2,-13.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,1.0,32.0,32.0,4.0,3.6,0.24,-13.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["TREMBLE",0.6,9.0]},{"id":"EX_PLEADING","n":"Pleading","m":"SAD","e":[[0.0,1.0,38.0,42.0,3.0,3.0,0.1,-12.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,1.0,38.0,42.0,3.0,3.0,0.1,-12.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["GLINT"],"w":["TREMBLE",0.5,7.0]},{"id":"EX_CRYING","n":"Crying","m":"SAD","e":[[0.0,-2.0,36.0,22.0,6.0,4.0,0.34,-16.0,0.0,0.18,0.0,0.25,0,1,0,0],[0.0,-2.0,36.0,22.0,6.0,4.0,0.34,-16.0,0.0,0.18,0.0,0.25,0,1,0,0]],"mo":[16.0,-4.0,0.35,24.0,0],"k":["SHAPE","SHAPE"],"d":["TEARS"],"w":["TREMBLE",0.8,6.0]},{"id":"EX_LONELY","n":"Lonely","m":"SAD","e":[[0.0,7.0,32.0,26.0,5.0,3.2,0.46,-9.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,7.0,32.0,26.0,5.0,3.2,0.46,-9.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["SWAY",2.0,0.1]},{"id":"EX_GUILTY","n":"Guilty","m":"SAD","e":[[0.0,7.0,34.0,26.0,4.0,3.0,0.5,0.0,0.5,0.0,0.0,0.0,0,1,0,0],[0.0,7.0,34.0,26.0,4.0,3.0,0.5,0.0,0.5,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_DESPAIR","n":"Despair","m":"SAD","e":[[0.0,6.0,36.0,26.0,6.0,3.0,0.4,-27.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,6.0,36.0,26.0,6.0,3.0,0.4,-27.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[18.0,-5.0,0.25,25.0,0],"k":["SHAPE","SHAPE"],"d":["BLUSH","SWEAT"],"w":["TREMBLE",0.7,5.0]},{"id":"EX_ANNOYED","n":"Annoyed","m":"ANGRY","e":[[0.0,1.0,36.0,24.0,5.0,5.0,0.36,9.0,0.0,0.08,0.0,0.0,0,1,0,0],[0.0,3.0,36.0,18.0,5.0,5.0,0.4,11.0,0.0,0.1,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NONE",0.0,0.0]},{"id":"EX_FRUSTRATED","n":"Frustrated","m":"ANGRY","e":[[0.0,3.0,36.0,20.0,6.0,6.0,0.34,5.0,0.0,0.22,0.0,0.0,0,1,0,0],[0.0,3.0,36.0,20.0,6.0,6.0,0.34,5.0,0.0,0.22,0.0,0.0,0,1,0,0]],"mo":[16.0,-2.0,0.0,22.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["TREMBLE",0.5,8.0]},{"id":"EX_ANGRY","n":"Angry","m":"ANGRY","e":[[0.0,3.0,36.0,32.0,4.0,4.0,0.34,21.0,0.0,0.06,0.0,0.0,0,1,0,0],[0.0,3.0,36.0,32.0,4.0,4.0,0.34,21.0,0.0,0.06,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["TREMBLE",0.5,10.0]},{"id":"EX_FURIOUS","n":"Furious","m":"ANGRY","e":[[1.0,3.0,38.0,34.0,4.0,5.0,0.38,28.0,0.0,0.14,-6.0,0.0,0,1,0,0],[1.0,3.0,38.0,34.0,4.0,5.0,0.38,28.0,0.0,0.14,-6.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["ANGER"],"w":["SHAKE",1.6,11.0]},{"id":"EX_DISGUST","n":"Disgust","m":"ANGRY","e":[[0.0,3.0,36.0,18.0,5.0,5.0,0.36,15.0,0.0,0.22,0.0,0.0,0,1,0,0],[0.0,0.0,36.0,28.0,5.0,5.0,0.3,7.0,0.0,0.1,0.0,0.0,0,1,0,0]],"mo":[16.0,-3.0,0.0,22.0,-4.0],"k":["SHAPE","SHAPE"],"d":["FANGS"],"w":["NONE",0.0,0.0]},{"id":"EX_SURPRISED","n":"Surprised","m":"ALERT","e":[[1.0,-7.0,36.0,42.0,3.2,3.2,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[1.0,-7.0,36.0,42.0,3.2,3.2,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[9.0,0.0,1.0,24.0,0],"k":["SHAPE","SHAPE"],"d":["EXCLAIM"],"w":["NONE",0.0,0.0]},{"id":"EX_SCARED","n":"Scared","m":"ALERT","e":[[-1.0,-5.0,30.0,38.0,3.4,3.4,0.12,-14.0,0.0,0.0,0.0,0.0,0,1,0,0],[-1.0,-5.0,30.0,38.0,3.4,3.4,0.12,-14.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[14.0,-3.0,0.25,24.0,0],"k":["SHAPE","SHAPE"],"d":["SWEAT"],"w":["TREMBLE",1.3,14.0]},{"id":"EX_DIZZY","n":"Dizzy","m":"ALERT","e":[[0.0,0.0,32.0,32.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,0.0,32.0,32.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[16.0,-1.0,0.0,24.0,0],"k":["SPIRAL","SPIRAL"],"d":["STARS"],"w":["SWAY",4.0,0.7]},{"id":"EX_KO","n":"KO","m":"ALERT","e":[[0.0,0.0,26.0,26.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,0.0,26.0,26.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[14.0,-2.0,0.0,24.0,0],"k":["CROSS","CROSS"],"d":["STARS"],"w":["NONE",0.0,0.0]},{"id":"EX_HORRIFIED","n":"Horrified","m":"ALERT","e":[[0.0,-6.0,32.0,42.0,3.0,3.0,0.08,-16.0,0.0,0.0,0.0,0.0,0.3,1.0,0.0,0.0],[0.0,-6.0,32.0,42.0,3.0,3.0,0.08,-16.0,0.0,0.0,0.0,0.0,0.3,1.0,0.0,0.0]],"mo":[12.0,0.0,1.0,25.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["TREMBLE",1.0,16.0]},{"id":"EX_CROSSEYED","n":"Crosseyed","m":"ALERT","e":[[0.0,-3.0,34.0,36.0,3.4,3.4,0.0,0.0,0.0,0.0,0.0,0.0,0.46,1.0,0.9,0.1],[0.0,-3.0,34.0,36.0,3.4,3.4,0.0,0.0,0.0,0.0,0.0,0.0,0.46,1.0,0.9,0.1]],"mo":[8.0,0.0,0.8,24.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["SWAY",1.5,0.6]},{"id":"EX_HYPNO","n":"Hypno","m":"ALERT","e":[[0.0,-2.0,36.0,36.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,-2.0,36.0,36.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[8.0,0.0,0.7,25.0,0],"k":["RING","RING"],"d":[],"w":["SWAY",3.0,0.5]},{"id":"EX_SLEEPY","n":"Sleepy","m":"SLEEPY","e":[[0.0,-3.0,34.0,30.0,4.0,3.4,0.5,-2.0,0.08,0.0,0.0,0.0,0,1,0,0],[0.0,-3.0,34.0,30.0,4.0,3.4,0.56,-2.0,0.08,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NOD",5.0,0.22]},{"id":"EX_YAWN","n":"Yawn","m":"SLEEPY","e":[[0,-8.0,32.0,16,9,9,0.55,0,0.7,0.22,0,-0.7,0,1,0,0],[0,-8.0,32.0,16,9,9,0.55,0,0.7,0.22,0,-0.7,0,1,0,0]],"mo":[20.0,0.0,1.0,16.0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["BREATHE",0.05,0.5]},{"id":"EX_ASLEEP","n":"Asleep","m":"SLEEPY","e":[[0,6.0,34.0,16,9,9,0.55,0,0.7,0.22,0,-0.7,0,1,0,0],[0,6.0,34.0,16,9,9,0.55,0,0.7,0.22,0,-0.7,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":["ZZZ"],"w":["BREATHE",0.1,0.22]},{"id":"EX_TIRED","n":"Tired","m":"SLEEPY","e":[[0.0,3.0,36.0,12.0,6.0,6.0,0.3,-12.0,0.0,0.0,0.0,0.0,0,1,0,0],[0.0,3.0,36.0,12.0,6.0,6.0,0.3,-12.0,0.0,0.0,0.0,0.0,0,1,0,0]],"mo":[0,0,0,0,0],"k":["SHAPE","SHAPE"],"d":[],"w":["NOD",3.0,0.18]},{"id":"EX_HOT","n":"Hot","m":"NORMAL","e":[[0.0,0.0,34.0,28.0,4.0,3.4,0.42,-7.0,0.05,0.0,0.0,0.0,0,1,0,0],[0.0,0.0,34.0,28.0,4.0,3.4,0.42,-7.0,0.05,0.0,0.0,0.0,0,1,0,0]],"mo":[14.0,-1.0,0.6,24.0,0],"k":["SHAPE","SHAPE"],"d":["SWEAT","STEAM"],"w":["BREATHE",0.06,0.7]},{"id":"EX_COLD","n":"Cold","m":"NORMAL","e":[[-2.0,0.0,30.0,20.0,5.0,5.0,0.22,-6.0,0.0,0.18,0.0,0.0,0,1,0,0],[-2.0,0.0,30.0,20.0,5.0,5.0,0.22,-6.0,0.0,0.18,0.0,0.0,0,1,0,0]],"mo":[18.0,0.0,0.0,22.0,0],"k":["SHAPE","SHAPE"],"d":["SHIVER"],"w":["SHAKE",1.0,15.0]}];
+var cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+var cur=0, playing=true, speed=1, t0=performance.now(), blinkT=0;
+var MOODS={NORMAL:'calmo',HAPPY:'felice',SAD:'triste',ANGRY:'arrabbiato',SURPRISED:'sorpreso',SLEEPY:'assonnato',LOVE:'affettuoso'};
+
+// ---- the geometry, straight from the firmware ---------------------------------------
+// stage 128 wide, eye anchors 40/88 at y 32, ink cyan on a near-black glass.
+var SC=368/128, AXL=40, AXR=88, AY=32, INK='#41e6c3', BG='#04070a';
+
+function eyePath(cx,cy,w,h,nt,nb){
+  ctx.beginPath();
+  var a=w/2,b=h/2,N=54;
+  for(var i=0;i<=N;i++){
+    var t=i/N*Math.PI*2, co=Math.cos(t), si=Math.sin(t);
+    var n=(si<0)?nt:nb;
+    var x=Math.sign(co)*Math.pow(Math.abs(co),2/n);
+    var y=Math.sign(si)*Math.pow(Math.abs(si),2/n);
+    if(i===0) ctx.moveTo(cx+x*a,cy+y*b); else ctx.lineTo(cx+x*a,cy+y*b);
+  }
+  ctx.closePath();
+}
+// The lids are painted with the background: the glass has nothing behind the eyes, and a
+// mask is simpler (and cheaper) than a boolean path operation.
+function lidMask(cx,cy,w,h,close,angDeg,bend,upper){
+  if(close<=0.001) return;
+  var a=w/2, b=h/2;
+  var base = upper ? (cy-b+close*h) : (cy+b-close*h);
+  var slope = Math.tan(angDeg*Math.PI/180)*(upper?1:-1);
+  ctx.fillStyle=BG;
+  ctx.beginPath();
+  var N=24;
+  for(var i=0;i<=N;i++){
+    var x=cx-a+2*a*i/N, u=(x-cx)/a;
+    var y=base+slope*u*a*0.35+(bend*0.45*b)*(1-Math.pow(u,2))*(upper?1:-1);
+    if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.lineTo(cx+a, upper?cy-b-2:cy+b+2);
+  ctx.lineTo(cx-a, upper?cy-b-2:cy+b+2);
+  ctx.closePath(); ctx.fill();
+}
+function drawEye(p,cx,cy,k){
+  var w=p[2],h=p[3];
+  ctx.fillStyle=INK;
+  if(k==='HEART'){
+    ctx.beginPath();
+    var s=w/2.2;
+    ctx.moveTo(cx,cy+s*0.75);
+    ctx.bezierCurveTo(cx-s*1.4,cy-s*0.35,cx-s*0.45,cy-s*1.05,cx,cy-s*0.35);
+    ctx.bezierCurveTo(cx+s*0.45,cy-s*1.05,cx+s*1.4,cy-s*0.35,cx,cy+s*0.75);
+    ctx.fill(); return;
+  }
+  if(k==='CROSS'){
+    ctx.strokeStyle=INK; ctx.lineWidth=Math.max(2,h*0.16); ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(cx-w*0.35,cy-h*0.35); ctx.lineTo(cx+w*0.35,cy+h*0.35);
+    ctx.moveTo(cx+w*0.35,cy-h*0.35); ctx.lineTo(cx-w*0.35,cy+h*0.35); ctx.stroke(); return;
+  }
+  if(k==='CHEVRON'){
+    ctx.strokeStyle=INK; ctx.lineWidth=Math.max(2,h*0.18); ctx.lineCap='round';
+    var dir=(cx<AXL*SC)?1:-1;
+    ctx.beginPath(); ctx.moveTo(cx+dir*w*0.25,cy-h*0.4); ctx.lineTo(cx-dir*w*0.25,cy); ctx.lineTo(cx+dir*w*0.25,cy+h*0.4); ctx.stroke(); return;
+  }
+  if(k==='RING'){
+    ctx.strokeStyle=INK; ctx.lineWidth=Math.max(1.5,h*0.10);
+    for(var r=1;r<=3;r++){ ctx.beginPath(); ctx.arc(cx,cy,h*0.16*r,0,Math.PI*2); ctx.stroke(); }
+    return;
+  }
+  if(k==='STAR'){
+    ctx.beginPath();
+    var R=w/2, r=R*0.45;
+    for(var i=0;i<10;i++){ var an=-Math.PI/2+i*Math.PI/5; var rr=(i%2)?r:R;
+      var x=cx+Math.cos(an)*rr, y=cy+Math.sin(an)*rr; if(i)ctx.lineTo(x,y); else ctx.moveTo(x,y); }
+    ctx.closePath(); ctx.fill(); return;
+  }
+  // EK_SHAPE: superellipse body, pupil carved, then the lids
+  eyePath(cx,cy,w,h,p[4],p[5]); ctx.fill();
+  if(p[12]>0){
+    var pr=Math.min(w,h)*p[12]*0.5;
+    var px=cx - p[14]*w*0.22, py=cy + p[15]*h*0.22;
+    ctx.fillStyle=BG; ctx.beginPath();
+    ctx.ellipse(px,py,pr*p[13],pr,0,0,Math.PI*2); ctx.fill();
+  }
+  lidMask(cx,cy,w,h,p[6],p[7],p[8],true);
+  lidMask(cx,cy,w,h,p[9],p[10],p[11],false);
+}
+function drawMouth(m){
+  if(!m||m[0]<2) return;
+  var w=m[0], curve=m[1], open=m[2], y=m[3], tilt=m[4];
+  var cx=AXL*SC+((AXR-AXL)*SC)/2, cy=AY*SC+y*SC;
+  ctx.strokeStyle=INK; ctx.lineWidth=Math.max(2,2.2*SC*0.35); ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(cx-w*SC/2, cy - tilt*SC*0.15);
+  ctx.quadraticCurveTo(cx, cy + curve*SC, cx+w*SC/2, cy + tilt*SC*0.15);
+  ctx.stroke();
+  if(open>0.05){
+    ctx.fillStyle=INK;
+    ctx.beginPath();
+    ctx.moveTo(cx-w*SC/2, cy);
+    ctx.quadraticCurveTo(cx, cy+curve*SC+open*h0(), cx+w*SC/2, cy);
+    ctx.quadraticCurveTo(cx, cy+curve*SC-open*4, cx-w*SC/2, cy);
+    ctx.fill();
+  }
+}
+function h0(){ return 10; }
+
+function drawDecor(list, t){
+  ctx.save();
+  ctx.font=(11*SC)+'px system-ui';
+  ctx.fillStyle=INK; ctx.textAlign='center';
+  var topY=AY*SC-34*SC, midX=(AXL+AXR)/2*SC;
+  for(var i=0;i<list.length;i++){
+    var d=list[i];
+    if(d==='ZZZ'){ ctx.globalAlpha=0.55+0.4*Math.abs(Math.sin(t)); ctx.fillText('z', AXR*SC+16, AY*SC-20 - ((t*14)%16)); }
+    else if(d==='HEARTS'){ ctx.globalAlpha=0.8; ctx.fillText('\u2665', AXL*SC-16, topY+8*Math.abs(Math.sin(t*1.4))); }
+    else if(d==='ANGER'){ ctx.globalAlpha=0.9; ctx.fillText('\u2666', AXR*SC+14, topY+6); }
+    else if(d==='QUESTION'){ ctx.fillText('?', AXR*SC+12, topY); }
+    else if(d==='EXCLAIM'){ ctx.fillText('!', AXR*SC+12, topY); }
+    else if(d==='DOTS'){ ctx.globalAlpha=0.7; ctx.fillText('...', midX, AY*SC+26*SC); }
+    else if(d==='NOTES'){ ctx.fillText('\u266a', AXR*SC+16, AY*SC-12); }
+    else if(d==='STARS'){ ctx.fillText('\u2726', AXL*SC-14, topY+12); }
+    else if(d==='TEARS'){ ctx.globalAlpha=0.8; ctx.fillText('\u25bc', AXL*SC, AY*SC+20+((t*10)%8)); }
+    else if(d==='SWEAT'){ ctx.globalAlpha=0.8; ctx.fillText('\u25cf', AXR*SC+14, AY*SC-8+((t*8)%6)); }
+    else if(d==='BLUSH'){ ctx.globalAlpha=0.28; ctx.fillRect(AXL*SC-18, AY*SC+10*SC, 14*SC, 4*SC); ctx.fillRect(AXR*SC+4, AY*SC+10*SC, 14*SC, 4*SC); }
+  }
+  ctx.restore();
+}
+
+function wobble(kind, amp, hz, t){
+  var v={dx:0,dy:0,s:1};
+  if(kind==='BREATHE') v.s=1+amp*Math.sin(t*hz*6.283);
+  else if(kind==='BOUNCE') v.dy=-Math.abs(Math.sin(t*hz*3.14))*amp*14;
+  else if(kind==='SHAKE') v.dx=Math.sin(t*hz*40)*amp*8;
+  else if(kind==='TREMBLE') v.dx=Math.sin(t*37)*amp*3;
+  else if(kind==='SWAY') v.dx=Math.sin(t*hz*3)*amp*2;
+  else if(kind==='PULSE') v.s=1+amp*0.5*Math.sin(t*hz*6.283);
+  else if(kind==='NOD'){ var k=(Math.sin(t*hz*1.5)+1)/2; v.dy=(1-k)*amp*8; }
+  return v;
+}
+
+function frame(now){
+  var t=(now-t0)/1000*speed;
+  var f=FACES[cur];
+  var wb=wobble(f.w[0], f.w[1], f.w[2], t);
+  // blink: a short closure every ~4.5 s, plus the manual one
+  var b=0;
+  var ph=t%4.5;
+  if(ph<0.14) b=Math.sin(ph/0.14*Math.PI);
+  if(blinkT>0){ b=Math.max(b, Math.sin(Math.min(1,blinkT)*Math.PI)); }
+
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle=BG; ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.save();
+  ctx.translate(wb.dx, wb.dy);
+  ctx.scale(wb.s, wb.s);
+  for(var e=0;e<2;e++){
+    var p=f.e[e].slice();
+    // the blink closes both lids of the shape eyes
+    if(f.k[e]==='SHAPE' && b>0.02){ p[6]=Math.max(p[6],b*0.92); p[9]=Math.max(p[9],b*0.92); }
+    var cx=(e===0?AXL:AXR)*SC;
+    drawEye(p, cx, AY*SC, f.k[e]==='SHAPE'?'SHAPE':f.k[e]);
+  }
+  drawMouth(f.mo);
+  ctx.restore();
+  drawDecor(f.d||[], t);
+  if(playing) requestAnimationFrame(frame);
+}
+
+function select(i){
+  cur=i;
+  var items=document.querySelectorAll('.item');
+  for(var k=0;k<items.length;k++) items[k].classList.toggle('on', k===i);
+  var f=FACES[i];
+  document.getElementById('fName').textContent=f.n;
+  document.getElementById('fMood').textContent='· '+(MOODS[f.m]||f.m.toLowerCase());
+  document.getElementById('fInfo').textContent='occhi: '+f.e[0][2].toFixed(0)+'x'+f.e[0][3].toFixed(0)
+    +'  ·  pupilla: '+(f.e[0][12]>0?f.e[0][12].toFixed(2):'no')
+    +'  ·  bocca: '+(f.mo[0]>=2?'si':'no')
+    +'  ·  decorazioni: '+((f.d&&f.d.length)?f.d.join(', '):'nessuna')
+    +'  ·  movimento: '+f.w[0].toLowerCase();
+  t0=performance.now();
+  if(!playing) frame(performance.now());
+}
+
+function buildList(){
+  var list=document.getElementById('list'), last='';
+  FACES.forEach(function(f,i){
+    if(f.m!==last){ last=f.m; var g=document.createElement('div'); g.className='grp'; g.textContent=MOODS[f.m]||f.m; list.appendChild(g); }
+    var d=document.createElement('div'); d.className='item'; d.dataset.i=i;
+    d.innerHTML='<span>'+f.n+'</span><small>'+f.id.replace('EX_','').toLowerCase()+'</small>';
+    d.onclick=function(){ select(+this.dataset.i); };
+    list.appendChild(d);
+  });
+  document.getElementById('count').textContent=FACES.length+' espressioni';
+}
+
+document.getElementById('btnPlay').onclick=function(){
+  playing=!playing; this.textContent=playing?'Pausa':'Riprendi';
+  if(playing) requestAnimationFrame(frame);
+};
+document.getElementById('btnBlink').onclick=function(){ blinkT=0.001; };
+document.getElementById('speed').onchange=function(){ speed=+this.value; };
+setInterval(function(){ if(blinkT>0){ blinkT+=0.05; if(blinkT>1) blinkT=0; } },50);
+buildList(); select(0); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+
+)FACESPAGE_9a2";

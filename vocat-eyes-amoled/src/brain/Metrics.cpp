@@ -345,8 +345,168 @@ portEXIT_CRITICAL(&mux_);
   return out;
 }
 
-String powerJson() {
+// ---- the statistics of a range -------------------------------------------------------
+// The events go to a CSV with an epoch per line, so "last N hours" is a filter on that
+// column. The page asks for one window at a time (24 h by default): no history is kept in
+// RAM, and the cost is one linear read of the file, done only when the tab asks.
+String statsRangeJson(uint32_t hours) {
+  if (hours == 0) hours = 24;
+  if (hours > 24 * 30) hours = 24 * 30;
+  const uint32_t nowS = (uint32_t)time(nullptr);
+  const bool clockOk = nowS > 1700000000UL;  // before SNTP the epoch is 1970
+  const uint32_t fromS = clockOk ? nowS - hours * 3600UL : 0;
+
+  const int NB = 24;
+  uint32_t bucket[NB] = {0};
+  uint32_t byType[NTYPES] = {0};
+  uint32_t total = 0, firstS = 0, lastS = 0;
+  const int TOPT = 10;
+  char topN[TOPT][24];
+  uint32_t topC[TOPT] = {0};
+  int topUsed = 0;
+
+  // ---- where the window starts in the file ----------------------------------------
+  // Reading seven days of CSV to answer "last 24 hours" froze the loop for 7 s. The first
+  // and last epochs tell how much history the file holds, so the read can start at the
+  // approximate offset of the window (a small safety margin covers the line length).
+  File probe = openLogRead();
+  uint32_t fileSize = 0, firstEp = 0, lastEp = 0;
+  if (probe) {
+    fileSize = probe.size();
+    char l1[128];
+    int n = probe.readBytesUntil('\n', l1, sizeof(l1) - 1);
+    if (n > 0) { l1[n] = 0; firstEp = (uint32_t)strtoul(l1, nullptr, 10); }
+    uint32_t back = fileSize < 1024 ? fileSize : 1024;
+    probe.seek(fileSize - back);
+    char l2[128];
+    int last = -1;
+    // scan the tail for the last complete line
+    String tail;  // small: at most 1 KB, and only here
+    while (probe.available()) {
+      int k = probe.readBytesUntil('\n', l2, sizeof(l2) - 1);
+      if (k <= 0) break;
+      l2[k] = 0;
+      last = (int)strtoul(l2, nullptr, 10);
+    }
+    if (last > 0) lastEp = (uint32_t)last;
+    probe.close();
+  }
+  uint32_t startOff = 0;
+  if (clockOk && firstEp && lastEp > firstEp && (hours * 3600UL) < (lastEp - firstEp)) {
+    double frac = (double)(hours * 3600UL) / (double)(lastEp - firstEp);
+    startOff = (uint32_t)((double)fileSize * (1.0 - frac) * 0.96);
+  }
+
+  File f = openLogRead();
+  if (f) {
+    if (startOff) {
+      f.seek(startOff);
+      // drop the partial line at the seek point
+      while (f.available()) {
+        int c = f.read();
+        if (c < 0) break;
+        if (c == '\n') break;
+      }
+    }
+    // One call per line (readBytesUntil) over 20k lines is 20k syscalls and the web server
+    // timed out while the loop sat in the SD. Chunks of 512 bytes, parsed in RAM.
+    uint8_t chunk[512];
+    char line[128];
+    int ln = 0;
+    long guardLines = 0;
+    auto agg = [&](char *ln2) {
+      // epoch,uptime,type,detail,value
+      char *c1 = strchr(ln2, ',');
+      if (!c1) return;
+      char *c2 = strchr(c1 + 1, ',');
+      if (!c2) return;
+      char *c3 = strchr(c2 + 1, ',');
+      if (!c3) return;
+      char *c4 = strchr(c3 + 1, ',');
+      if (!c4) return;
+      *c2 = 0; *c3 = 0; *c4 = 0;
+      uint32_t ep = (uint32_t)strtoul(ln2, nullptr, 10);
+      if (clockOk && ep && ep < fromS) return;
+      const char *type = c2 + 1;
+      const char *detail = c3 + 1;
+      int idx = typeIndex(type);
+      if (idx < 0 || idx >= NTYPES) idx = NTYPES - 1;
+      byType[idx]++;
+      total++;
+      if (ep && (!firstS || ep < firstS)) firstS = ep;
+      if (ep > lastS) lastS = ep;
+      if (clockOk && ep) {
+        uint32_t span = hours * 3600UL;
+        uint32_t b = (ep - fromS) / (span / (uint32_t)NB);
+        if (b >= (uint32_t)NB) b = NB - 1;
+        bucket[b]++;
+      } else {
+        bucket[NB - 1]++;
+      }
+      int slot = -1;
+      for (int k = 0; k < topUsed; k++)
+        if (!strcmp(topN[k], detail)) { slot = k; break; }
+      if (slot < 0 && topUsed < TOPT) {
+        slot = topUsed++;
+        snprintf(topN[slot], sizeof(topN[slot]), "%.23s", detail);
+        topC[slot] = 0;
+      }
+      if (slot >= 0) topC[slot]++;
+    };
+    while (f.available() && guardLines < 60000) {
+      int n = f.read(chunk, sizeof(chunk));
+      if (n <= 0) break;
+      for (int i = 0; i < n; i++) {
+        char ch = (char)chunk[i];
+        if (ch == '\n') {
+          if (ln) { line[ln] = 0; agg(line); ln = 0; guardLines++; }
+        } else if (ln < (int)sizeof(line) - 1) {
+          line[ln++] = ch;
+        }
+      }
+    }
+    if (ln) { line[ln] = 0; agg(line); }
+    f.close();
+  }
+
   JsonDocument doc;
+  doc["hours"] = hours;
+  doc["clock"] = clockOk;
+  doc["total"] = total;
+  doc["first"] = firstS;
+  doc["last"] = lastS;
+  doc["perHour"] = hours ? (total / hours) : 0;
+  uint32_t busiest = 0;
+  int busiestI = 0;
+  for (int i = 0; i < NB; i++)
+    if (bucket[i] > busiest) {
+      busiest = bucket[i];
+      busiestI = i;
+    }
+  doc["busiest"] = busiest;
+  doc["busiestIdx"] = busiestI;
+  doc["bucketSec"] = (hours * 3600UL) / (uint32_t)NB;
+  JsonArray bk = doc["buckets"].to<JsonArray>();
+  for (int i = 0; i < NB; i++) bk.add(bucket[i]);
+  JsonArray types = doc["types"].to<JsonArray>();
+  for (int i = 0; i < NTYPES; i++) {
+    if (!byType[i]) continue;
+    JsonObject o = types.add<JsonObject>();
+    o["type"] = TYPE_NAMES[i];
+    o["count"] = byType[i];
+  }
+  JsonArray top = doc["top"].to<JsonArray>();
+  for (int i = 0; i < topUsed; i++) {
+    JsonObject o = top.add<JsonObject>();
+    o["name"] = topN[i];
+    o["count"] = topC[i];
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String powerJson() {  JsonDocument doc;
   JsonArray a = doc["power"].to<JsonArray>();
   // The tail of the binary file: the history survives the reboots, and reading
   // 1.4 KB is instant (no parse of the CSV).

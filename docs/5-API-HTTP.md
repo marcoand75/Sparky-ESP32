@@ -218,3 +218,21 @@ Seconda pagina, sempre in PROGMEM (`kControlPage`), stesso origin dell'API:
 - pannello con uptime, heap/min, SSID/RSSI e ora;
 - parte **disconnessa**: nessuna richiesta finché non si preme **Start**; **Stop** ferma
   anteprima e tasti e riporta la pagina a "disconnesso".
+### Pagine aggiuntive servite dal firmware
+
+| Route | Cosa |
+|---|---|
+| `/faces` | le 51 espressioni della faccia, con un renderer JS che usa **la stessa geometria** del vetro (dati generati dalla tabella `Expressions.cpp` e inclusi in PROGMEM) |
+| `/control` | il telecomando (anteprima a 1 fps, tasti, tap) |
+
+### Statistiche a intervallo
+
+`GET /api/stats?hours=N` aggrega il CSV degli eventi sulla finestra richiesta (24 h di
+default): 24 bucket, conteggi per tipo, dettagli più frequenti. La lettura parte da un
+offset calcolato dagli epoch di inizio/fine del file, così "24 ore" su una settimana di
+storico costa ~1,5 s invece di 7,6 s. Senza `hours` risponde il JSON di sessione.
+
+### Diagnostica PMU
+
+`GET /api/pmu` → i registri 0x00..0x3F dell'AXP2101 in esadecimale. È lo strumento che ha
+permesso di correggere la mappa dei registri della batteria.

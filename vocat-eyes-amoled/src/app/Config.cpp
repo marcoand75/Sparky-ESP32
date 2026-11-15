@@ -43,6 +43,13 @@ const Key kNum[] = {
     {"voice", &Settings::voice, nullptr, 0, false},
     {"talkEnd", &Settings::talkEnd, nullptr, 1, false},
     {"mp3Volume", &Settings::mp3Volume, nullptr, 60, false},
+    {"idleDim", &Settings::idleDim, nullptr, 2, false},    // minutes of inactivity -> low power
+    {"idleOff", &Settings::idleOff, nullptr, 0, false},    // minutes of inactivity -> screen off
+    {"statusBattery", nullptr, &Settings::statusBattery, true, false},
+    {"statusNet", nullptr, &Settings::statusNet, true, false},
+    {"statusActivity", nullptr, &Settings::statusActivity, true, false},
+    {"statusPower", nullptr, &Settings::statusPower, true, false},
+    {"micAlways", nullptr, &Settings::micAlways, false, false},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 
@@ -137,6 +144,8 @@ bool fromJson(JsonObject in, Settings &s) {
   // The two fields with a range of their own (the others are clamped above).
   s.voice = (uint8_t)(s.voice % Settings::VOICE_COUNT);
   s.talkEnd = (uint8_t)(s.talkEnd % Settings::TALK_END_COUNT);
+  s.idleDim = (uint8_t)(s.idleDim % Settings::IDLE_DIM_COUNT);
+  s.idleOff = (uint8_t)(s.idleOff % Settings::IDLE_OFF_COUNT);
 
   // ---- the lists -----------------------------------------------------------------
   // "networks": [{ssid, pass}]. A file without the key leaves the list untouched (so a

@@ -1,0 +1,85 @@
+#include "StatusBar.h"
+
+#include <stdio.h>
+
+#include "NetActivity.h"
+#include "NetBadge.h"
+#include "UiTheme.h"
+
+extern bool gLowPower;      // owned by the shell (main.cpp)
+extern Settings settings;   // the one configuration of the firmware
+
+namespace StatusBar {
+namespace {
+
+// Everything is laid out from the band centre: items of different shapes still line up.
+const float kGap = 4.0f;
+
+void drawBattery(Canvas &c, const BatteryState &b, float x, float cy) {
+  if (!b.valid) return;
+  const float w = 11.0f, h = 5.8f;
+  Rgb ink = UiTheme::OK;
+  if (b.charging) ink = UiTheme::ACCENT;
+  else if (b.percent <= 15) ink = UiTheme::ERR;
+  else if (b.percent <= 40) ink = UiTheme::WARN;
+  // Transparent on purpose: the bar is information, not an alarm.
+  const float a = 0.62f;
+
+  float y = cy - h * 0.5f;
+  c.roundRect(x, y, w, h, 1.3f, 0.8f, Paint(ink, a));
+  c.fillRect(x + w + 0.6f, y + h * 0.33f, 1.1f, h * 0.34f, Paint(ink, a));
+  float fillW = (w - 2.2f) * (b.percent / 100.0f);
+  if (fillW > 0.5f) c.fillRect(x + 1.1f, y + 1.1f, fillW, h - 2.2f, Paint(ink, a + 0.10f));
+
+  char t[8];
+  snprintf(t, sizeof(t), "%u%%", (unsigned)b.percent);
+  c.text(x + w + 3.0f, cy - 3.5f, t, UiTheme::TEXT_MD, Paint(ink, a));
+}
+
+// A leaf: the low-power state. Two arcs make the blade, a line the stem.
+void drawLeaf(Canvas &c, float x, float cy, uint32_t nowMs) {
+  // A slow breath while the robot saves power: it says "alive, but resting".
+  float a = 0.55f + 0.15f * (float)((nowMs / 700) % 2);
+  c.arc(x, cy + 1.6f, 3.4f, 3.14159265f * 1.10f, 3.14159265f * 1.95f, 0.9f,
+        Paint(UiTheme::OK, a));
+  c.arc(x - 0.4f, cy + 1.6f, 2.2f, 3.14159265f * 1.10f, 3.14159265f * 1.85f, 0.8f,
+        Paint(UiTheme::OK, a * 0.8f));
+  c.thickLine(x + 1.0f, cy - 1.2f, x - 1.2f, cy + 2.2f, 0.8f, Paint(UiTheme::OK, a));
+}
+
+}  // namespace
+
+void draw(Canvas &c, const BatteryState &b, bool full, uint32_t nowMs) {
+  const Settings &s = settings;
+  const float cy = UiTheme::TOP + UiTheme::HEADER_H * 0.5f;
+  const float right = UiTheme::W - UiTheme::MARGIN;
+
+  // ---- the right cluster, built from the right edge to the left ------------------
+  float x = right;
+  if (s.statusNet) {
+    // The fan is 9 FU wide and is drawn from its right edge.
+    NetBadge::draw(c, x, UiTheme::TOP + (UiTheme::HEADER_H - 9.0f) * 0.5f, nowMs);
+    x -= 9.0f + kGap;
+  }
+  if (s.statusActivity) {
+    float ac = NetActivity::wifiLevel(nowMs);
+    if (ac > 0.01f) {
+      NetActivity::drawWifi(c, x - 4.0f, cy - 1.2f, nowMs);
+      x -= 8.0f + kGap * 0.5f;
+    }
+    float cc = NetActivity::cpuLevel(nowMs);
+    if (cc > 0.01f) {
+      NetActivity::drawChip(c, x - 3.5f, cy, nowMs);
+      x -= 7.0f + kGap * 0.5f;
+    }
+  }
+  if (s.statusPower && gLowPower) {
+    drawLeaf(c, x - 3.0f, cy, nowMs);
+    x -= 7.0f;
+  }
+
+  // ---- the battery, top left (home only: a page has its title there) -------------
+  if (full && s.statusBattery) drawBattery(c, b, UiTheme::MARGIN, cy);
+}
+
+}  // namespace StatusBar

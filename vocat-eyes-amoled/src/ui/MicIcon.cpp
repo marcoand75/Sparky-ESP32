@@ -15,7 +15,7 @@ bool hit(float x, float y) {
   return dx * dx + dy * dy <= HIT_R * HIT_R;
 }
 
-void draw(Canvas &c, Talk::State state, uint32_t nowMs) {
+void draw(Canvas &c, Talk::State state, uint32_t nowMs, bool always) {
   float t = nowMs * 0.001f;
   Rgb color = INK_DARK;
   float alpha = 1.0f;
@@ -29,6 +29,7 @@ void draw(Canvas &c, Talk::State state, uint32_t nowMs) {
     case Talk::SPEAKING: color = INK_ORANGE; break;
   }
 
+  if (state == Talk::OFF && always) alpha = 0.35f;  // the idle mic, dimmed: a setting
   if (state != Talk::OFF) {
     // Soft breathing halo behind the mic.
     float r = 7.5f * S + 1.0f * sinf(t * 3.0f);

@@ -20,7 +20,9 @@ const float Y = Canvas::fromPxY(BTN_Y);            // 102.6 units = 424 px
 const float HIT_R = 26.0f;  // as wide as the on-glass buttons
 
 bool hit(float x, float y);
-void draw(Canvas &c, Talk::State state, uint32_t nowMs);
+// `always` keeps the icon on the home even when the conversation is off (a setting):
+// dimmed, so the user still finds it.
+void draw(Canvas &c, Talk::State state, uint32_t nowMs, bool always = false);
 
 }  // namespace MicIcon
 

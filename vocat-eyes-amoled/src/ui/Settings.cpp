@@ -15,6 +15,11 @@ const char *const Settings::VOICES[] = {"Puck", "Charon", "Kore", "Fenrir", "Aoe
 const int Settings::VOICE_COUNT = 8;
 const uint8_t Settings::TALK_END_S[] = {10, 20, 30, 60};
 const int Settings::TALK_END_COUNT = 4;
+// Power management: the first entry is "never" in both tables.
+const uint16_t Settings::IDLE_DIM_MIN[] = {0, 1, 2, 5, 10, 15};
+const int Settings::IDLE_DIM_COUNT = 6;
+const uint16_t Settings::IDLE_OFF_MIN[] = {0, 5, 10, 30, 60};
+const int Settings::IDLE_OFF_COUNT = 5;
 // The news page needs at least one source out of the box; the users add their own in
 // /config.json ("feeds": [{"name":"…","url":"…"}]).
 const char *const Settings::DEFAULT_FEED_NAME = "Hacker News";
@@ -79,8 +84,16 @@ const RowDef kRows[] = {
     {-1, "Rete"},
     {SettingsScreen::WIFI, "Wi-Fi"},
     {-1, "Sistema"},
+    {SettingsScreen::DIM, "Risparmio"},
+    {SettingsScreen::SCREEN_OFF, "Schermo off"},
     {SettingsScreen::CSV, "CSV log (SD)"},
     {SettingsScreen::BLE, "BLE"},
+    {-1, "Statusbar"},
+    {SettingsScreen::ST_BATT, "Pila"},
+    {SettingsScreen::ST_NET, "Rete"},
+    {SettingsScreen::ST_ACT, "Attivita"},
+    {SettingsScreen::ST_PWR, "Risparmio"},
+    {SettingsScreen::MIC_ALWAYS, "Mic home"},
 };
 const int kRowCount = (int)(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -164,6 +177,17 @@ void SettingsScreen::change(int item, int dir) {
     case TALK_END: c.talkEnd = (uint8_t)((c.talkEnd + Settings::TALK_END_COUNT + dir) % Settings::TALK_END_COUNT); break;
     case CSV: c.csvLog = !c.csvLog; break;
     case BLE: c.bleEnabled = !c.bleEnabled; break;
+    case DIM:
+      c.idleDim = (uint8_t)((c.idleDim + Settings::IDLE_DIM_COUNT + dir) % Settings::IDLE_DIM_COUNT);
+      break;
+    case SCREEN_OFF:
+      c.idleOff = (uint8_t)((c.idleOff + Settings::IDLE_OFF_COUNT + dir) % Settings::IDLE_OFF_COUNT);
+      break;
+    case ST_BATT: c.statusBattery = !c.statusBattery; break;
+    case ST_NET: c.statusNet = !c.statusNet; break;
+    case ST_ACT: c.statusActivity = !c.statusActivity; break;
+    case ST_PWR: c.statusPower = !c.statusPower; break;
+    case MIC_ALWAYS: c.micAlways = !c.micAlways; break;
     default: break;
   }
   flashItem_ = item;
@@ -221,6 +245,23 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
     case CSV: snprintf(out, n, "%s", c.csvLog ? "yes" : "no"); break;
     case BLE: snprintf(out, n, "%s", c.bleEnabled ? "on" : "off"); break;
+    case DIM: {
+      int m = Settings::IDLE_DIM_MIN[c.idleDim % Settings::IDLE_DIM_COUNT];
+      if (m == 0) snprintf(out, n, "mai");
+      else snprintf(out, n, "%d min", m);
+      break;
+    }
+    case SCREEN_OFF: {
+      int m = Settings::IDLE_OFF_MIN[c.idleOff % Settings::IDLE_OFF_COUNT];
+      if (m == 0) snprintf(out, n, "mai");
+      else snprintf(out, n, "%d min", m);
+      break;
+    }
+    case ST_BATT: snprintf(out, n, "%s", c.statusBattery ? "on" : "off"); break;
+    case ST_NET: snprintf(out, n, "%s", c.statusNet ? "on" : "off"); break;
+    case ST_ACT: snprintf(out, n, "%s", c.statusActivity ? "on" : "off"); break;
+    case ST_PWR: snprintf(out, n, "%s", c.statusPower ? "on" : "off"); break;
+    case MIC_ALWAYS: snprintf(out, n, "%s", c.micAlways ? "si" : "no"); break;
     default: out[0] = 0; break;
   }
 }

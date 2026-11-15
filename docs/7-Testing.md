@@ -212,3 +212,15 @@ Per ogni modifica che tocca l'UI o un servizio:
 - I **colori percepiti**: il BMP dice i pixel, non la resa.
 - Il **rumore**: l'audio si verifica con lo stato e i log, non con l'orecchio (a meno di non
   ascoltare il robot).
+## 7.14 Le pagine nuove (web)
+
+- **Stats**: intervallo selezionabile (1 h … 30 giorni, default **24 ore**). Con
+  `GET /api/stats?hours=24` si vede il totale e i bucket; 24 h ≈ 1,5 s.
+- **`/faces`**: le 51 espressioni; selezionarne una mostra il render animato (battito,
+  blink, decorazioni) con gli stessi parametri del firmware. Verifica veloce: "Love" deve
+  mostrare gli occhi a cuore e la decorazione HEARTS.
+- **Disconnetti / Riconnetti** nell'header: da disconnessi la pagina non manda **nessuna**
+  richiesta (verificato: 0 richieste in 6 s); Riconnetti riparte. Dopo **Riavvia** la
+  pagina interroga `/api/info` ogni 5 s e si riconnette da sola al ritorno del robot.
+- **BLE**: con `bleEnabled` la scansione (`POST /api/ble/scan`) deve elencare le
+  periferiche vicine; con l'audio o TLS in corso la memoria non basta (63 KB per NimBLE).

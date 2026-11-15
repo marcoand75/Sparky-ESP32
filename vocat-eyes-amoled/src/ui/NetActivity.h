@@ -1,7 +1,3 @@
-// Two small indicators in the top-left corner of every page:
-//   * a Wi-Fi fan, lit while a request or a response is on the air;
-//   * a chip, lit while the firmware is working on an API request.
-// Both are semi-transparent and disappear when there is nothing to show.
 #ifndef UI_NETACTIVITY_H
 #define UI_NETACTIVITY_H
 
@@ -9,16 +5,22 @@
 
 #include "../core/Canvas.h"
 
+// The little pulses next to the network badge: the Wi-Fi fan lights when something goes
+// over the link, the chip when the CPU works on a request. The status bar places them,
+// so the module exposes both the level (0..1) and the drawing at a given point.
 namespace NetActivity {
 
-// Call when a packet goes out or comes in (HTTP request, response, WebSocket frame).
-void wifi();
-// Call when a request is parsed, filtered, measured or answered.
-void cpu();
-// Once per frame: ages the two glows.
+void wifi();  // a network event happened (a request, a fetch, the badge)
+void cpu();   // the web service did some work
 void tick(uint32_t now);
-// Draws the two icons (nothing when both are idle).
-void draw(Canvas &c, uint32_t now);
+
+// How lit the two icons are right now (0 = off).
+float wifiLevel(uint32_t now);
+float cpuLevel(uint32_t now);
+
+// Draw at a centre (face units). Kept separate from the layout on purpose.
+void drawWifi(Canvas &c, float cx, float cy, uint32_t now);
+void drawChip(Canvas &c, float cx, float cy, uint32_t now);
 
 }  // namespace NetActivity
 
