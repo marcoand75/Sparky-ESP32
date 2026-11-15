@@ -1595,6 +1595,15 @@ static String settingsJson() {
   doc["mp3Volume"] = s.mp3Volume;
   doc["csvLog"] = s.csvLog;
   doc["bleEnabled"] = s.bleEnabled;
+  doc["idleDim"] = (int)s.idleDim;
+  doc["idleOff"] = (int)s.idleOff;
+  doc["eco"] = s.eco;
+  doc["wifiSleep"] = s.wifiSleep;
+  doc["statusBattery"] = s.statusBattery;
+  doc["statusNet"] = s.statusNet;
+  doc["statusActivity"] = s.statusActivity;
+  doc["statusPower"] = s.statusPower;
+  doc["micAlways"] = s.micAlways;
   String out;
   serializeJson(doc, out);
   return out;
