@@ -28,6 +28,7 @@ class NewsScreen {
 
   void begin(const Settings *cfg) { cfg_ = cfg; }
   void open();
+  void invalidate() { drawn_ = false; }
   void close();
   bool active() const { return open_; }
 

@@ -43,6 +43,7 @@ void StreamScreen::close() {
 void StreamScreen::select(int i) {
   if (!cfg_ || i < 0 || i >= cfg_->streamCount) return;
   cursor_ = i;
+  dErr_ = false;
   drawn_ = false;
 }
 
@@ -53,6 +54,7 @@ void StreamScreen::move(int d) {
   if (i >= cfg_->streamCount) i = cfg_->streamCount - 1;
   if (i == cursor_) return;
   cursor_ = i;
+  dErr_ = false;
   drawn_ = false;
 }
 
@@ -62,11 +64,15 @@ void StreamScreen::play() {
   if (CameraStream::start(s.url, s.user, s.pass)) {
     playing_ = true;
     dFrames_ = 0;
+    playAt_ = millis();  // the press that started it must not stop it
     drawn_ = false;
     Serial.printf("stream: %s -> %s\n", s.name, s.url);
   } else {
-    Serial.printf("stream: %s non parte (%s)\n", s.name, CameraStream::status());
+    // Say why instead of doing nothing: "memoria", "task ko", "url errata".
+    snprintf(dStatus_, sizeof(dStatus_), "%s", CameraStream::status());
+    dErr_ = true;
     drawn_ = false;
+    Serial.printf("stream: %s non parte (%s)\n", s.name, CameraStream::status());
   }
 }
 
@@ -90,9 +96,10 @@ int StreamScreen::rowAt(float y) {
 void StreamScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_) return;
   if (playing_) {
-    // Any input stops the stream: a touch anywhere, or any button (the shell passes the
-    // key to appKeyStream too, this covers the glass and the side buttons).
-    if (s.touching || s.gesture != G_NONE) {
+    // Any input stops the stream — but not the press that started it: the key and this
+    // update run in the same frame, and without the grace window the stream stopped one
+    // frame after "OK" (the log said "stream: STRADA -> ..." then "stream: stopped").
+    if ((uint32_t)(nowMs - playAt_) > 400 && (s.touching || s.gesture != G_NONE)) {
       stopPlay();
       return;
     }
@@ -148,6 +155,11 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
   char right[12];
   snprintf(right, sizeof(right), "%d", n);
   UiKit::header(c, "CAMERA", right);
+  if (dErr_) {
+    char msg[32];
+    snprintf(msg, sizeof(msg), "%s", dStatus_[0] ? dStatus_ : "non parte");
+    c.text(UiTheme::MARGIN, -22.0f, msg, UiTheme::TEXT_MD, Paint(UiTheme::ERR));
+  }
   if (!n) {
     c.textCentered(UiTheme::W * 0.5f, 10.0f, "nessuno stream", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
     c.textCentered(UiTheme::W * 0.5f, 22.0f, "in config.json", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));

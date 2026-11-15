@@ -21,6 +21,7 @@ const uint32_t SNAPSHOT_MS = 350;  // a still JPEG is re-fetched ~3 times a seco
 volatile bool gRun = false;
 volatile bool gActive = false;
 volatile uint32_t gFrames = 0;
+volatile uint32_t gGen = 0;  // which start() owns the task (a stop must not kill the next)
 char gStatus[24] = "idle";
 uint16_t *gFrame = nullptr;
 uint8_t *gJpeg = nullptr;
@@ -148,8 +149,9 @@ int readMultipartJpeg(Client *c, uint8_t *dst, int cap) {
   return 0;
 }
 
-void streamTask(void *) {
-  while (gRun) {
+void streamTask(void *arg) {
+  const uint32_t gen = (uint32_t)(uintptr_t)arg;
+  while (gRun && gGen == gen) {
     String url = gUrl;
     bool https = url.startsWith("https://");
     String rest = url.substring(https ? 8 : (url.startsWith("http://") ? 7 : 0));
@@ -224,9 +226,14 @@ void streamTask(void *) {
     c->stop();
     delay(500);
   }
-  gActive = false;
-  setStatus("stop");
-  gTask = nullptr;
+  // Only the owner of the current generation may publish the exit: a stream restarted
+  // right after a stop used to be marked inactive by the old task and the page fell back
+  // to the list a second later.
+  if (gGen == gen) {
+    gActive = false;
+    setStatus("stop");
+    gTask = nullptr;
+  }
   vTaskDelete(nullptr);
 }
 
@@ -236,7 +243,11 @@ namespace CameraStream {
 
 bool start(const char *url, const char *user, const char *pass) {
   if (!url || !url[0]) return false;
-  if (gActive) stop();
+  if (gActive) {
+    stop();
+    // The old task may be inside a blocking read: give it a moment, then take over.
+    for (int i = 0; i < 30 && gTask; i++) delay(50);
+  }
   if (!gFrame) gFrame = (uint16_t *)ps_malloc((size_t)W * H * 2);
   if (!gJpeg) gJpeg = (uint8_t *)ps_malloc(MAX_JPEG);
   if (!gFrame || !gJpeg) {
@@ -254,8 +265,9 @@ bool start(const char *url, const char *user, const char *pass) {
   gFrames = 0;
   gRun = true;
   gActive = true;
+  const uint32_t gen = ++gGen;
   setStatus("collego");
-  if (xTaskCreatePinnedToCore(streamTask, "camera", 12288, nullptr, 1, &gTask, 1) != pdPASS) {
+  if (xTaskCreatePinnedToCore(streamTask, "camera", 12288, (void *)(uintptr_t)gen, 1, &gTask, 1) != pdPASS) {
     gRun = false;
     gActive = false;
     setStatus("task ko");

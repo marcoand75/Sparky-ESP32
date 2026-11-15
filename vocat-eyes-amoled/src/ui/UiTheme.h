@@ -43,6 +43,9 @@ constexpr float FOOTER_Y = 82.0f;
 constexpr float LIST_BOTTOM = FOOTER_Y - 4.0f;  // 78
 // The network badge lives in the top-right corner of every page (pushFrame draws it last):
 // the header reserves this much room on the right, so the badge never covers the counter.
+// Space the header must leave on the right for the whole status bar cluster (network
+// fan + activity pulses + the low-power leaf): the page counter used to sit under them.
+constexpr float STATUS_RESERVE = 34.0f;
 constexpr float BADGE_W = 13.0f;
 
 // ---- list rows ----------------------------------------------------------------------

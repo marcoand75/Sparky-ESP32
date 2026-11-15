@@ -36,6 +36,7 @@ extern bool gLowPower;
 #include "../ui/Settings.h"
 #include "../ui/NewsScreen.h"
 #include "../ui/StreamScreen.h"
+#include "../media/CameraStream.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
 #include "../hw/AmoledLcd.h"
@@ -732,10 +733,13 @@ static void handleApiStreamPlay() {
   NetActivity::wifi();
   int i = server->arg("i").toInt();
   if (i < 0) i = 0;
+  // A stream started from the page must be visible: wake the glass first.
+  WebService::setScreen(true);
   streamScreen.select(i);
   if (gOpenAppById) gOpenAppById((uint8_t)APP_STREAM);
   streamScreen.play();
-  sendJson(200, String("{\"ok\":true,\"i\":") + i + "}");
+  sendJson(200, String("{\"ok\":true,\"i\":") + i + ", \"status\":\"" +
+                  CameraStream::status() + "\"}");
 }
 
 // The news page, for the web UI and for verifying a feed without the glass.
@@ -1603,10 +1607,10 @@ static void handleApiSettingsGet() {
 }
 
 static void handleApiSettingsPost() {
-  NetActivity::wifi();
-  NetActivity::cpu();
-
-  writeNvs(server->arg("plain"));
+  // The settings form posts here. It MUST go through the same path as /api/config:
+  // writeNvs() only knew the old scalar keys, so the power, status bar and eco fields
+  // were dropped (the web said "saved" and nothing changed, not even after a reboot).
+  handleApiConfigPost();
 }
 
 // Fast path for the levels only (face volume, brightness, MP3 volume): the values are

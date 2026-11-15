@@ -595,6 +595,12 @@ static void applyWebSettings(const Settings &s) {
   // The lists (Wi-Fi networks, news sources) are settings too: a save from the web's
   // config editor can change them, and the services must pick the new values up now.
   Net::reloadFromSettings();
+  // The pages cache their furniture: a change from the web must redraw them (the status
+  // bar reads `settings` every frame, a list does not).
+  settingsScreen.invalidate();
+  musicScreen.invalidate();
+  newsScreen.invalidate();
+  streamScreen.invalidate();
   Serial.println("web: settings applied");
 }
 
@@ -818,13 +824,16 @@ static void closeAllApps() {
 }
 
 static void openApp(AppId id) {
+  // Any request that names an app is input, also when the app is already open: the
+  // power timers must not fire in the middle of a remote command (the glass went dark
+  // the moment a stream was started from the page).
+  gLastInputMs = millis();
+  enterLowPower(false, "app");
   // Re-opening the page already on the glass must not close and reopen it: for the
   // player that meant stop the song and release the decoder (POST /api/app/music on an
   // open player killed the music a few seconds after "play").
   const App *cur = AppRegistry::find(id);
   if (cur && cur->isActive()) return;
-  gLastInputMs = millis();  // an app opened from the web is activity too
-  enterLowPower(false, "app");
   closeAllApps();
   const App *app = AppRegistry::find(id);
   if (app && app->onOpen) app->onOpen();

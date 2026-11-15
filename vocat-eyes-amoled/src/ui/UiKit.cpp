@@ -72,7 +72,7 @@ void header(Canvas &c, const char *title, const char *right) {
     // The right-hand text stops before the badge slot: the network glyph is drawn after
     // the page (pushFrame), so anything here would be hidden behind it.
     float w = Canvas::textWidth(right, UiTheme::TEXT_MD);
-    float rx = UiTheme::W - UiTheme::MARGIN - UiTheme::BADGE_W - w;
+    float rx = UiTheme::W - UiTheme::MARGIN - UiTheme::STATUS_RESERVE - w;
     c.text(rx, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
     // Long titles used to run under the counter ("INFORMAZIONI" is 65 FU and the
     // counter starts at 86). The title gives way, never the counter.

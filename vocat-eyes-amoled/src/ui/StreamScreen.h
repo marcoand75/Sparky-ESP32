@@ -14,6 +14,7 @@ class StreamScreen {
  public:
   void begin(const Settings *cfg) { cfg_ = cfg; }
   void open();
+  void invalidate() { drawn_ = false; }
   void close();
   bool active() const { return open_; }
 
@@ -35,6 +36,8 @@ class StreamScreen {
   bool playing_ = false;
   int cursor_ = 0;
   uint32_t dFrames_ = 0;
+  uint32_t playAt_ = 0;
+  bool dErr_ = false;
   char dStatus_[24] = {0};
 };
 

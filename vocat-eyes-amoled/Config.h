@@ -163,6 +163,15 @@
 #define NIGHT_TO_HOUR    7
 #define T_NIGHT_SLEEP_MS (3UL * 60 * 1000)
 #define BATTERY_LOW_PCT  15
+// The pack of this board is a single Li-ion cell (~3.7 V nominal). The PMU gives volts,
+// amps and state of charge; the *capacity* is what turns a discharge current into "how
+// long is left", and no gauge in the chip knows it: this number is the estimate the info
+// page uses (a 1000 mAh cell draws ~120 mA in normal use -> ~8 h).
+#define BATTERY_CAPACITY_MAH 1000
+// When the PMU does not report a battery current (its ADC answers 0 on this board), the
+// remaining time is estimated with this average draw: ~140 mA is the robot with the
+// screen on and Wi-Fi up, no audio and no TLS.
+#define BATTERY_AVG_MA 140
 
 // ---- Sound -----------------------------------------------------------------------
 #define SPEAKER_VOLUME   60                 // 0..100 at power up

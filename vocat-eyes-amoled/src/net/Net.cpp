@@ -258,6 +258,8 @@ void retry() {
 // or the last-used network really differs (a volume change must not drop the link).
 void reloadFromSettings() {
   if (!S.cfg) return;
+  // The radio preference is a setting too: apply it without waiting for a reboot.
+  if (S.started) WiFi.setSleep(S.cfg->wifiSleep);
   uint8_t n = S.cfg->networkCount > NET_MAX ? NET_MAX : S.cfg->networkCount;
   bool same = (n == S.savedN);
   for (int i = 0; same && i < n; i++)

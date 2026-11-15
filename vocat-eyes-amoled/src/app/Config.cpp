@@ -45,13 +45,6 @@ const Key kNum[] = {
     {"mp3Volume", &Settings::mp3Volume, nullptr, 60, false},
     {"idleDim", &Settings::idleDim, nullptr, 2, false},    // minutes of inactivity -> low power
     {"idleOff", &Settings::idleOff, nullptr, 0, false},    // minutes of inactivity -> screen off
-    {"statusBattery", nullptr, &Settings::statusBattery, true, false},
-    {"statusNet", nullptr, &Settings::statusNet, true, false},
-    {"statusActivity", nullptr, &Settings::statusActivity, true, false},
-    {"statusPower", nullptr, &Settings::statusPower, true, false},
-    {"micAlways", nullptr, &Settings::micAlways, false, false},
-    {"eco", nullptr, &Settings::eco, false, false},
-    {"wifiSleep", nullptr, &Settings::wifiSleep, true, false},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 
@@ -64,6 +57,13 @@ const Key kBool[] = {
     {"audioEnabled", nullptr, &Settings::audioEnabled, false, true},
     {"csvLog", nullptr, &Settings::csvLog, false, false},
     {"bleEnabled", nullptr, &Settings::bleEnabled, false, false},
+    {"statusBattery", nullptr, &Settings::statusBattery, true, false},
+    {"statusNet", nullptr, &Settings::statusNet, true, false},
+    {"statusActivity", nullptr, &Settings::statusActivity, true, false},
+    {"statusPower", nullptr, &Settings::statusPower, true, false},
+    {"micAlways", nullptr, &Settings::micAlways, false, false},
+    {"eco", nullptr, &Settings::eco, false, false},
+    {"wifiSleep", nullptr, &Settings::wifiSleep, true, false},
 };
 const int kBoolCount = (int)(sizeof(kBool) / sizeof(kBool[0]));
 
