@@ -1260,7 +1260,9 @@ void loop() {
   uint32_t frameUs = micros();
   if (lastFrameUs) Perf::frame(frameUs - lastFrameUs);
   lastFrameUs = frameUs;
-  // Eco: half the frames (15 fps). The backlight is what really costs, but half the\n  // pushes also halve the SPI traffic and the CPU time of the animation.\n  nextFrame += settings.eco ? (FRAME_MS * 2) : FRAME_MS;
+  // Eco: half the frames (15 fps). The backlight is what really costs, but half the
+  // pushes also halve the SPI traffic and the CPU time of the animation.
+  nextFrame += settings.eco ? (FRAME_MS * 2) : FRAME_MS;
   if ((int32_t)(now - nextFrame) > 200) nextFrame = now;  // fell behind, resync
 
   // The web server has the lowest priority: it used to be polled on every loop
