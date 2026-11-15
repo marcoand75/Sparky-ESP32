@@ -623,7 +623,13 @@ static void applyLevels(const Settings &s) {
 static void applyScreen(bool on) {
   gScreenOff = !on;
   gScreenOffAt = millis();
-  if (on) gLastInputMs = millis();  // web-triggered screen-on counts as activity
+  if (on) {
+    gLastInputMs = millis();  // web-triggered screen-on counts as activity
+    // Jump the smoothed backlight to the target immediately: otherwise the
+    // glass stays black for ~1 s while `light` ramps up from 0 (the web play
+    // looked like "screen off" for a full second).
+    light = BACKLIGHT_MAX * settings.brightness / 100.0f;
+  }
   Serial.printf("screen: %s (web)\n", on ? "on" : "off");
 }
 

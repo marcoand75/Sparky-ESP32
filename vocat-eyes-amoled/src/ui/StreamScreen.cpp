@@ -63,8 +63,9 @@ void StreamScreen::play() {
   const StreamSrc &s = cfg_->streams[cursor_];
   if (CameraStream::start(s.url, s.user, s.pass)) {
     playing_ = true;
+    touchStarted_ = true;  // the press that started it must not stop it
     dFrames_ = 0;
-    playAt_ = millis();  // the press that started it must not stop it
+    playAt_ = millis();
     drawn_ = false;
     Serial.printf("stream: %s -> %s\n", s.name, s.url);
   } else {
@@ -96,9 +97,18 @@ int StreamScreen::rowAt(float y) {
 void StreamScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_) return;
   if (playing_) {
-    // Any input stops the stream — but not the press that started it: the key and this
-    // update run in the same frame, and without the grace window the stream stopped one
-    // frame after "OK" (the log said "stream: STRADA -> ..." then "stream: stopped").
+    // If the stream was started by a touch/button, ignore the release of that
+    // finger. Without this the stream stopped one frame after "OK" (the log
+    // said "stream: STRADA -> ..." then "stream: stopped").
+    if (touchStarted_) {
+      if (!s.touching) {
+        // Finger released (or was never down for web play): clear the flag.
+        touchStarted_ = false;
+      }
+      // While the finger is still down or just released, don't stop.
+      return;
+    }
+    // After the grace window, any touch or gesture stops the stream.
     if ((uint32_t)(nowMs - playAt_) > 400 && (s.touching || s.gesture != G_NONE)) {
       stopPlay();
       return;
@@ -110,13 +120,19 @@ void StreamScreen::update(const SensorState &s, uint32_t nowMs) {
     }
     return;
   }
-  if (s.gesture == G_TAP) {
+  // A tap OR a short stroke on a row opens the camera: on a real touchscreen a
+  // "tap" often drifts a few pixels and is classified G_STROKE, not G_TAP.
+  if (s.gesture == G_TAP || s.gesture == G_STROKE) {
     int r = rowAt(s.gestureY);
     if (r >= 0) {
       cursor_ = r;
-      play();  // tap on a row opens the camera, like KEY_OK
+      play();  // same as KEY_OK on the centre button
       drawn_ = false;
     }
+  }
+  // A swipe up/down scrolls the selection (like the side buttons).
+  else if (s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN) {
+    move(s.gesture == G_SWIPE_UP ? 1 : -1);
   }
 }
 

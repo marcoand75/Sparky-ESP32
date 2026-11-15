@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
+#include <mbedtls/md5.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -53,6 +54,64 @@ int b64enc(const uint8_t *in, int n, char *out) {
   return o;
 }
 
+// ---- MD5 hex digest (for Digest auth) ----------------------------------------------
+static String md5hex(const String &in) {
+  uint8_t digest[16];
+  mbedtls_md5_context ctx;
+  mbedtls_md5_init(&ctx);
+  mbedtls_md5_starts(&ctx);
+  mbedtls_md5_update(&ctx, (const unsigned char *)in.c_str(), in.length());
+  mbedtls_md5_finish(&ctx, digest);
+  mbedtls_md5_free(&ctx);
+  char hex[33];
+  for (int i = 0; i < 16; i++) sprintf(hex + i * 2, "%02x", digest[i]);
+  hex[32] = 0;
+  return String(hex);
+}
+
+// ---- Digest auth helpers (RFC 7616) ------------------------------------------------
+// Extract a parameter from a WWW-Authenticate header (realm, nonce, qop, ...).
+static String authParam(const String &header, const char *name) {
+  String pattern = String(name) + "=\"";
+  int start = header.indexOf(pattern);
+  if (start >= 0) {
+    start += pattern.length();
+    int end = header.indexOf('"', start);
+    if (end >= 0) return header.substring(start, end);
+  }
+  pattern = String(name) + "=";
+  start = header.indexOf(pattern);
+  if (start >= 0) {
+    start += pattern.length();
+    int end = header.indexOf(',', start);
+    if (end < 0) end = header.length();
+    String val = header.substring(start, end);
+    val.trim();
+    return val;
+  }
+  return "";
+}
+
+// Build the Authorization: Digest header value.
+static String digestAuthHeader(const String &username, const String &password,
+                                const String &realm, const String &nonce,
+                                const String &uri, const String &qop,
+                                const String &nc, const String &cnonce) {
+  String ha1 = md5hex(username + ":" + realm + ":" + password);
+  String ha2 = md5hex("GET:" + uri);
+  String response;
+  if (qop.length() > 0)
+    response = md5hex(ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":" + qop + ":" + ha2);
+  else
+    response = md5hex(ha1 + ":" + nonce + ":" + ha2);
+  String result = "Authorization: Digest username=\"" + username + "\", realm=\"" + realm +
+                  "\", nonce=\"" + nonce + "\", uri=\"" + uri + "\"";
+  if (qop.length() > 0)
+    result += ", qop=" + qop + ", nc=" + nc + ", cnonce=\"" + cnonce + "\"";
+  result += ", response=\"" + response + "\"\r\n";
+  return result;
+}
+
 // The value of a response header, case-insensitive.
 String headerValue(const String &head, const char *name) {
   String low = head;
@@ -70,6 +129,8 @@ String headerValue(const String &head, const char *name) {
 }
 
 // A GET; returns the HTTP code (0 = no connection). The headers end up in `head`.
+// Auth: tries Basic first, falls back to Digest (RFC 7616) if the server
+// answers 401 with a Digest challenge. Both go through the same connection.
 int httpGet(const String &host, int port, bool https, const String &path, const char *user, const char *pass,
             Client **clientOut, String &head) {
   Client *c = nullptr;
@@ -82,16 +143,18 @@ int httpGet(const String &host, int port, bool https, const String &path, const 
   c->setTimeout(READ_TIMEOUT_MS);
   NetActivity::wifi();
   if (!c->connect(host.c_str(), port)) return 0;
-  String auth;
+
+  // ---- first attempt: Basic auth (or no auth) --------------------------------
+  String basicAuth;
   if (user && user[0]) {
     char raw[96];
     snprintf(raw, sizeof(raw), "%s:%s", user, pass ? pass : "");
     char enc[160];
     b64enc((const uint8_t *)raw, (int)strlen(raw), enc);
-    auth = String("Authorization: Basic ") + enc + "\r\n";
+    basicAuth = "Authorization: Basic " + String(enc) + "\r\n";
   }
   c->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
-            path.c_str(), host.c_str(), auth.c_str());
+            path.c_str(), host.c_str(), basicAuth.c_str());
   head = "";
   uint32_t t0 = millis();
   while (millis() - t0 < CONNECT_TIMEOUT_MS) {
@@ -105,6 +168,51 @@ int httpGet(const String &host, int port, bool https, const String &path, const 
   }
   int sp = head.indexOf(' ');
   int code = sp >= 0 ? head.substring(sp + 1).toInt() : 0;
+
+  // ---- if 401 and we have credentials, try Digest auth -----------------------
+  if (code == 401 && user && user[0]) {
+    String wwwAuth = headerValue(head, "WWW-Authenticate");
+    if (wwwAuth.indexOf("Digest") >= 0) {
+      String realm = authParam(wwwAuth, "realm");
+      String nonce = authParam(wwwAuth, "nonce");
+      String qop   = authParam(wwwAuth, "qop");
+      // qop may be "auth" or "auth,auth-int": use the first one.
+      int comma = qop.indexOf(',');
+      if (comma >= 0) qop = qop.substring(0, comma);
+      if (qop.length() == 0) qop = "auth";  // default per RFC 7616
+
+      if (realm.length() > 0 && nonce.length() > 0) {
+        // Generate a random cnonce (hex, 16 chars).
+        char cnonce[17];
+        for (int i = 0; i < 8; i++) sprintf(cnonce + i * 2, "%02x", (uint8_t)random(0, 256));
+        cnonce[16] = 0;
+
+        String digestAuth = digestAuthHeader(user, pass, realm, nonce, path, qop, "00000001", cnonce);
+
+        // Close and reconnect for the Digest retry (the server closed the
+        // first connection after the 401 response).
+        c->stop();
+        if (!c->connect(host.c_str(), port)) return 0;
+
+        c->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
+                  path.c_str(), host.c_str(), digestAuth.c_str());
+        head = "";
+        t0 = millis();
+        while (millis() - t0 < CONNECT_TIMEOUT_MS) {
+          while (c->available()) {
+            head += (char)c->read();
+            if (head.endsWith("\r\n\r\n")) break;
+          }
+          if (head.endsWith("\r\n\r\n") || head.length() > 4096) break;
+          if (!c->connected()) break;
+          delay(5);
+        }
+        sp = head.indexOf(' ');
+        code = sp >= 0 ? head.substring(sp + 1).toInt() : 0;
+      }
+    }
+  }
+
   *clientOut = c;
   return code;
 }

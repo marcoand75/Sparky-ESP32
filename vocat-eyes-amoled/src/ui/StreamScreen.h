@@ -34,6 +34,7 @@ class StreamScreen {
   bool open_ = false;
   bool drawn_ = false;
   bool playing_ = false;
+  bool touchStarted_ = false;  // stream was started by a touch/button: ignore the release
   int cursor_ = 0;
   uint32_t dFrames_ = 0;
   uint32_t playAt_ = 0;
