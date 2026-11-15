@@ -52,7 +52,10 @@ namespace InfoScreen {
 void draw(Canvas &c, const SensorState &s, float time, const InfoData &d) {
   float appear = clamp01(time * 3.0f);
   UiKit::beginPage(c);
-  UiKit::header(c, "INFORMAZIONI", d.build && d.build[0] ? d.build : nullptr);
+  // The build hash was in the header as the right-hand text, but "INFORMAZIONI" plus
+  // seven hex digits does not fit on the glass: the title was cut to "INFO..". The hash
+  // is already a row of the verification page, so the header keeps the full name.
+  UiKit::header(c, "INFORMAZIONI");
 
   const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
 
