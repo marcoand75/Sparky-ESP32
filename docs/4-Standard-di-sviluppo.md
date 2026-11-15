@@ -36,15 +36,24 @@ bruciano RAM per sempre e il heap si esaurisce.
 ## 4.3 Il disegno
 
 - `UiKit::beginPage(c)` per ogni pagina: pulisce e riempie l'area `TOP..BOTTOM`.
-- `UiKit::header(c, titolo, destra)`, `UiKit::listRow(...)`, `UiKit::footer(c, testo)`.
-  Il footer è **uno solo** per tutte le pagine: "tap: … – ok: … – hold: home".
+- `UiKit::header(c, titolo, destra)`, `UiKit::listRow(...)`, `UiKit::footer(c, hint)`.
+  Il footer è **due colonne**: a sinistra l'azione della pagina, a destra `hold` + la casa
+  (il gesto per andare alla home). `hint = nullptr` = "swipe: rows", `hint = ""` = nessun
+  suggerimento. Non esiste più la riga unica `"tap: … - hold: home"`: era più larga del vetro.
+- **Il font è ASCII 5×7**: `Canvas::text()` trasforma ogni byte fuori da 0x20–0x7E in `'?'`.
+  Ogni taglio di testo usa `UiKit::elideTail()` (marchio `..`), mai `…` UTF-8: verrebbe
+  stampato come `???` e misurato come tre celle.
 - `UiTheme::LIST_BOTTOM` (78) è l'ultima riga utile per una lista: il footer è disegnato
-  dopo la pagina e una riga che lo tocca si legge come parte del suggerimento.
+  dopo la pagina e una riga che lo tocca si legge come parte del suggerimento. Il ciclo di
+  disegno controlla `y + ROW_H`, non solo la testa della riga.
 - `UiTheme::BADGE_W` (13): l'header riserva lo spazio del badge di rete, che il guscio
-  disegna **dopo** la pagina (altrimenti copre il contatore).
+  disegna **dopo** la pagina (altrimenti copre il contatore). `header()` accorcia il titolo
+  se il testo di destra lo invaderebbe: il contatore non si tocca mai.
 - Le pagine tengono una copia "dirty" (`drawn_`, `dIndex_`, `dZoom_`, …) e
   `beginPage()` **solo** quando serve: il canvas non ha alpha, se non si pulisce i pixel
-  disegnati restano.
+  disegnati restano. **Il rettangolo di pulizia deve coprire tutta la stringa** che cambia
+  (`Canvas::textWidth`), non una larghezza fissa: il tempo del player largo 16 FU lasciava
+  una cifra vecchia sotto la nuova fino a diventare un blocco bianco.
 - I colori: `UiTheme::ACCENT` per lo stato attivo, `OK` per "funziona", `WARN`/`ERR` per gli
   errori, `MUTED` per il secondario, `ROW`/`ROW_SEL` per le righe.
 
@@ -85,6 +94,12 @@ bruciano RAM per sempre e il heap si esaurisce.
 | Gesture in px | i test colpiscono fuori schermo | le gesture sono in **FU**, `hitButton` in px |
 | Tastiera su SD senza mutex | corruzione | `Config::saveToSd` ha il suo mutex (P9 per il resto) |
 | `ps_malloc` senza controllo | `nullptr` e crash | ogni buffer PSRAM si controlla |
+| Ellissi UTF-8 `…` nel testo | stampata come `???`, misurata 3 celle | tagliare con `UiKit::elideTail()` (`..`) |
+| Punto di rilascio del tocco azzerato | il tap diventa uno swipe da (0, −44,9): nessuna pagina riceve `G_TAP` | `Touch::read()` conserva l'ultima posizione valida |
+| Riaprire l'app già aperta | `openApp` chiude e riapre: il player ferma il brano | `openApp` è idempotente |
+| Offset JPEGDEC sommati due volte | foto spostate di (24, 134) px, metà nera | `pDraw->x/y` sono **già assoluti** (`iXOffset` incluso) |
+| Stride dell'anteprima galleria | righe lette a metà immagine successiva (rumore) | `blit565Region(..., stride_)`, 184 per `.vth`, 368 per decode |
+| Tap sui tasti di vetro dentro la pagina | il tap della stessa pressione chiude il fullscreen | le pagine ignorano i tap con `gestureY > 89` |
 
 ## 4.7 Come si verifica una modifica
 
@@ -92,7 +107,8 @@ bruciano RAM per sempre e il heap si esaurisce.
 2. `boot_test.py 5 10` (5 boot, ready e panic).
 3. La misura che dimostra la modifica: `/api/perf` (fps, heap), `/api/app/<id>` (stato),
    `/api/screen.bmp` (framebuffer).
-4. Se è una pagina: `temp/shot.py <app> <nome>` (BMP + mappa ASCII + statistiche).
+4. Se è una pagina: `tools/snap.ps1 -App <api> -Name <nome>` (PNG leggibile) o
+   `tools/shot.py <app> <nome>` (BMP + mappa ASCII + statistiche).
 5. Commit con i numeri nel corpo.
 
 Non si "deduce": si misura. Un miglioramento senza misura non è documentabile e non si sa

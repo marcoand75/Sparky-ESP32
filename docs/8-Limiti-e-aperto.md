@@ -18,8 +18,12 @@ decoder si **rilascia** quando parte l'assistente (e al play successivo si ricre
 
 ### La SD non ha un mutex unico (P9)
 `musicTask`, il loop (galleria, web) e il writer della config leggono/scrivono la stessa SD.
-La config ha il suo mutex; il resto no. È la causa potenziale di corruzioni su letture
-concorrenti: introdurre `SdMutex` prima di altre modifiche al player.
+La config ha il suo mutex; il resto no. Sintomo visto sul campo: mentre suona un brano, la
+pagina del player apre la miniatura della copertina e l'handle del decoder viene
+invalidato — `f.size()` torna 0 e la canzone "finisce" dopo pochi secondi. Mitigazione
+attuale: il task memorizza la dimensione e, se una lettura torna 0 con dati ancora da
+leggere, **riapre il file alla posizione raggiunta**. La soluzione vera (un `SdMutex`
+unico, P9) è ancora aperta.
 
 ### Lo stream accetta solo MJPEG multipart
 Un URL che restituisce un **singolo JPEG** (una webcam snapshot) non produce frame: il parser
@@ -51,6 +55,14 @@ non è ottenibile.
 | Il tile-diff è "toccato in questo frame o nel precedente" | il diff XOR lasciava scie: la correttezza prima dei fps |
 | QSPI a 80 MHz | push 27 → 21 ms, pannello pulito (verificato a video) |
 | `Serial.setTxTimeoutMs(0)` | senza monitor la USB CDC bloccava il loop per 1,4–4 s |
+| Tagli di testo con `..` (`UiKit::elideTail`) | il font è ASCII: `…` diventava `???` e contava 3 celle |
+| Footer a due colonne | "tap: … - hold: home" (24 caratteri) è più largo del vetro: veniva tagliato a metà parola |
+| Tap ≠ swipe: il rilascio conserva l'ultima posizione | il punto azzerato faceva misurare il movimento da (0, −44,9): nessuna pagina riceveva `G_TAP` |
+| `openApp` idempotente | riaprire l'app attiva chiudeva e riapriva: il player fermava il brano |
+| `pDraw->x/y` di JPEGDEC sono assoluti | sommare `iXOffset` spostava le foto di (24, 134) px e lasciava metà frame nera |
+| SNTP con `TZ=CET-1CEST` e copia nell'RTC | senza `configTime()` l'ora restava al 1970 e l'RTC al 2000: orologio `--:--` |
+| Retry Wi‑Fi fino a 5 min, mai terminale | spegnere la radio in `FAILED` impediva di riprendere la rete tornata disponibile |
+| `/api/screen.vlq` per l'anteprima | 494 KB di BMP non reggono 1 fps: 92×112 (31 KB) costruiti in PSRAM e inviati in blocco |
 
 ## 8.3 Tentativi da non ripetere
 
@@ -65,6 +77,10 @@ non è ottenibile.
 | `draw()` con `clear()` prima del check dirty | pagina vuota a ogni frame |
 | Gestures in px | i test colpivano fuori schermo (le gesture sono in FU) |
 | `dimRowsPx` senza marcatura | (non usato, ma il pattern è pericoloso con il diff parziale) |
+| Ellissi `…` nel footer/titolo | stampata come `???` e misurata come tre celle: usare `..` |
+| Riempimento riga per riga di `/api/screen.vlq` | 112 `sendContent` = 112 pacchetti: 1,5 s per 31 KB invece di 0,3–0,6 s |
+| Validazione del tap in pixel | la metà alta del vetro (`y < 0` FU) non era iniettabile |
+| Tap della stessa pressione del tasto | il player chiudeva il fullscreen premendo "successivo": le pagine ignorano `gestureY > 89` |
 
 ## 8.4 Lavoro aperto
 
@@ -78,19 +94,24 @@ non è ottenibile.
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
 | – | OTA (oggi solo USB) | aperto |
 
-## 8.5 Le misure di riferimento (2026-11-14)
+## 8.5 Le misure di riferimento (2026-11-15)
 
-- Build: **RAM 45,3% (148.528 B)**, **Flash 37,0% (2.328.170 B)**.
+- Build: **RAM 45,4% (148.656 B)**, **Flash 37,3% (2.346.786 B)**.
 - Boot: **5/5** puliti (e 3/3, 8/8 nei giri precedenti).
-- Heap a riposo: **88 KB liberi, 45 KB nel blocco più grande** (PSRAM 5,2 MB).
-- Frame: faccia 20 fps, launcher 30, galleria 30, player 24.
-- API: **35 ok / 0 errori** (`api_sweep.py`).
+- Heap a riposo: **88 KB liberi, 45–47 KB nel blocco più grande** (PSRAM 5,2 MB).
+- Frame: faccia 22 fps, launcher 24, galleria 30, player fermo 22, player in riproduzione
+  13–15.
+- API: **38 ok / 0 errori** (`api_sweep.py`).
+- Orologio: `rtcValid:true` dopo il primo SNTP; l'ora avanza fra i riavvii grazie all'RTC.
+- Telecomando `/control`: anteprima 92×112, **1,3–1,8 fps**, frame 230–600 ms.
 - Foto: 64; brani: 62 (la cartella `/voki/music` ha 90 file: 62 mp3 + copertine).
 
 ## 8.6 Dove guardare i dettagli
 
 - Le decisioni e le correzioni precedenti: `docs/handoffs/2026-11-14-analisi-architetturale.md`
   (il piano completo, con i passi 0–11 e i vincoli scoperti).
+- Le tre passate di verifica visiva/UI e i difetti corretti (footer, galleria, player,
+  tocco, orologio, `/control`): `docs/handoffs/2026-11-14-verifica-visiva-ui-fix.md`.
 - Le note di sessione (Kilo memory): `ptt_unified_rest_chain`,
   `gemini_live_model_free_tier`, `gemini_live_ws_tls_not_viable`,
   `boot_pmu_i2c_dependency`, `mp3_decoder_task_priority`, `mp3_cover_decode_in_screen_task`,

@@ -36,7 +36,7 @@ struct App {
   int icon;                 // UiKit::ICON_*
   bool hidden;              // non nel launcher (wifi: si apre dalle impostazioni)
   bool overFace;            // la faccia resta sotto (info, wifi)
-  bool playerBar;           // la barra in basso è il trasporto, non tre icone
+  bool playerBar;           // la barra in basso è il trasporto (la galleria ha la sua modalità)
   uint16_t frameMs;         // 0 = a ogni frame; 40 = 25 fps; 33 = 30 fps
   bool (*isActive)();       // lo stato, letto dal guscio ogni frame
   void (*onOpen)();         // prende le risorse
@@ -60,16 +60,21 @@ Regole:
 
 ## 1.3 Le app (`kApps[]` in `src/main.cpp`)
 
-| id | api | titolo | icona | hidden | overFace | playerBar | frameMs |
+| id | api | titolo | icona | hidden | overFace | barra | frameMs |
 |---|---|---|---|---|---|---|---|
-| 0 | `launcher` | App | android | – | – | – | 0 |
-| 1 | `music` | MP3 player | music | – | – | sì | 40 |
-| 2 | `gallery` | Foto | photo | – | – | – | 33 |
-| 3 | `info` | Informazioni | info | – | sì | – | 0 |
-| 4 | `settings` | Impostazioni | settings | – | sì | – | 0 |
-| 5 | `assistant` | Assistente AI | assistant | – | – | – | 0 |
-| 6 | `diag` | Verifica globale | check | – | – | – | 0 |
-| 7 | `wifi` | Wi-Fi | network | **sì** | sì | – | 0 |
+| 0 | `launcher` | App | android | – | – | menu | 0 |
+| 1 | `music` | MP3 player | music | – | – | trasporto | 40 |
+| 2 | `gallery` | Foto | photo | – | – | slide ▶/■ | 33 |
+| 3 | `info` | Informazioni | info | – | sì | menu | 0 |
+| 4 | `settings` | Impostazioni | settings | – | sì | menu | 0 |
+| 5 | `assistant` | Assistente AI | assistant | – | – | menu | 0 |
+| 6 | `diag` | Verifica globale | check | – | – | menu | 0 |
+| 7 | `wifi` | Wi-Fi | network | **sì** | sì | menu | 0 |
+
+La barra in basso ha tre modalità (`drawTouchButtons(c, hot, visible, mode, on)`): **menu**
+(frecce + ✓), **trasporto** del player (|◀ ⏯ ▶|) e **galleria** (frecce + ▶/■ dello
+slideshow). Nel fullscreen della galleria la barra sparisce del tutto (`bar=false`), e con
+essa anche badge e attività (`pushFrame(canvas, chrome=false)`): resta solo la foto.
 
 Il launcher disegna solo le righe `!hidden`; il contatore in alto a destra dice `n/tot`
 (1/7 con la lista completa).
@@ -77,32 +82,35 @@ Il launcher disegna solo le righe `!hidden`; il contatore in alto a destra dice 
 ## 1.4 Il frame (una iterazione del loop)
 
 ```
-sensors.update()          → stato: tocco, gesture, IMU, PMU (→ S_SENSORS)
+sensors.update()          → stato: tocco, gesture, IMU, PMU, RTC (→ S_SENSORS)
 brain.update()            → la faccia decide (S_BRAIN)
 face.update(now)          → animazione
 if (app) {
   app->onUpdate(s, now)   → logica della pagina
   app->onDraw(canvas, now)→ disegno (S_DRAW)
-  drawTouchButtons(...)   → i tre settori (nascosti in full screen)
+  drawTouchButtons(...)   → i tre settori, con la modalità della pagina
 } else {
   face.render(canvas)     → gli occhi (S_FACE)
   drawVoiceHud / MicIcon  → lo stato vocale
 }
-pushFrame(canvas)         → NetBadge + NetActivity + lcd.push (S_PUSH)
+pushFrame(canvas, chrome) → NetBadge + NetActivity + lcd.push (S_PUSH)
 updateBacklight(s)
 talk.update(now)          → la conversazione continua dietro ogni schermata
 ```
 
-Misure reali (2026-11-14, `/api/perf`, pagina faccia):
+Misure reali (2026-11-15, `/api/perf` e seriale, pagina faccia):
 
 | stadio | media | max |
 |---|---|---|
-| sensors | 2,3 ms | 3,3 ms |
-| brain | 0,1 ms | 0,2 ms |
-| face | 21,5 ms | 23,8 ms |
-| web | 0,7 ms | 5,7 ms |
-| push | 21,3 ms | 23,3 ms |
-| **frame** | **49,4 ms (20 fps)** | 60 ms |
+| sensors | 2,4 ms | 3,7 ms |
+| brain | 0,06 ms | 0,2 ms |
+| face | 21,2 ms | 28,4 ms |
+| web | 1,2 ms | 6,9 ms |
+| push | 22,0 ms | 27,6 ms |
+| **frame** | **50 ms (19–23 fps)** | 72 ms |
+
+Il frame oscilla con l'animazione della faccia (14–22 ms) e con il push (22–30 ms); sul
+launcher il draw scende e si arriva a 24 fps.
 
 ## 1.5 I task
 
@@ -163,3 +171,19 @@ Il vetro è in **face unit (FU)**: 1 FU = 2,875 px (128 FU di larghezza, 155,8 d
 
 Questa distinzione è costata un bug (lo spettro disegnato 129 px sopra la banda che aveva
 appena pulito): ogni volta che si converte, si scrive **quale** unità si aspetta.
+
+## 1.9 Tempo e orologio (SNTP → RTC → vetro)
+
+```
+Wi-Fi connesso
+   └─ setenv("TZ","CET-1CEST,M3.5.0,M10.5.0/3") + tzset()
+      configTime(0,0, pool.ntp.org, time.cloudflare.com, it.pool.ntp.org)
+         └─ SNTP scrive l'ora UTC nel clock di sistema (localtime_r usa il TZ)
+            └─ quando l'anno è ≥ 2024 l'ora viene copiata nell'RTC PCF85063A (una volta)
+               └─ l'RTC tiene l'ora fra i riavvii e la pagina Informazioni la legge
+```
+
+Il primo tentativo avviene appena `Net::connected()` è vero; se dopo 30 s l'ora è ancora
+1970 si richiama `configTime()` finché l'RTC non è stato scritto (`gRtcWritten`). Senza
+questo passaggio il clock di sistema resta al 1970, l'RTC (uscito di fabbrica al
+2000-01-01) non viene mai scritto e l'orologio mostra `--:--` per sempre.

@@ -56,6 +56,8 @@ POST /api/app/<id>       -> {ok,app,action,used,state}
 - `<id>`: `launcher, music, gallery, info, settings, assistant, diag, wifi`.
 - `state`: la parola che dice cosa fa la pagina — `closed`, `playing`, `paused`, `stopped`,
   `slideshow`, `photo`, `busy`, `idle`, `launcher`, `setup`, `open`.
+- **`POST /api/app/<id>` su un'app già attiva non fa nulla** (idempotente): chiudere e
+  riaprire il player fermava il brano e rilasciava il decoder.
 - POST: `action|cmd|key` (sinonimi) + `arg` (quanti passi, 1..20).
   - `open`, `close`, `back|home` → il guscio (apre/chiude).
   - `left|prev`, `right|next`, `up|down`, `ok|play|pause|toggle`, `confirm` → il tasto.
@@ -76,12 +78,16 @@ Campi per app: `music` → `playing, paused, index, count, track, volume`;
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/screen.bmp` | GET | il framebuffer: BMP 368×448 24 bit, 494.646 B |
+| `/api/screen.vlq` | GET | `?step=2..8` (default 4): lo stesso frame campionato, 92×112 ≈ 31 KB — per l'anteprima a 1 fps di `/control` |
 | `/api/screen` | POST | `{"on":true|false}` — accende/spegne il pannello |
-| `/api/input/tap` | POST | `?x=&y=` in **face unit** (es. `?x=32&y=16`), inietta un tap |
+| `/api/input/tap` | POST | `?x=&y=` in **face unit** su tutto il pannello (`x 0..128`, `y −44,9..111`), inietta un tap |
 | `/api/input/button` | POST | `?btn=boot\|pwr&kind=short\|long` |
 
 `/api/screen.bmp` è lo strumento di verifica del layout (si apre con un editor di immagini o
-si analizza con `temp/shot.py`).
+si analizza con `tools/shot.py`). `/api/screen.vlq` costruisce il frame in PSRAM e lo invia
+**in un solo `sendContent`**: 230–600 ms per frame (l'invio riga per riga costava 1,5 s).
+Il tap accetta valori float e viene rifiutato (400) solo fuori dal pannello: prima la
+validazione era in pixel e la metà alta del vetro non era iniettabile.
 
 ## 5.5 Config e livelli
 
@@ -188,3 +194,15 @@ Una sola pagina (`handleRoot`) con le schede: **Schermo**, **Musica**, **Foto**,
 **Impostazioni**, **Connettività**, **Diagnostica**, **API**. Chart.js è servito da
 `PROGMEM` (`src/web/ChartJs.h`). Il web non usa `/api/app/*`: le pagine leggono le
 `/api/*` dedicate e il framebuffer per l'anteprima.
+
+### `/control` — il telecomando
+
+Seconda pagina, sempre in PROGMEM (`kControlPage`), stesso origin dell'API:
+
+- anteprima del vetro con `/api/screen.vlq` a **1,3–1,8 fps**, in una sola richiesta alla
+  volta (il server ha un socket: due poll in parallelo facevano scadere una connessione);
+- **tap sul canvas** → `/api/input/tap` in face unit; tre tasti di vetro (◀ OK ▶) e i due
+  tasti fisici BOOT/PWR brevi e lunghi;
+- pannello con uptime, heap/min, SSID/RSSI e ora;
+- parte **disconnessa**: nessuna richiesta finché non si preme **Start**; **Stop** ferma
+  anteprima e tasti e riporta la pagina a "disconnesso".

@@ -20,7 +20,7 @@ cd E:\PWA\AIesp32\vocat-eyes-amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
 ```
 
-Build di riferimento (2026-11-14): **RAM 45,3% (148.528 B), Flash 37,0% (2.328.170 B)**.
+Build di riferimento (2026-11-15): **RAM 45,4% (148.656 B), Flash 37,3% (2.346.786 B)**.
 
 ## 3.2 `Config.h`
 

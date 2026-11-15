@@ -26,11 +26,18 @@ API: `Net::begin()`, `Net::poll(nowMs)` (mai bloccante), `Net::setCredentials(ss
 
 ## 6.2 Il retry (percorso voluto)
 
-- Tentativi: **6** (`MAX_ATTEMPTS`), backoff esponenziale
-  `BACKOFF_MS[] = {2000, 4000, 8000, 16000, 32000, 60000}`.
-- `SETTLE_MS = 1500`: dopo il link si aspetta che lo stack si assesti (NTP compreso).
-- Finiti i tentativi: `stopRadio()` e stato `FAILED` **terminale** (nessun retry infinito).
-- Dopo un `FAILED` l'utente chiede: `/api/net/retry` o il tasto "riprova" nella pagina Wi‑Fi.
+- Backoff progressivo: `BACKOFF_MS[] = {1500, 3000, 6000, 12000, 30000, 60000, 120000, 300000}`.
+  Il primo tentativo è quasi immediato (1,5 s), poi si allunga fino a **5 minuti**.
+- `GIVE_UP_AFTER = 8`: oltre questo numero lo stato diventa **`FAILED`** (il badge è rosso e
+  la UI dice "in attesa"), ma la radio resta accesa e un nuovo tentativo è già schedulato a
+  300 s. **`FAILED` non è più terminale**: se il router torna, il device si riconnette da solo.
+- `SETTLE_MS = 1500`: dopo il link si aspetta che lo stack si assesti (DHCP compreso).
+- Dopo un `FAILED` l'utente può accelerare: `/api/net/retry` o il tasto "riprova" nella
+  pagina Wi‑Fi (azzera i tentativi e riparte dal ciclo rapido).
+- Se il link cade dopo essere stato su, il ciclo riparte da zero (`attempts = 0`).
+
+Nota: `stopRadio()` resta solo per `forget()` (nessuna credenziale). Spegnere la radio in
+`FAILED` era la ragione per cui una rete tornata disponibile non veniva più vista.
 
 ## 6.3 Il badge (`src/ui/NetBadge`)
 
@@ -42,14 +49,23 @@ finiscono sotto il badge.
 
 - Porta **80**, sempre attivo, un client per volta.
 - Le route in `5-API-HTTP.md`.
-- La pagina è in `PROGMEM` (HTML/CSS/JS dentro `WebService.cpp`), Chart.js incluso.
+- La pagina è in `PROGMEM` (HTML/CSS/JS dentro `WebService.cpp`), Chart.js incluso, più la
+  seconda pagina `/control` (telecomando).
 - `WEB_POLL_MS = 10`: il poll non deve girare a ogni frame (il loop può girare più veloce del
   frame e affamerebbe vetro e audio).
+- **L'indirizzo è DHCP** e può cambiare fra un riavvio e l'altro (visto: `.59` → `.73`). Non
+  dare per scontato l'IP scritto negli esempi: si legge da `/api/info`, dalla pagina
+  Informazioni o dal comando seriale `net`. Per un indirizzo fisso serve una prenotazione
+  DHCP sul router.
 
 ## 6.5 Il framebuffer via rete
 
 `GET /api/screen.bmp` → BMP 368×448 24 bit (494.646 B): è il modo più semplice per
-"vedere" il vetro da remoto (e per analizzarlo con `temp/shot.py`).
+"vedere" il vetro da remoto (e per analizzarlo con `tools/shot.py`).
+
+Per il telecomando c'è la versione leggera: `GET /api/screen.vlq?step=4` → BMP campionato
+92×112 (~31 KB, 230–600 ms). Il frame viene composto in PSRAM e inviato in un solo
+`sendContent`; la pagina `/control` ne chiede uno alla volta a ~1,5 fps.
 
 ## 6.6 Lo stream video
 
@@ -81,3 +97,19 @@ non è sicuro su questo core (double-free in `nimble_port_deinit`): si usa `dein
 La scheda "Connettività" espone: stato e SSID, deploy, reti salvate (`/api/wifi/saved`),
 scansione e connessione (`/api/wifi/scan`, `/api/wifi/connect`), BLE (toggle, scan, inspect) e
 lo stream (open/close). È la stessa API che usano le pagine, non un percorso separato.
+
+## 6.10 Ora e NTP
+
+Il clock è una conseguenza della rete, non un servizio separato:
+
+1. appena `Net::connected()` è vero, `main` imposta `TZ=CET-1CEST,M3.5.0,M10.5.0/3` e chiama
+   `configTime(0, 0, "pool.ntp.org", "time.cloudflare.com", "it.pool.ntp.org")`;
+2. SNTP scrive l'ora **UTC** nel clock di sistema; `localtime_r()` la rende locale col TZ;
+3. quando l'anno è ≥ 2024 l'ora viene copiata **una volta** nell'RTC PCF85063A
+   (`gRtcWritten`), che la conserva fra i riavvii;
+4. se dopo 30 s il clock è ancora 1970 si richiama `configTime()` (DNS lento, server
+   irraggiungibile) finché l'RTC non è scritto.
+
+L'orologio della pagina Informazioni legge `SensorState::clock`, riempito da `Rtc::read()`
+a ogni frame: `rtcValid=false` → `--:--`. Per verificare: `GET /api/info` → `rtcValid:true` e
+`time:"HH:MM"` che avanza.

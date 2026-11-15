@@ -6,12 +6,13 @@ Ogni modifica si verifica con uno strumento che produce un numero o un'immagine:
 
 | Cosa voglio sapere | Strumento |
 |---|---|
-| il firmware parte? | `temp/boot_test.py` |
+| il firmware parte? | `tools/boot_test.py` |
 | il frame quanto costa? | `/api/perf` |
 | l'heap quanto è? | `/api/perf` (heap, largest) |
-| la pagina è come deve essere? | `/api/screen.bmp` + `temp/shot.py` |
-| le API rispondono? | `temp/api_sweep.py` |
+| la pagina è come deve essere? | `/api/screen.bmp` + `tools/snap.ps1` (o `tools/shot.py`) |
+| le API rispondono? | `tools/api_sweep.py` |
 | il player suona? | `/api/app/music` (state, pos) + seriale |
+| provare il robot "a mano" dal PC | `http://<ip>/control` |
 
 ## 7.2 Boot test
 
@@ -37,23 +38,34 @@ decode, draw`), `heap`, `largest`, `psram`, `psramLargest`.
 collegato la scrittura USB CDC blocca il loop (misurato 1,4–4 s). Con `/api/perf` si misura
 senza aprire il monitor.
 
-Valori di riferimento (2026-11-14, faccia, QSPI 80 MHz, decoder lazy):
+Valori di riferimento (2026-11-15, QSPI 80 MHz, decoder lazy):
 
 | pagina | fps | push | heap | largest |
 |---|---|---|---|---|
-| faccia | 20 | 21 ms | 88 KB | 45 KB |
-| launcher | 30 | 15 ms | 88 KB | 45 KB |
+| faccia | 20–24 | 25–30 ms | 88 KB | 45–47 KB |
+| launcher | 24 | 15 ms | 88 KB | 45 KB |
 | galleria | 30 | 15 ms | 88 KB | 47 KB |
-| player | 24 | 22 ms | 50 KB | 31 KB |
+| player (fermo) | 22 | 30 ms | 82 KB | 35 KB |
+| player (in riproduzione) | 13–15 | 30 ms | 50 KB | 31 KB |
+| galleria fullscreen | 30 | 15 ms | 88 KB | 47 KB |
+
+Il player in riproduzione costa: decoder (~4 ms/frame) + push (~30 ms) → ~13–15 fps.
 
 ## 7.4 Screenshot e analisi del framebuffer
 
 ```powershell
-# BMP + mappa ASCII + statistiche (apre l'app, aspetta, cattura)
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\shot.py launcher launcher
+# PNG leggibile: apre l'app, aspetta, cattura e converte il BMP
+& E:\PWA\AIesp32\tools\snap.ps1 -App launcher -Name launcher
 # solo cattura (senza aprire app): la faccia
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\shot.py -raw face
+& E:\PWA\AIesp32\tools\snap.ps1 -Raw -Name face
+
+# BMP + mappa ASCII + statistiche (l'analisi al pixel)
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\shot.py launcher launcher
 ```
+
+`snap.ps1` salva `<nome>.bmp` e `<nome>.png` in `tools/out/`: il PNG si legge direttamente
+(il BMP non è leggibile come immagine dagli strumenti). Per ingrandire una zona si usa
+`System.Drawing` con `InterpolationMode=NearestNeighbor` (vedi gli handoff).
 
 `shot.py` salva `<nome>.bmp` e stampa:
 
@@ -62,12 +74,9 @@ Valori di riferimento (2026-11-14, faccia, QSPI 80 MHz, decoder lazy):
 - le **bande** con la percentuale di "inchiostro" per 5,6 FU;
 - `-lum`: mappa di luminanza (per le foto, dove la palette non basta).
 
-Il BMP si apre con un editor; per una PNG si converte con `System.Drawing` (vedi il comando
-negli handoff). **Attenzione**: `System.Drawing` non ridimensiona con `HighQualityBicubic`
-senza `InterpolationMode`, ma per l'analisi basta.
-
-**Cosa si cerca**: il testo che esce dai bordi, il badge sopra il contatore, il footer sotto i
-tasti, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
+**Cosa si cerca**: il testo che esce dai bordi, il titolo accorciato (`..`) al posto di un
+`???`, il badge sopra il contatore, il footer sotto i tasti, una riga che finisce sotto il
+footer, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
 
 ## 7.5 Lo sweep delle API
 
@@ -76,20 +85,32 @@ tasti, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
 ```
 
 Chiama tutte le route di lettura, le POST-only con un corpo, e le 8 app una per una.
-Esito: `35 ok, 0 not ok` (con `/api/assistant/voicebox`, `/api/levels`, `/api/screen` che
-rispondono 400 senza parametri: è corretto).
+Esito atteso: `38 ok, 0 not ok` (con `/api/assistant/voicebox`, `/api/levels`, `/api/screen`
+che rispondono 400 senza parametri: è corretto).
 
 ## 7.6 Il tocco e i tasti
 
 ```powershell
-# un tap in face unit (la copertina del player: x 6..58, y -10..42)
-Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=32&y=16" -Method Post
-# un tasto laterale: short/long
+# un tap in face unit (la copertina del player: x 6..58, y -8..44)
+Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=30&y=20" -Method Post
+# una riga del launcher (riga n: y = -23 + n*20,5, centro +9)
+Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=64&y=7" -Method Post
+# i tre tasti di vetro (y circa 100)
+Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=21&y=100" -Method Post   # precedente
+Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=64&y=100" -Method Post   # conferma
+Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=107&y=100" -Method Post  # successivo
+# un tasto laterale: short/long  (boot = KEY_UP, pwr = KEY_DOWN)
 Invoke-RestMethod "http://192.168.100.59/api/input/button?btn=boot&kind=long" -Method Post
 ```
 
 **Le gesture sono in face unit, non in pixel** (è l'errore più facile: `?x=92&y=175` non
-colpisce nulla, `?x=32&y=16` sì). `btn=boot` = KEY_UP, `btn=pwr` = KEY_DOWN.
+colpisce nulla, `?x=30&y=20` sì). Le coordinate valide coprono **tutto** il pannello:
+`x 0..128`, `y −44,9..111` (prima la validazione era in pixel e la metà alta non era
+iniettabile).
+
+Attenzione al **tap sui tasti di vetro**: è la stessa pressione che fa scattare il tasto,
+quindi la pagina deve ignorare i tap con `gestureY > 89` (il player chiudeva il fullscreen
+premendo "successivo").
 
 ## 7.7 Il player
 
@@ -101,18 +122,36 @@ Start-Sleep 5
 ```
 
 Atteso: `state=playing`, `track` = titolo ID3, `index` che avanza con `cmd=next`.
-La cover deve comparire **durante** la riproduzione (bug corretto: prima appariva solo in pausa
-perché `ensureLoaded` marcava "fatto" anche quando la lettura SD falliva).
+La copertina segue la **selezione** (anche prima del play) e si aggiorna col cambio brano,
+anche in fullscreen. Se la canzone non ha copertina resta l'icona con titolo e spettro.
 
 ## 7.8 La galleria
 
 - `GET /api/app/gallery` → `state=photo`, `index`, `count` (64 foto su `/voki/photos`).
-- **Doppio tap** (due tap entro 400 ms) → schermo intero; un tap esce.
-- **Zoom**: `cmd=up` / `cmd=down` (o i tasti laterali); il **pan** è il trascinamento (con il
-  tocco reale), con la foto a 1× il trascinamento è libero per lo swipe.
-- Verifica visiva: due catture prima/dopo devono differire (lo zoom cambia il frame).
+- **Tap sulla foto** → zoom **1x → 2x → 3x → 1x** (sempre centrato); il **pan** è il
+  trascinamento con la foto ingrandita.
+- **Doppio tap** (due tap entro 400 ms, stesso punto) → schermo intero; un tap esce.
+- **Tasto centrale** → slideshow: parte **in fullscreen** sulla foto corrente, cambia foto
+  ogni 5 s; un tap durante lo slideshow lo ferma e torna alla foto attuale. In fullscreen
+  non ci sono striscia, testi, barra, badge né icona di rete.
+- Verifica visiva: `snap.ps1 -Raw` prima/dopo lo zoom deve cambiare (e la riga in basso
+  mostra `x2 …`). Il primo ingresso in una foto senza `.vth` decodifica (1–2 s); dal secondo
+  è immediato.
 
-## 7.9 Il seriale
+## 7.9 Il telecomando `/control`
+
+Aprire `http://<ip>/control` dal browser:
+
+- la pagina parte **disconnessa**: premere **Start** per vedere l'anteprima (~1,5 fps) e
+  abilitare i tasti;
+- il tap sull'immagine arriva al device come tocco (verificabile aprendo un'app dal
+  launcher visualizzato);
+- i tasti BOOT/PWR e ◀ OK ▶ chiamano le stesse API dei paragrafi precedenti;
+- **Stop** ferma anteprima e tasti; la pagina torna a "disconnesso" e non fa più richieste.
+
+È il modo più rapido per provare una schermata senza monitor seriale né script.
+
+## 7.10 Il seriale
 
 ```powershell
 & "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py log 12
@@ -123,7 +162,7 @@ Il seriale è **solo diagnostica**: `Serial.setTxTimeoutMs(0)` fa sì che una sc
 blocchi il frame. Se serve un log continuo, si apre `serial_log.py log N` e si tiene il
 monitor collegato: il frame non rallenta (misurato 17–30 fps in entrambi i casi).
 
-## 7.10 Checklist di accettazione
+## 7.11 Checklist di accettazione
 
 Per ogni modifica che tocca l'UI o un servizio:
 
@@ -131,16 +170,20 @@ Per ogni modifica che tocca l'UI o un servizio:
 - [ ] `boot_test.py 5 10` → 5/5
 - [ ] `/api/perf`: fps e heap nella norma (nessun peggioramento non spiegato)
 - [ ] `/api/screen.bmp` della pagina modificata: niente testo fuori bordo, niente
-      sovrapposizioni (badge, footer, tasti), niente bande vuote
+      sovrapposizioni (badge, footer, tasti), niente bande vuote, niente `???`
 - [ ] `api_sweep.py` → 0 errori
 - [ ] l'app apre e chiude: `/api/app/<id>` → `active` vero/falso, `state` corretto
 - [ ] le risorse rilasciate: heap e PSRAM tornano ai valori di prima della chiusura
+- [ ] se tocca un'app: un giro completo dal vivo con `/control` (tap sull'immagine + i tre
+      tasti) oltre alle API
+- [ ] se tocca il tempo: `/api/info` → `rtcValid:true` e `time` che avanza di minuto in minuto
 - [ ] commit con le misure nel corpo
 
-## 7.11 Cosa non si può testare da remoto
+## 7.12 Cosa non si può testare da remoto
 
-- Il **tocco reale** (le dita): l'API inietta tap e tasti, ma il trascinamento (pan) e il
-  doppio tap reale vanno provati sul vetro.
+- Il **tocco reale** (le dita): l'API inietta tap e tasti e `/control` li invia dal browser,
+  ma il trascinamento (pan), il doppio tap "vero" e i difetti del controller (letture
+  intermittenti, salti di coordinate) vanno provati sul vetro.
 - I **colori percepiti**: il BMP dice i pixel, non la resa.
 - Il **rumore**: l'audio si verifica con lo stato e i log, non con l'orecchio (a meno di non
   ascoltare il robot).

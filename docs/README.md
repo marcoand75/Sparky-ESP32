@@ -20,6 +20,11 @@ dal codice, non ricavato a memoria.
 
 ## Avvio rapido
 
+L'IP è **DHCP**: i comandi qui sotto usano `192.168.100.59`, ma l'indirizzo può cambiare
+(è successo: `.59` → `.73`). Si legge dalla pagina **Informazioni**, dal comando seriale
+`net` (`net: connected ssid '…' ip …`) o dalla risposta di `/api/info`. Per un indirizzo
+stabile conviene una prenotazione DHCP sul router.
+
 ```powershell
 # build + upload (dalla cartella del firmware: dalla root di AIesp32 non trova platformio.ini)
 cd E:\PWA\AIesp32\vocat-eyes-amoled
@@ -31,9 +36,18 @@ cd E:\PWA\AIesp32\vocat-eyes-amoled
 # prestazioni e heap senza aprire il monitor seriale
 Invoke-RestMethod http://192.168.100.59/api/perf
 
-# tutte le API in una volta
+# tutte le API in una volta (l'IP è un argomento)
 & "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.59
 ```
+
+## Controllo remoto dal browser
+
+`http://192.168.100.59/control` (pagina servita dal firmware, in PROGMEM): anteprima del
+vetro a bassa qualità (~1,3–1,8 fps con `step=4`, 92×112), tap sull'immagine che diventa un
+tocco reale, i tre tasti di vetro, i due tasti fisici (brevi e lunghi) e il pannello con
+uptime/heap/rete/ora. Parte **disconnessa**: niente viene interrogato finché non si preme
+**Start**, e **Stop** ferma tutto. Dettagli in `7-Testing.md` e `5-API-HTTP.md`.
+
 
 ## I cinque fatti che spiegano il firmware
 
@@ -57,6 +71,7 @@ Invoke-RestMethod http://192.168.100.59/api/perf
 | cambiare un colore o una misura | `src/ui/UiTheme.h` |
 | aggiungere una pagina o un widget | `src/ui/UiKit.{h,cpp}` |
 | una route HTTP | `src/web/WebService.cpp` (registrazione in `WebService::begin`) |
+| la pagina di controllo remoto | `kControlPage` in fondo a `src/web/WebService.cpp` |
 | la rete | `src/net/Net.{h,cpp}` |
 | l'audio | `src/audio/Player.*`, `src/web/WebService.cpp` (il task `music`) |
 | i pin | `vocat-eyes-amoled/Config.h` (non in `src/`) |
