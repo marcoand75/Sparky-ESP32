@@ -24,10 +24,12 @@ const uint32_t REFRESH_MS = 15UL * 60UL * 1000UL;  // a quarter of an hour
 const uint32_t FETCH_TIMEOUT_MS = 12000;
 const size_t MAX_BODY = 24 * 1024;        // the body of one feed
 const size_t MAX_HTTP = MAX_BODY + 2048;  // the body plus the headers
-// The TLS handshake allocates the input and the output buffers (16 KB each) plus the
-// context: it needs one contiguous block of ~40 KB in the internal heap. Below that the
-// handshake fails ("connect" returns 0) and the news stays empty.
-const uint32_t TLS_MIN_LARGEST = 44000;
+// The TLS handshake allocates the input and the output buffers (8 KB + 4 KB with this
+  // sdkconfig) plus the context: ~24 KB of contiguous internal heap. The fetch task then
+  // takes its 12 KB of stack from the same heap, so the check (made before the task
+  // exists) must cover both: 24 + 12 = 36 KB. It was 44000 when the buffers were 16 KB
+  // each; with 30 KB of free space the handshake still failed with "memoria bassa".
+  const uint32_t TLS_MIN_LARGEST = 36000;
 
 // ---- text helpers -------------------------------------------------------------------
 void decodeEntities(char *s) {

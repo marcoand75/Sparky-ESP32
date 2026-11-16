@@ -2063,7 +2063,11 @@ static TaskHandle_t gMusicTask = nullptr;
 // 28 KB is the measured figure: with 34 KB and the stack canary the task reported
 // 9468 B left, i.e. 25348 B used, and 34 KB no longer fits the fragmented heap (30 KB in
 // one block). With mp3dec_t moved to a static the usage drops by 6.7 KB, so 22528 keeps a 3.4 KB
-// margin and the task fits in the fragmented heap (30 KB in one block): the player can be\n// created on the first play and released when the app closes, like any other resource.
+// margin and the task fits in the fragmented heap (30 KB in one block): the player can be
+// created on the first play and released when the app closes, like any other resource.
+// The 15 KB minimp3 scratch is a local of mp3dec_decode_frame and cannot be moved to a
+// static: it would take 15 KB of internal RAM away from the heap (the largest free block
+// at idle dropped from 55 KB to 39 KB, and the news TLS needs ~36 KB).
 static const uint32_t MUSIC_STACK = 22528;
 
 static void musicTask(void *arg);
@@ -2074,12 +2078,20 @@ static void musicReleaseTask() {
   if (!gMusicTask) return;
   gMusicPlaying = false;
   gMusicPaused = false;  // stopped, not paused: the UI must not offer "resume" for a dead task
-  for (int i = 0; i < 20 && gMusicName[0]; i++) delay(10);
+  // The task clears gMusicName itself, after the last push and the file close: that is the
+  // safe point to free its stack. Before the first frame it can be reading a large cover,
+  // so give it time (extractCover aborts as soon as the stop arrives).
+  for (int i = 0; i < 150 && gMusicName[0]; i++) delay(10);  // up to 1.5 s
+  if (gMusicName[0]) {
+    Serial.println("music: release skipped (the decoder is busy)");
+    return;
+  }
   TaskHandle_t t = gMusicTask;
   gMusicTask = nullptr;
   gMusicName[0] = 0;
-  vTaskDelete(t);  // the 28 KB of stack go back to the heap
-  Serial.println("music: decoder stopped (the assistant needs the room)");
+  if (player_) player_->clear();  // nothing must keep playing over the assistant
+  vTaskDelete(t);                 // the 22 KB of stack go back to the heap
+  Serial.println("music: decoder released (22 KB back to the heap)");
 }
 // The decoder buffers live in PSRAM: 16 KB back to the internal heap. The decoder is
 // resident from the boot (see musicTask), and with these buffers internal the heap fell to
@@ -2149,18 +2161,23 @@ static void musScan() {
 
 static void stopMusicTask() {
   gMusicPlaying = false;
-  for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task notice
-  gMusicName[0] = 0;
+  gMusicCover = "";
+  // The task notices the stop at the next iteration and clears gMusicName only after the
+  // last push and the file close: that is the safe point to free its stack.
+  for (int i = 0; i < 100 && gMusicName[0]; i++) delay(10);  // up to 1 s
   // The status page must not keep showing the stopped track (the title, the position and
   // the cover belong to the song that is playing, and now there is none).
   gMusicTitle[0] = 0;
   gMusicPosSec = 0;
-  gMusicCover = "";
   // The decoder may already have queued up to ~1.5 s in the player: drop it, otherwise
   // "Stop" seems to do nothing for a second and a half.
   if (player_) player_->clear();
   // The MP3 had its own volume: the face gets the codec back.
   if (codec_) codec_->setVolume(readSettings().volume);
+  // Nothing plays now: the decoder's 22 KB of stack are not needed any more, and the TLS
+  // of the news needs that room (with the task resident a refresh failed with
+  // "memoria bassa"). The next play creates it again.
+  if (!gMusicName[0]) musicReleaseTask();
 }
 
 // Extract the ID3v2 APIC cover from an SD MP3 to <base>.jpg.
@@ -2188,6 +2205,11 @@ static bool extractCover(const String &mp3Path, const String &jpgPath) {
   size_t rd = 0;
   uint32_t mark = millis();
   while (rd < tagEnd) {
+    if (!gMusicPlaying) {  // Stop pressed: no cover for a song that is no longer playing
+      fi.close();
+      free(tag);
+      return false;
+    }
     size_t want = tagEnd - rd;
     if (want > 8192) want = 8192;  // slices: the decoder keeps playing while we read
     size_t n = fi.read(tag + rd, want);
@@ -2247,7 +2269,8 @@ static void readId3Title(const String &path, char *out, size_t outN) {
   }
   uint32_t tag = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
   uint32_t want = tag < 8192 ? tag : 8192;
-  uint8_t *buf = (uint8_t *)malloc(want);
+  uint8_t *buf = (uint8_t *)ps_malloc(want);  // PSRAM: 8 KB of internal RAM, allocated and
+  if (!buf) buf = (uint8_t *)malloc(want);  // freed for every song, would split the heap
   if (!buf) {
     f.close();
     return;
