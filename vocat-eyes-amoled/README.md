@@ -172,29 +172,31 @@ coredump, data, coredump,0xFF0000, 0x10000,
 ```
 
 **Important**: The `model` partition (4 MB) holds the WakeNet 9 model for "Hi ESP" detection.
-The `spiffs` partition is mounted as LittleFS and hosts the configuration file.
+The `spiffs` partition is mounted as LittleFS and hosts the audio clips and the metrics fallback.
 
 ### Configuration storage
 
-Everything the robot remembers (volume, brightness, voice, Wi-Fi networks with their
-passwords, news sources, camera streams, switches) lives in ONE versioned binary blob:
+The configuration is split in four small JSON files on the SD card, so a change writes
+only the group it belongs to (a few hundred bytes) and the groups that are not in use are
+not in RAM at all:
 
-```
-"VCFG" | version u16 | reserved u16 | payload length u32 | payload CRC32 | revision u32 | payload
-```
+| File | Content | In RAM |
+|------|---------|--------|
+| `/system.json` | volume, brightness, voice, talk timeout, idle timers, switches (BLE, eco, status bar) | always, ~40 bytes: the loop reads them on every frame |
+| `/wifi.json` | the saved networks with their passwords and the last one that worked | while the network service runs: it needs the credentials to join |
+| `/feeds.json` | the news sources | while the News page is open |
+| `/streams.json` | the cameras (url, user, password) | while the Camera page is open |
 
-* **Canonical copy**: `/config.bin` on the internal flash (LittleFS). It is always there,
-  even with no SD card, and it has no size limit (the LittleFS partition is 6 MB).
-* **Mirror/export**: the same bytes in `/config.bin` on the SD card, so the configuration can
-  be inspected or copied with a card reader.
-* **Revision**: both copies carry it and the boot loads the highest one. If one of the two
-  writes of a save fails (for example the SD card is slow), the other copy wins and is
-  rewritten: a partial save can never roll the configuration back.
-* **Atomic writes**: `<name>.tmp` + rename. A power loss between the two steps leaves the
-  previous configuration in place, and the loader also tries the `.tmp` file.
-* **Migrations (read once)**: the old `/config.json`, and the NVS blob of the firmware that
-  stored the configuration in the NVS (it could not be rewritten reliably: a 4.3 KB blob
-  needs two 4 KB NVS pages, and the 20 KB NVS partition ran out of unfragmented space).
+A group nobody is using is not in memory: the pages allocate their store in PSRAM when
+they open and free it when they close, and the web handlers load a group only for the time
+of the request. This keeps the internal heap free and unfragmented - the TLS handshake of
+the news needs a ~40 KB contiguous block. A page that is never opened costs nothing.
+
+* **Atomic writes**: every group is written as `<name>.tmp` and renamed, so a power loss
+  between the two steps leaves the previous file in place.
+* **Migrations (read once)**: the single `/config.json` and the single binary `/config.bin`
+  of the older firmware are split into the four files at the first boot and renamed to
+  `*.old` (never deleted).
 * The web UI writes only typed actions (`/api/settings`, `/api/wifi/*`, `/api/streams/*`,
   `/api/news/sources`): the whole-document `POST /api/config` is disabled on purpose, so a
   stale browser tab cannot overwrite newer changes.

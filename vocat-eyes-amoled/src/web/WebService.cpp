@@ -97,21 +97,18 @@ static void sendJson(int code, const String &body) {
 }
 
 // ---- settings ------------------------------------------------------------------------
-// There is ONE settings object in RAM, the one the shell owns (main.cpp). A second copy
-// would cost 4.3 KB of internal RAM forever, and every `Settings s = ...` copy also put
-// 4.3 KB on the 16 KB Arduino loop stack. The web service works on the live object and
-// persists it through Config; the glass settings screen uses the very same object.
+// There is ONE settings object in RAM, the one the shell owns (main.cpp): the scalars of
+// /system.json (~40 bytes). The three lists are not in RAM: each handler loads the group
+// it needs into a store allocated in PSRAM, works on it and frees it before answering, so
+// a web request never keeps a list alive and never puts one on the loop stack.
 static Settings &readSettings() { return settings; }
 
-// Saves the live object. If the storage fails, the RAM is restored from the persisted
-// copy, so the screen and the flash never disagree.
+// Saves the system group. If the storage fails, the RAM is restored from the file, so the
+// screen and the card never disagree.
 static bool persistSettings() {
-  Config::SaveResult stored = Config::save(settings);
-  if (!stored.ok()) {
-    settings.load();
-    return false;
-  }
-  return true;
+  if (Config::saveSystem(settings)) return true;
+  settings.load();
+  return false;
 }
 
 // ---- audio helpers -------------------------------------------------------------------
@@ -675,10 +672,20 @@ static void handleApiPower() {
 static void handleApiConfigGet() {
   NetActivity::wifi();
   const Settings &s = readSettings();
+  // The three lists are loaded only for this answer and freed before it is sent.
+  NetworkStore *wifi = (NetworkStore *)Config::allocStore(sizeof(NetworkStore));
+  FeedStore *feeds = (FeedStore *)Config::allocStore(sizeof(FeedStore));
+  StreamStore *streams = (StreamStore *)Config::allocStore(sizeof(StreamStore));
+  if (wifi) Config::loadWifi(*wifi);
+  if (feeds) Config::loadFeeds(*feeds);
+  if (streams) Config::loadStreams(*streams);
   JsonDocument doc;
-  Config::toJson(s, doc.to<JsonObject>(), false);
+  Config::toJson(s, wifi, feeds, streams, doc.to<JsonObject>(), false);
   String out;
   serializeJson(doc, out);
+  free(wifi);
+  free(feeds);
+  free(streams);
   sendJson(200, out);
 }
 
@@ -691,19 +698,25 @@ static void handleApiConfigPost() {
 // The stream list has its own small API. Passwords never leave the device.
 static void handleApiStreamsGet() {
   NetActivity::wifi();
-  const Settings &s = readSettings();
+  StreamStore *st = (StreamStore *)Config::allocStore(sizeof(StreamStore));
+  if (!st) {
+    sendJson(500, "{\"ok\":false,\"error\":\"out of memory\"}");
+    return;
+  }
+  Config::loadStreams(*st);
   JsonDocument doc;
   JsonArray arr = doc["streams"].to<JsonArray>();
-  int count = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  int count = st->streamCount > STREAM_MAX ? STREAM_MAX : st->streamCount;
   for (int i = 0; i < count; i++) {
     JsonObject o = arr.add<JsonObject>();
-    o["name"] = s.streams[i].name;
-    o["url"] = s.streams[i].url;
-    o["user"] = s.streams[i].user;
-    o["hasPassword"] = s.streams[i].pass[0] != 0;
+    o["name"] = st->streams[i].name;
+    o["url"] = st->streams[i].url;
+    o["user"] = st->streams[i].user;
+    o["hasPassword"] = st->streams[i].pass[0] != 0;
   }
   String out;
   serializeJson(doc, out);
+  free(st);
   sendJson(200, out);
 }
 
@@ -716,19 +729,26 @@ static void handleApiStreamsSave() {
     return;
   }
   int index = doc["index"].is<int>() ? doc["index"].as<int>() : -1;
-  Settings &s = readSettings();
-  int count = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  StreamStore *st = (StreamStore *)Config::allocStore(sizeof(StreamStore));
+  if (!st) {
+    sendJson(500, "{\"ok\":false,\"error\":\"out of memory\"}");
+    return;
+  }
+  Config::loadStreams(*st);
+  int count = st->streamCount > STREAM_MAX ? STREAM_MAX : st->streamCount;
   if (index < 0) {
     if (count >= STREAM_MAX) {
+      free(st);
       sendJson(409, "{\"ok\":false,\"error\":\"stream list is full\"}");
       return;
     }
     index = count++;
   } else if (index >= count) {
+    free(st);
     sendJson(404, "{\"ok\":false,\"error\":\"stream not found\"}");
     return;
   }
-  StreamSrc &x = s.streams[index];
+  StreamSrc &x = st->streams[index];
   String name = doc["name"] | "camera";
   String url = doc["url"].as<String>();
   String user = doc["user"] | "";
@@ -737,6 +757,7 @@ static void handleApiStreamsSave() {
   bool keepPassword = !passPresent || doc["keepPassword"].as<bool>();
   if (!url.length() || url.length() >= sizeof(x.url) || name.length() >= sizeof(x.name) ||
       user.length() >= sizeof(x.user) || pass.length() >= sizeof(x.pass)) {
+    free(st);
     sendJson(400, "{\"ok\":false,\"error\":\"invalid stream fields\"}");
     return;
   }
@@ -744,12 +765,14 @@ static void handleApiStreamsSave() {
   snprintf(x.url, sizeof(x.url), "%s", url.c_str());
   snprintf(x.user, sizeof(x.user), "%s", user.c_str());
   if (!keepPassword) snprintf(x.pass, sizeof(x.pass), "%s", pass.c_str());
-  s.streamCount = (uint8_t)count;
-  if (!persistSettings()) {
+  st->streamCount = (uint8_t)count;
+  bool stored = Config::saveStreams(*st);
+  free(st);
+  if (!stored) {
     sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
     return;
   }
-  if (apply_) apply_(s);
+  if (apply_) apply_(readSettings());
   sendJson(200, "{\"ok\":true,\"index\":" + String(index) + "}");
 }
 
@@ -762,36 +785,50 @@ static void handleApiStreamsDelete() {
     return;
   }
   int index = doc["index"].as<int>();
-  Settings &s = readSettings();
-  int count = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  StreamStore *st = (StreamStore *)Config::allocStore(sizeof(StreamStore));
+  if (!st) {
+    sendJson(500, "{\"ok\":false,\"error\":\"out of memory\"}");
+    return;
+  }
+  Config::loadStreams(*st);
+  int count = st->streamCount > STREAM_MAX ? STREAM_MAX : st->streamCount;
   if (index < 0 || index >= count) {
+    free(st);
     sendJson(404, "{\"ok\":false,\"error\":\"stream not found\"}");
     return;
   }
-  memmove(&s.streams[index], &s.streams[index + 1], (count - index - 1) * sizeof(StreamSrc));
-  s.streamCount = (uint8_t)(count - 1);
-  if (!persistSettings()) {
+  memmove(&st->streams[index], &st->streams[index + 1], (count - index - 1) * sizeof(StreamSrc));
+  st->streamCount = (uint8_t)(count - 1);
+  bool stored = Config::saveStreams(*st);
+  free(st);
+  if (!stored) {
     sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
     return;
   }
-  if (apply_) apply_(s);
+  if (apply_) apply_(readSettings());
   sendJson(200, "{\"ok\":true}");
 }
 
 // ---- news sources ------------------------------------------------------------------------
 static void handleApiNewsSourcesGet() {
   NetActivity::wifi();
-  const Settings &s = readSettings();
+  FeedStore *f = (FeedStore *)Config::allocStore(sizeof(FeedStore));
+  if (!f) {
+    sendJson(500, "{\"ok\":false,\"error\":\"out of memory\"}");
+    return;
+  }
+  Config::loadFeeds(*f);
   JsonDocument doc;
   JsonArray arr = doc["feeds"].to<JsonArray>();
-  int count = s.feedCount > FEED_MAX ? FEED_MAX : s.feedCount;
+  int count = f->feedCount > FEED_MAX ? FEED_MAX : f->feedCount;
   for (int i = 0; i < count; i++) {
     JsonObject o = arr.add<JsonObject>();
-    o["name"] = s.feeds[i].name;
-    o["url"] = s.feeds[i].url;
+    o["name"] = f->feeds[i].name;
+    o["url"] = f->feeds[i].url;
   }
   String out;
   serializeJson(doc, out);
+  free(f);
   sendJson(200, out);
 }
 
@@ -803,11 +840,10 @@ static void handleApiNewsSourcesPost() {
     sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
     return;
   }
-  Settings &s = readSettings();
-  // First pass: validate every entry. The live settings object is only touched when the
-  // whole list is good, so a bad entry cannot leave half a list in RAM.
-  char names[FEED_MAX][sizeof(s.feeds[0].name)];
-  char urls[FEED_MAX][sizeof(s.feeds[0].url)];
+  // First pass: validate every entry. The file is written only when the whole list is
+  // good, so a bad entry cannot leave half a list on the card.
+  char names[FEED_MAX][20];
+  char urls[FEED_MAX][100];
   uint8_t count = 0;
   for (JsonObject e : doc["feeds"].as<JsonArray>()) {
     if (count >= FEED_MAX) break;
@@ -821,16 +857,24 @@ static void handleApiNewsSourcesPost() {
     snprintf(urls[count], sizeof(urls[count]), "%s", url.c_str());
     count++;
   }
-  for (int i = 0; i < count; i++) {
-    snprintf(s.feeds[i].name, sizeof(s.feeds[i].name), "%s", names[i]);
-    snprintf(s.feeds[i].url, sizeof(s.feeds[i].url), "%s", urls[i]);
+  FeedStore *f = (FeedStore *)Config::allocStore(sizeof(FeedStore));
+  if (!f) {
+    sendJson(500, "{\"ok\":false,\"error\":\"out of memory\"}");
+    return;
   }
-  s.feedCount = count;
-  if (!persistSettings()) {
+  Config::loadFeeds(*f);
+  for (int i = 0; i < count; i++) {
+    snprintf(f->feeds[i].name, sizeof(f->feeds[i].name), "%s", names[i]);
+    snprintf(f->feeds[i].url, sizeof(f->feeds[i].url), "%s", urls[i]);
+  }
+  f->feedCount = count;
+  bool stored = Config::saveFeeds(*f);
+  free(f);
+  if (!stored) {
     sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
     return;
   }
-  if (apply_) apply_(s);
+  if (apply_) apply_(readSettings());
   sendJson(200, "{\"ok\":true,\"count\":" + String(count) + "}");
 }
 
@@ -1840,21 +1884,18 @@ static void handleApiSettingsPost() {
     return;
   }
   Settings &s = readSettings();
-  if (!Config::fromJson(doc.as<JsonObject>(), s, false)) {
+  if (!Config::applySystemJson(doc.as<JsonObject>(), s)) {
     // The document was refused: put the stored values back into RAM.
     settings.load();
     sendJson(400, "{\"ok\":false,\"error\":\"bad document\"}");
     return;
   }
-  Config::SaveResult stored = Config::save(s);
-  if (!stored.ok()) {
-    settings.load();
+  if (!persistSettings()) {
     sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
     return;
   }
   if (apply_) apply_(s);
-  sendJson(200, String("{\"ok\":true,\"flash\":") + (stored.flash ? "true" : "false") +
-                  ",\"sd\":" + (stored.sd ? "true" : "false") + "}");
+  sendJson(200, "{\"ok\":true}");
 }
 
 // Fast path for the levels only (face volume, brightness, MP3 volume): the values are
@@ -1889,7 +1930,7 @@ static void handleApiLevels() {
   // Apply first (the glass must react on this frame), then persist: the SD write can
   // take a few ms and must not delay the volume the user is dragging.
   if (levelsApply_) levelsApply_(s);
-  Config::save(s);
+  Config::saveSystem(s);
   sendJson(200, "{\"ok\":true}");
 }
 
@@ -2591,7 +2632,7 @@ static bool musicPlay(const String &path, int vol) {
   Settings &cfg = readSettings();
   if (vol >= 0) {
     cfg.mp3Volume = (uint8_t)constrain(vol, 0, 100);
-    Config::save(cfg);
+    Config::saveSystem(cfg);
   }
   if (codec_) codec_->setVolume(cfg.mp3Volume);
   // The album art is extracted inside the music task, not here: reading a
@@ -4328,7 +4369,7 @@ void WebService::setMusicVolume(uint8_t v) {
   if (v > 100) v = 100;
   Settings &s = readSettings();
   s.mp3Volume = v;
-  Config::save(s);
+  Config::saveSystem(s);
   if (gMusicPlaying && codec_) codec_->setVolume(v);
   Serial.printf("music: volume %u\n", (unsigned)v);
 }

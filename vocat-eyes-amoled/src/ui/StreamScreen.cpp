@@ -6,6 +6,7 @@
 
 #include "../../Config.h"
 #include "../media/CameraStream.h"
+#include "../app/Config.h"
 #include "UiKit.h"
 #include "UiTheme.h"
 
@@ -27,32 +28,49 @@ void hostOf(const char *url, char *out, int n) {
 }
 }  // namespace
 
+void StreamScreen::begin() {
+  // The camera list is loaded by open(): a page that is never opened keeps no store in
+  // RAM at all.
+  drawn_ = false;
+}
+
 void StreamScreen::open() {
   open_ = true;
   drawn_ = false;
   playing_ = false;
   scroll_ = 0;
-  if (!cfg_ || cursor_ >= cfg_->streamCount) cursor_ = 0;
+  // The camera list is needed now: one small read, kept in PSRAM while the page is open.
+  if (!streams_) {
+    streams_ = (StreamStore *)Config::allocStore(sizeof(StreamStore));
+    if (streams_) Config::loadStreams(*streams_);
+    else Serial.println("stream: out of memory for the list");
+  }
+  if (!streams_ || cursor_ >= streams_->streamCount) cursor_ = 0;
 }
 
 void StreamScreen::close() {
   if (playing_) stopPlay();
   open_ = false;
   drawn_ = false;
+  // The page is closed: the list is not needed until the next open.
+  if (streams_) {
+    free(streams_);
+    streams_ = nullptr;
+  }
 }
 
 void StreamScreen::select(int i) {
-  if (!cfg_ || i < 0 || i >= cfg_->streamCount) return;
+  if (!streams_ || i < 0 || i >= streams_->streamCount) return;
   cursor_ = i;
   dErr_ = false;
   drawn_ = false;
 }
 
 void StreamScreen::move(int d) {
-  if (!cfg_ || cfg_->streamCount == 0) return;
+  if (!streams_ || streams_->streamCount == 0) return;
   int i = cursor_ + (d > 0 ? 1 : -1);
   if (i < 0) i = 0;
-  if (i >= cfg_->streamCount) i = cfg_->streamCount - 1;
+  if (i >= streams_->streamCount) i = streams_->streamCount - 1;
   if (i == cursor_) return;
   cursor_ = i;
   dErr_ = false;
@@ -60,8 +78,8 @@ void StreamScreen::move(int d) {
 }
 
 void StreamScreen::play() {
-  if (!cfg_ || cursor_ < 0 || cursor_ >= cfg_->streamCount) return;
-  const StreamSrc &s = cfg_->streams[cursor_];
+  if (!streams_ || cursor_ < 0 || cursor_ >= streams_->streamCount) return;
+  const StreamSrc &s = streams_->streams[cursor_];
   if (CameraStream::start(s.url, s.user, s.pass)) {
     playing_ = true;
     touchStarted_ = true;  // the press that started it must not stop it
@@ -87,8 +105,8 @@ void StreamScreen::stopPlay() {
 }
 
 int StreamScreen::rowAt(float y) {
-  if (!cfg_) return -1;
-  for (int i = scroll_; i < cfg_->streamCount; i++) {
+  if (!streams_) return -1;
+  for (int i = scroll_; i < streams_->streamCount; i++) {
     float y0 = kTop + (i - scroll_) * kPitch;
     if (y >= y0 && y < y0 + kRowH) return i;
   }
@@ -169,7 +187,7 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
   if (drawn_) return;
   drawn_ = true;
   UiKit::beginPage(c);
-  int n = cfg_ ? cfg_->streamCount : 0;
+  int n = streams_ ? streams_->streamCount : 0;
   char right[12];
   snprintf(right, sizeof(right), "%d", n);
   UiKit::header(c, "CAMERA", right);
@@ -180,7 +198,7 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
   }
   if (!n) {
     c.textCentered(UiTheme::W * 0.5f, 10.0f, "nessuno stream", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-    c.textCentered(UiTheme::W * 0.5f, 22.0f, "in config.json", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
+    c.textCentered(UiTheme::W * 0.5f, 22.0f, "in /streams.json", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
   } else {
     // Keep the cursor visible: scroll the list so the selected row is on screen.
     if (cursor_ < scroll_) scroll_ = cursor_;
@@ -190,8 +208,8 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
       float y = kTop + (i - scroll_) * kPitch;
       bool sel = (i == cursor_);
       char host[40];
-      hostOf(cfg_->streams[i].url, host, sizeof(host));
-      UiKit::listRow(c, UiTheme::MARGIN, y, UiTheme::W - 2 * UiTheme::MARGIN, kRowH, cfg_->streams[i].name,
+      hostOf(streams_->streams[i].url, host, sizeof(host));
+      UiKit::listRow(c, UiTheme::MARGIN, y, UiTheme::W - 2 * UiTheme::MARGIN, kRowH, streams_->streams[i].name,
                      host, sel, UiKit::ICON_NONE, UiTheme::MUTED);
     }
   }

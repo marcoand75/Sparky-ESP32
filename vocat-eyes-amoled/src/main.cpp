@@ -1183,8 +1183,8 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   Serial.printf("heap: %u before net\n", (unsigned)ESP.getFreeHeap());
   Net::begin(&settings);  // the network service: list and last-used come from the settings
-  newsScreen.begin(&settings);  // the sources of the news page are settings too
-  streamScreen.begin(&settings);  // the cameras of the stream page as well
+  newsScreen.begin();  // the sources are read from /feeds.json when the page opens
+  streamScreen.begin();  // the cameras are read from /streams.json when the page opens
   // The player is wired here; the decoder task is created on the first play, not at boot:
   // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
   Serial.printf("heap: %u after audio\n", (unsigned)ESP.getFreeHeap());

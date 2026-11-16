@@ -31,7 +31,7 @@ class NewsScreen {
     char src[12];
   };
 
-  void begin(const Settings *cfg);
+  void begin();
   void open();
   void invalidate() { drawn_ = false; }
   void close();
@@ -61,7 +61,10 @@ class NewsScreen {
   int pageRows() const { return 5; }
   int rowAt(float y) const;
 
-  const Settings *cfg_ = nullptr;
+  // The sources (/feeds.json), loaded in PSRAM when the page opens and freed when it
+  // closes: while the page is closed the fetch reads the file into its own temporary
+  // store, so nothing stays in RAM for a page nobody is looking at.
+  FeedStore *feeds_ = nullptr;
   Item *items_ = nullptr;  // PSRAM
   mutable SemaphoreHandle_t mtx_ = nullptr;
   int count_ = 0;

@@ -24,7 +24,6 @@ const int Settings::IDLE_OFF_COUNT = 5;
 // /config.json ("feeds": [{"name":"…","url":"…"}]).
 const char *const Settings::DEFAULT_FEED_NAME = "Hacker News";
 const char *const Settings::DEFAULT_FEED_URL = "https://hnrss.org/frontpage";
-uint32_t Settings::sVersion_ = 0;
 
 #ifdef EMULATOR
 void Settings::load() {
@@ -32,30 +31,21 @@ void Settings::load() {
   wakeWord = WAKE_WORD != 0;
   for (int i = 0; i < VOICE_COUNT; i++)
     if (!strcmp(VOICES[i], GEMINI_VOICE)) voice = (uint8_t)i;
-  snprintf(feeds[0].name, sizeof(feeds[0].name), "%s", DEFAULT_FEED_NAME);
-  snprintf(feeds[0].url, sizeof(feeds[0].url), "%s", DEFAULT_FEED_URL);
-  feedCount = 1;
 }
 void Settings::save() const { Serial.println("settings: saved (emulator: in memory only)"); }
 #else
-#include <Preferences.h>
-
 void Settings::load() {
-  // Back to the compiled defaults first: Config::load() overlays NVS and the SD on top
+  // Back to the compiled defaults first: Config::loadSystem() overlays /system.json on top
   // of what it is given, so without this a second load (the web settings reload) would
-  // keep the previous values for every key that is missing from both stores.
+  // keep the previous values for every key that is missing from the file.
   *this = Settings();
-  Config::load(*this);
-  // At least one news source: a fresh card (or a file without "feeds") starts on
-  // Hacker News. The list is then editable in /config.json.
-  if (feedCount == 0) {
-    snprintf(feeds[0].name, sizeof(feeds[0].name), "%s", DEFAULT_FEED_NAME);
-    snprintf(feeds[0].url, sizeof(feeds[0].url), "%s", DEFAULT_FEED_URL);
-    feedCount = 1;
-  }
+  // One-time: the previous firmware kept everything in a single file (or in a single
+  // binary blob); it is split into the four JSON files before the system group is read.
+  Config::migrateLegacy();
+  Config::loadSystem(*this);
 }
 
-void Settings::save() const { Config::save(*this); }
+void Settings::save() const { Config::saveSystem(*this); }
 #endif
 
 // ---- the screen ---------------------------------------------------------------------------

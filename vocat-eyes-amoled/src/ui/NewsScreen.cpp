@@ -12,6 +12,7 @@
 
 #include "../net/Net.h"
 #include "NetActivity.h"
+#include "../app/Config.h"
 #include "UiKit.h"
 #include "UiTheme.h"
 
@@ -349,8 +350,7 @@ int parseFeed(const char *b, size_t len, const char *src, NewsScreen::Item *out,
 }  // namespace
 
 // ---- lifecycle ----------------------------------------------------------------------
-void NewsScreen::begin(const Settings *cfg) {
-  cfg_ = cfg;
+void NewsScreen::begin() {
   if (!mtx_) mtx_ = xSemaphoreCreateMutex();
   // The list lives in PSRAM: 2.4 KB of internal DRAM is too much for a list that is
   // read a few times a day, and the internal heap is what the TLS handshake needs.
@@ -373,6 +373,12 @@ void NewsScreen::open() {
   drawn_ = false;
   cursor_ = 0;
   scroll_ = 0;
+  // The sources are needed now: one small read, kept in PSRAM while the page is open.
+  if (!feeds_) {
+    feeds_ = (FeedStore *)Config::allocStore(sizeof(FeedStore));
+    if (feeds_) Config::loadFeeds(*feeds_);
+    else Serial.println("news: out of memory for the sources");
+  }
   // Fresh on open when the list is old (or empty): the page is written when it is read.
   lockState();
   bool stale = count_ == 0 || (uint32_t)(millis() - fetchedAt_) > REFRESH_MS;
@@ -383,6 +389,11 @@ void NewsScreen::open() {
 void NewsScreen::close() {
   open_ = false;
   drawn_ = false;
+  // The page is closed: the sources are not needed until the next open.
+  if (feeds_) {
+    free(feeds_);
+    feeds_ = nullptr;
+  }
 }
 
 void NewsScreen::requestRefresh() {
@@ -437,8 +448,14 @@ void NewsScreen::fetchAll() {
   int n = 0;
   bool any = false;
   char err[40] = {0};
-  int feeds = cfg_ ? (int)cfg_->feedCount : 0;
-  if (feeds == 0) snprintf(err, sizeof(err), "nessuna sorgente");
+// The sources: the page keeps them in PSRAM while it is open, but the fetch runs in its
+  // own task and the page can be closed while it is running. The task therefore works on
+  // its own copy, read from the small file: close() can free the page's store without any
+  // risk of the fetch reading freed memory.
+  FeedStore local;
+  Config::loadFeeds(local);
+  const int feedCount = local.feedCount;
+  if (feedCount == 0) snprintf(err, sizeof(err), "nessuna sorgente");
   // The scratch list is in PSRAM too: the static one would be 2.4 KB of internal DRAM.
   Item *tmp = (Item *)heap_caps_malloc(sizeof(Item) * MAX_ITEMS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!tmp) tmp = (Item *)malloc(sizeof(Item) * MAX_ITEMS);
@@ -450,17 +467,17 @@ void NewsScreen::fetchAll() {
     unlockState();
     return;
   }
-  for (int f = 0; f < feeds && n < MAX_ITEMS; f++) {
+  for (int f = 0; f < feedCount && n < MAX_ITEMS; f++) {
     HttpResult r;
-    bool ok = httpGet(cfg_->feeds[f].url, r) && r.code >= 200 && r.code < 300 && r.len > 32;
-    Serial.printf("news: %s -> code %d, %u bytes\n", cfg_->feeds[f].name, r.code, (unsigned)r.len);
+    bool ok = httpGet(local.feeds[f].url, r) && r.code >= 200 && r.code < 300 && r.len > 32;
+    Serial.printf("news: %s -> code %d, %u bytes\n", local.feeds[f].name, r.code, (unsigned)r.len);
     if (!ok) {
-      if (!err[0]) snprintf(err, sizeof(err), "errore %s", cfg_->feeds[f].name);
+      if (!err[0]) snprintf(err, sizeof(err), "errore %s", local.feeds[f].name);
       if (r.base) free(r.base);
       continue;
     }
     any = true;
-    n = parseFeed(r.body, r.len, cfg_->feeds[f].name, tmp, n, MAX_ITEMS - n);
+    n = parseFeed(r.body, r.len, local.feeds[f].name, tmp, n, MAX_ITEMS - n);
     free(r.base);
   }
   // The publish: the readers (the glass and the web) see the old list or the new one,
@@ -588,7 +605,7 @@ void NewsScreen::draw(Canvas &c, uint32_t nowMs) {
     snprintf(st, sizeof(st), "%s", err);
   } else {
     int age = fetched ? (int)((nowMs - fetched) / 60000UL) : 0;
-    int feeds = cfg_ ? (int)cfg_->feedCount : 0;
+    int feeds = feeds_ ? (int)feeds_->feedCount : 0;
     // Plain ASCII: the middle dot and the other typographic characters are not in the
     // 5x7 font (they used to print as "??").
     snprintf(st, sizeof(st), "%d %s - %dm", feeds, feeds == 1 ? "sorgente" : "sorgenti", age);

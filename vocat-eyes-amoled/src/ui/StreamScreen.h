@@ -12,7 +12,7 @@
 
 class StreamScreen {
  public:
-  void begin(const Settings *cfg) { cfg_ = cfg; }
+  void begin();
   void open();
   void invalidate() { drawn_ = false; }
   void close();
@@ -30,7 +30,9 @@ class StreamScreen {
  private:
   int rowAt(float y);
 
-  const Settings *cfg_ = nullptr;
+  // The camera list (/streams.json) in PSRAM: loaded when the page opens, freed when it
+  // closes. A page nobody is looking at keeps no list in RAM.
+  StreamStore *streams_ = nullptr;
   bool open_ = false;
   bool drawn_ = false;
   bool playing_ = false;

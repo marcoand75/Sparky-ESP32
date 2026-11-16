@@ -44,11 +44,14 @@ struct State {
   int scanCount = 0;
   NetAp scanNets[20];
 
-  // the saved list (the connectivity page)
-  uint8_t savedN = 0;
-  SavedNet saved[NET_MAX];
-  uint8_t cand = 0;         // which entry is being tried right now
-  Settings *cfg = nullptr;  // the firmware settings: the list is persisted there
+  // The Wi-Fi group (/wifi.json): Net needs the credentials to join a network, so this is
+  // the one list that stays in RAM for as long as the network service runs. The working
+  // arrays are views of it: there is no second copy.
+  NetworkStore wifi;
+  SavedNet (&saved)[NET_MAX] = wifi.networks;  // the working view of the list
+  uint8_t &savedN = wifi.networkCount;         // ... and of its count
+  uint8_t cand = 0;                            // which entry is being tried right now
+  Settings *cfg = nullptr;  // the system settings (wifiSleep, applied without a reboot)
 };
 
 State S;
@@ -95,21 +98,17 @@ const char *reasonText(uint8_t r) {
 }  // namespace
 
 // ---- lifecycle ----------------------------------------------------------------------
-// The list and "the last one that worked" are part of the settings: they are written to
-// /config.json (the same file as the volume), not to a private NVS key any more.
-static Config::SaveResult saveList() {
-  if (!S.cfg) return {};
-  S.cfg->networkCount = S.savedN;
-  for (int i = 0; i < S.savedN; i++) S.cfg->networks[i] = S.saved[i];
-  Config::SaveResult result = Config::save(*S.cfg);
-  Serial.printf("net: list saved (%u networks, flash=%s, SD=%s)\n", (unsigned)S.savedN,
-                result.flash ? "yes" : "no", result.sd ? "yes" : "no");
-  return result;
+// The list and "the last one that worked" live in /wifi.json: one small file, written
+// only when the list really changes (a volume change must not rewrite it).
+static bool saveList() {
+  bool ok = Config::saveWifi(S.wifi);
+  Serial.printf("net: list saved (%u networks, %s)\n", (unsigned)S.savedN, ok ? "ok" : "FAILED");
+  return ok;
 }
 
 static void rememberLast(const char *ssid) {
-  if (!S.cfg || !ssid || !ssid[0]) return;
-  snprintf(S.cfg->wifiLast, sizeof(S.cfg->wifiLast), "%s", ssid);
+  if (!ssid || !ssid[0]) return;
+  snprintf(S.wifi.wifiLast, sizeof(S.wifi.wifiLast), "%s", ssid);
 }
 
 static void useCandidate(uint8_t i) {
@@ -129,14 +128,10 @@ static void hopToNext() {
 
 void begin(Settings *cfg) {
   S.cfg = cfg;
-  S.savedN = 0;
-  if (cfg && cfg->networkCount) {
-    S.savedN = cfg->networkCount > NET_MAX ? NET_MAX : cfg->networkCount;
-    for (int i = 0; i < S.savedN; i++) S.saved[i] = cfg->networks[i];
-  }
-  // Migration from the previous firmware: the active network was in the NVS "wifi" key
-  // and the list in "wifi"/"s0..s7". Those keys are read once and written into the
-  // config, which then becomes the only home of the credentials.
+  Config::migrateLegacy();  // one-time: the old single config file -> the four JSON files
+  Config::loadWifi(S.wifi);
+  // Migration from the oldest firmware: the active network was in the NVS "wifi" key and
+  // the list in "wifi"/"s0..s7". Those keys are read once and written into /wifi.json.
   if (S.savedN == 0) {
     Preferences p;
     if (p.begin("wifi", true)) {
@@ -164,17 +159,17 @@ void begin(Settings *cfg) {
       }
       p.end();
     }
-    if (S.savedN && S.cfg) {
+    if (S.savedN) {
       Serial.printf("net: migrated %u networks from the NVS\n", (unsigned)S.savedN);
       saveList();
     }
   }
-  // Start from the one that connected last (the "wifiLast" of the config), then the
+  // Start from the one that connected last (the "wifiLast" of /wifi.json), then the
   // others in file order.
   S.cand = 0;
-  if (cfg && cfg->wifiLast[0])
+  if (S.wifi.wifiLast[0])
     for (int i = 0; i < S.savedN; i++)
-      if (!strcmp(S.saved[i].ssid, cfg->wifiLast)) {
+      if (!strcmp(S.saved[i].ssid, S.wifi.wifiLast)) {
         S.cand = (uint8_t)i;
         break;
       }
@@ -206,13 +201,13 @@ NetworkForgetResult forgetSaved(const char *ssid) {
   if (index < 0) return NetworkForgetResult::NotFound;
 
   bool wasCurrent = !strcmp(S.ssid, ssid);
-  bool wasLast = S.cfg && !strcmp(S.cfg->wifiLast, ssid);
+  bool wasLast = !strcmp(S.wifi.wifiLast, ssid);
   memmove(&S.saved[index], &S.saved[index + 1], (S.savedN - index - 1) * sizeof(SavedNet));
   S.savedN--;
   if (S.cand > index) S.cand--;
-  if (wasLast && S.cfg) S.cfg->wifiLast[0] = 0;
+  if (wasLast) S.wifi.wifiLast[0] = 0;
 
-  Config::SaveResult stored = saveList();
+  bool stored = saveList();
   if (wasCurrent) {
     S.ssid[0] = 0;
     S.pass[0] = 0;
@@ -232,9 +227,9 @@ NetworkForgetResult forgetSaved(const char *ssid) {
     S.cand = S.savedN - 1;
     useCandidate(S.cand);
   }
-  Serial.printf("net: forgot '%s' (%u left, flash=%s, SD=%s)\n", ssid, (unsigned)S.savedN,
-                stored.flash ? "yes" : "no", stored.sd ? "yes" : "no");
-  return stored.ok() ? NetworkForgetResult::Removed : NetworkForgetResult::StorageFailed;
+  Serial.printf("net: forgot '%s' (%u left, %s)\n", ssid, (unsigned)S.savedN,
+                stored ? "saved" : "FAILED");
+  return stored ? NetworkForgetResult::Removed : NetworkForgetResult::StorageFailed;
 }
 
 static NetworkSaveResult upsertNetwork(const char *ssid, const char *pass, bool keepPassword,
@@ -265,8 +260,8 @@ static NetworkSaveResult upsertNetwork(const char *ssid, const char *pass, bool 
     snprintf(S.ssid, sizeof(S.ssid), "%s", ssid);
     snprintf(S.pass, sizeof(S.pass), "%s", S.saved[slot].pass);
   }
-  if (S.cfg && oldSsid && oldSsid[0] && !strcmp(S.cfg->wifiLast, oldSsid))
-    snprintf(S.cfg->wifiLast, sizeof(S.cfg->wifiLast), "%s", ssid);
+  if (oldSsid && oldSsid[0] && !strcmp(S.wifi.wifiLast, oldSsid))
+    snprintf(S.wifi.wifiLast, sizeof(S.wifi.wifiLast), "%s", ssid);
   return created ? NetworkSaveResult::Created : NetworkSaveResult::Updated;
 }
 
@@ -274,10 +269,10 @@ NetworkSaveResult saveNetwork(const char *ssid, const char *pass, bool keepPassw
                               const char *oldSsid) {
   NetworkSaveResult changed = upsertNetwork(ssid, pass, keepPassword, oldSsid);
   if (changed == NetworkSaveResult::Invalid || changed == NetworkSaveResult::Full) return changed;
-  Config::SaveResult stored = saveList();
-  Serial.printf("net: saved '%s' (%u in the list, flash=%s, SD=%s)\n", ssid, (unsigned)S.savedN,
-                stored.flash ? "yes" : "no", stored.sd ? "yes" : "no");
-  return stored.ok() ? changed : NetworkSaveResult::StorageFailed;
+  bool stored = saveList();
+  Serial.printf("net: saved '%s' (%u in the list, %s)\n", ssid, (unsigned)S.savedN,
+                stored ? "saved" : "FAILED");
+  return stored ? changed : NetworkSaveResult::StorageFailed;
 }
 
 NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
@@ -289,7 +284,7 @@ NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
     return changed;
   }
   rememberLast(ssid);
-  Config::SaveResult stored = saveList();
+  bool stored = saveList();
   int index = savedIndex(ssid);
   if (index >= 0) useCandidate((uint8_t)index);
   // A new network: start over, from the scan, right away.
@@ -299,7 +294,7 @@ NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
   S.nextTryMs = 0;
   setState(NetState::SCANNING, millis());
   Serial.printf("net: joining '%s'\n", S.ssid);
-  return stored.ok() ? changed : NetworkSaveResult::StorageFailed;
+  return stored ? changed : NetworkSaveResult::StorageFailed;
 }
 
 void retry() {
@@ -312,28 +307,36 @@ void retry() {
   Serial.println("net: retry");
 }
 
-// Called when the web saved a new configuration: the network list and "wifiLast" are
-// settings, so they may have changed under our feet. Nothing restarts unless the list
-// or the last-used network really differs (a volume change must not drop the link).
+// Called when the web saved a new configuration: the Wi-Fi group may have changed under
+// our feet. The file is read into a temporary store (PSRAM), compared with the live one
+// and then freed: nothing restarts unless the list or the last-used network really differs
+// (a volume change must not drop the link).
 void reloadFromSettings() {
-  if (!S.cfg) return;
-  // The radio preference is a setting too: apply it without waiting for a reboot.
-  if (S.started) WiFi.setSleep(S.cfg->wifiSleep);
-  uint8_t n = S.cfg->networkCount > NET_MAX ? NET_MAX : S.cfg->networkCount;
+  NetworkStore *fresh = (NetworkStore *)Config::allocStore(sizeof(NetworkStore));
+  if (!fresh) {
+    Serial.println("net: reload failed (out of memory)");
+    return;
+  }
+  Config::loadWifi(*fresh);
+  // The radio preference is a system setting: apply it without waiting for a reboot.
+  if (S.started && S.cfg) WiFi.setSleep(S.cfg->wifiSleep);
+  uint8_t n = fresh->networkCount > NET_MAX ? NET_MAX : fresh->networkCount;
   bool same = (n == S.savedN);
   for (int i = 0; same && i < n; i++)
-    same = !strcmp(S.saved[i].ssid, S.cfg->networks[i].ssid) && !strcmp(S.saved[i].pass, S.cfg->networks[i].pass);
+    same = !strcmp(S.saved[i].ssid, fresh->networks[i].ssid) && !strcmp(S.saved[i].pass, fresh->networks[i].pass);
   if (!same) {
     S.savedN = 0;
-    for (int i = 0; i < n; i++) S.saved[S.savedN++] = S.cfg->networks[i];
+    for (int i = 0; i < n; i++) S.saved[S.savedN++] = fresh->networks[i];
   }
   uint8_t want = 0;
-  if (S.cfg->wifiLast[0])
+  if (fresh->wifiLast[0])
     for (int i = 0; i < S.savedN; i++)
-      if (!strcmp(S.saved[i].ssid, S.cfg->wifiLast)) {
+      if (!strcmp(S.saved[i].ssid, fresh->wifiLast)) {
         want = (uint8_t)i;
         break;
       }
+  snprintf(S.wifi.wifiLast, sizeof(S.wifi.wifiLast), "%s", fresh->wifiLast);
+  free(fresh);
   uint8_t prevCand = S.cand;
   if (S.savedN) useCandidate(want);
   bool restart = !same || prevCand != S.cand || !S.ssid[0];
@@ -357,11 +360,9 @@ void clearCredentials() {  // Forget everything: the list is part of the setting
   // rewritten (an empty "networks" array, no "wifiLast").
   S.savedN = 0;
   S.cand = 0;
-  if (S.cfg) {
-    S.cfg->networkCount = 0;
-    S.cfg->wifiLast[0] = 0;
-    Config::save(*S.cfg);
-  }
+  S.savedN = 0;
+  S.wifi.wifiLast[0] = 0;
+  saveList();
   S.ssid[0] = 0;
   S.pass[0] = 0;
   stopRadio();

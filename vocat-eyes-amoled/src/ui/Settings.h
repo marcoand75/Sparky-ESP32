@@ -1,7 +1,16 @@
-// Settings on the glass: volume, brightness, Gemini's voice, Wi-Fi, the wake word, the
-// sounds of the face, whether the robot does things on its own, and how long a silence
-// ends a conversation. Opened with a tap on the clock screen; a long press (or 30 s
-// without touching) closes it and saves everything in the flash (NVS).
+// The settings of the robot: what is in RAM and what is on the SD card.
+//
+// They are split in four small JSON files, one per group, so that a change writes only the
+// group it belongs to (a few hundred bytes) instead of a single 4.3 KB document:
+//
+//   /system.json   the scalars and the switches (always in RAM: the loop needs them)
+//   /wifi.json     the saved networks (Net owns one: it needs it to join a network)
+//   /feeds.json    the news sources (loaded when the News page opens, freed when it closes)
+//   /streams.json  the cameras (loaded when the Stream page opens, freed when it closes)
+//
+// The groups that are not in use are not in RAM at all: the pages and the web handlers
+// allocate a store only while they need it and free it afterwards, so the internal heap
+// stays free and unfragmented.
 #ifndef UI_SETTINGS_H
 #define UI_SETTINGS_H
 
@@ -10,24 +19,38 @@
 #include "../brain/Sensors.h"
 #include "../core/Canvas.h"
 
-// One Wi-Fi network the robot may join. The list lives in /config.json (like every other
-// setting): the user can add a network from a PC by editing the file, and the robot tries
-// them in order until one answers.
+// One Wi-Fi network the robot may join. The list lives in /wifi.json: the user can add a
+// network from a PC by editing the file, and the robot tries them in order until one
+// answers.
 struct SavedNet {
   char ssid[33] = {0};
   char pass[65] = {0};
 };
 constexpr int NET_MAX = 8;
 
-// One news source of the News page ("feeds" in /config.json): a name and an RSS/Atom URL.
+// The Wi-Fi list as it is stored in /wifi.json. Net owns one for as long as it runs: it
+// needs the credentials to join a network, so this is a group that is really in use.
+struct NetworkStore {
+  SavedNet networks[NET_MAX];
+  uint8_t networkCount = 0;
+  char wifiLast[33] = {0};
+};
+
+// One news source of the News page ("feeds" in /feeds.json): a name and an RSS/Atom URL.
 struct FeedSrc {
   char name[20] = {0};
   char url[100] = {0};
 };
 constexpr int FEED_MAX = 4;
 
+// The news sources, loaded when the News page is opened and freed when it is closed.
+struct FeedStore {
+  FeedSrc feeds[FEED_MAX];
+  uint8_t feedCount = 0;
+};
+
 // One camera stream the Stream page can open: an MJPEG stream or a JPEG snapshot URL,
-// with optional HTTP basic credentials. Stored in /config.json like every other setting.
+// with optional HTTP basic credentials. Stored in /streams.json.
 struct StreamSrc {
   char name[20] = {0};
   char url[110] = {0};
@@ -36,8 +59,16 @@ struct StreamSrc {
 };
 constexpr int STREAM_MAX = 16;
 
+// The camera list, loaded when the Stream page (or a web handler) needs it.
+struct StreamStore {
+  StreamSrc streams[STREAM_MAX];
+  uint8_t streamCount = 0;
+};
+
+// The scalars and the switches: the only group that is always in RAM, because the loop, the
+// face, the audio and the screens read them on every frame. It costs ~40 bytes.
 struct Settings {
-  // The initialisers below are the defaults: Config::load() starts from a fresh
+  // The initialisers below are the defaults: Config::loadSystem() starts from a fresh
   // Settings and overlays what was saved, so a missing key falls back to these.
   uint8_t volume = SPEAKER_VOLUME;  // 0..100 - the face and its sounds (codec DAC)
   uint8_t brightness = 100;         // 20..100 %
@@ -73,19 +104,6 @@ struct Settings {
   bool statusPower = true;     // a leaf while the robot is in low power
   bool micAlways = false;      // the microphone icon on the home even when idle
 
-  // ---- the things that are lists, not scalars -------------------------------------
-  // The Wi-Fi networks are part of the same file: "networks" in /config.json. The one
-  // that connected last is remembered in "wifiLast" and tried first at the next boot.
-  SavedNet networks[NET_MAX];
-  uint8_t networkCount = 0;
-  char wifiLast[33] = {0};
-  // The news sources of the News page ("feeds").
-  FeedSrc feeds[FEED_MAX];
-  uint8_t feedCount = 0;
-  // The camera streams of the Stream page ("streams").
-  StreamSrc streams[STREAM_MAX];
-  uint8_t streamCount = 0;
-
   static const char *const VOICES[];
   static const int VOICE_COUNT;
   static const uint8_t TALK_END_S[];
@@ -101,17 +119,10 @@ struct Settings {
   uint32_t talkEndMs() const { return TALK_END_S[talkEnd % TALK_END_COUNT] * 1000UL; }
   uint32_t idleDimMs() const { return (uint32_t)IDLE_DIM_MIN[idleDim % IDLE_DIM_COUNT] * 60000UL; }
   uint32_t idleOffMs() const { return (uint32_t)IDLE_OFF_MIN[idleOff % IDLE_OFF_COUNT] * 60000UL; }
-  void load();  // defaults from Config.h, then what was saved
-  // Persists through Config (NVS cache + /config.json on the SD). Config is the only
-  // writer: this is a thin alias so the call sites keep reading naturally.
+  void load();  // defaults, then /system.json
+  // Persists through Config (/system.json). Config is the only writer: this is a thin
+  // alias so the call sites keep reading naturally.
   void save() const;
-  // Bumped by Config::save(): consumers that cache the settings in RAM (the web
-  // service) compare it and re-read NVS only when it changed.
-  static void touch() { sVersion_++; }
-  static uint32_t version() { return sVersion_; }
-
- private:
-  static uint32_t sVersion_;
 };
 
 class SettingsScreen {
@@ -119,8 +130,7 @@ class SettingsScreen {
   enum Item : uint8_t {
     VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, BLE, DIM, SCREEN_OFF,
     ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, ITEM_COUNT
-  };
-  // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
+  };  // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);
 
   void begin(Settings *settings, ChangeFn onChange) {
