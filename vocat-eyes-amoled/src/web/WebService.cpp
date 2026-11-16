@@ -3770,14 +3770,16 @@ static void jsonStr(const String &j, const char *key, char *out, size_t n) {
   out[o] = 0;
 }
 
+static char gVoiceDiag[180] = {0};  // the last streaming attempt, for /api/voice/status
+
 // The streaming core of the voice answers: the body is consumed in 512-byte blocks, the
 // base64 is decoded on the fly, the WAV header is parsed on the first bytes and the PCM is
 // pushed to the player as it arrives: the memory stays constant whatever the length of the
 // answer (a 5 s reply is ~290 KB of WAV, ~390 KB as base64).
 // Returns 1 = audio played, 0 = a small JSON (copied into jsonOut), -1 = error.
-static int streamVoiceBody(Client *wc, bool b64, char *jsonOut, size_t jsonOutSize, char *chatId,
-                           size_t chatIdSize, char *userText, size_t userTextSize, char *asstText,
-                           size_t asstTextSize) {
+static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, size_t jsonOutSize,
+                           char *chatId, size_t chatIdSize, char *userText, size_t userTextSize,
+                           char *asstText, size_t asstTextSize) {
   String pre;
   int state = 0;  // 0 = prefix (the JSON), 1 = base64, 2 = small JSON
   uint32_t acc = 0;
@@ -3790,7 +3792,13 @@ static int streamVoiceBody(Client *wc, bool b64, char *jsonOut, size_t jsonOutSi
   uint8_t pcmBuf[8192];
   size_t pcmN = 0;
   uint8_t rbuf[512];
-  uint32_t tEnd = millis() + 180000;
+  // The chunked framing ([size]\r\n[data]\r\n...): Kestrel sends the audio this way and the
+  // chunks split the JSON in the middle ("audioBase64": is cut in two by a chunk boundary),
+// so the body is dechunked BEFORE looking for the marker.
+  String sz;
+  size_t need = 0, got = 0;
+  int chState = 0;  // 0 = size line, 1 = data, 2 = the CR of the data, 3 = the LF of the size
+  uint32_t tEnd = millis() + 240000;
   while (millis() < tEnd && state != 2) {
     int n = wc->read(rbuf, sizeof(rbuf));
     if (n <= 0) {
@@ -3800,9 +3808,45 @@ static int streamVoiceBody(Client *wc, bool b64, char *jsonOut, size_t jsonOutSi
     }
     for (int k = 0; k < n; k++) {
       char ch = (char)rbuf[k];
+      if (chunked) {
+        if (chState == 0) {
+          if (ch == '\r') {
+            chState = 3;
+            continue;
+          }
+          if (sz.length() < 8) sz += ch;
+          continue;
+        }
+        if (chState == 3) {
+          if (ch != '\n') continue;
+          need = (size_t)strtoul(sz.c_str(), nullptr, 16);
+          sz = "";
+          got = 0;
+          if (need == 0) {  // the last chunk
+            wc->stop();
+            break;
+          }
+          chState = 1;
+          continue;
+        }
+        if (chState == 1) {
+          if (got >= need) {  // the data is complete: skip its CRLF
+            chState = 2;
+            continue;
+          }
+          got++;
+          if (got > need) continue;
+        } else if (chState == 2) {
+          if (ch == '\n') {
+            chState = 0;
+            sz = "";
+          }
+          continue;
+        }
+      }
       if (state == 0) {
         pre += ch;
-        if (pre.indexOf("\"audioBase64\":\"") >= 0) {
+        if (strstr(pre.c_str(), "\"audioBase64\":\"") != nullptr) {
           // The JSON prefix holds the texts: keep them for the bubbles.
           if (chatId) jsonStr(pre, "chatId", chatId, chatIdSize);
           if (userText) jsonStr(pre, "userText", userText, userTextSize);
@@ -3871,6 +3915,7 @@ static int streamVoiceBody(Client *wc, bool b64, char *jsonOut, size_t jsonOutSi
         vTaskDelay(pdMS_TO_TICKS(150));
       }
     }
+    if (chunked && need == 0 && chState == 3) break;  // the last chunk
   }
   if (pcm && pcmN >= 2) {
     size_t chunk = pcmN / 2;
@@ -3951,13 +3996,17 @@ static int ttsStream(const String &base, const String &path, const String &paylo
     else snprintf(gVoice.err, sizeof(gVoice.err), "tts http %d", code);
     return -1;
   }
+  Serial.printf("voice: http %d, %u byte di header, chunked %u, len %u\n", code, (unsigned)hdr.length(),
+                (unsigned)(hdr.indexOf("chunked") >= 0), (unsigned)(hdr.indexOf("Content-Length") >= 0));
   if (code != 200) {
     wc->stop();
     snprintf(gVoice.err, sizeof(gVoice.err), "tts http %d", code);
     return -1;
   }
   gVoice.json[0] = 0;
-  return streamVoiceBody(wc, b64, gVoice.json, sizeof(gVoice.json), nullptr, 0, nullptr, 0, nullptr, 0);
+  bool chunked = hdr.indexOf("chunked") >= 0;
+  return streamVoiceBody(wc, b64, chunked, gVoice.json, sizeof(gVoice.json), nullptr, 0, nullptr, 0,
+                         nullptr, 0);
 }
 
 // ---- the voice chat: audio -> STT -> LLM (with the history) -> TTS, in one call ---------
@@ -4028,8 +4077,10 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
     return -1;
   }
   gVoice.json[0] = 0;
-  return streamVoiceBody(wc, true, gVoice.json, sizeof(gVoice.json), gVoice.chatId, sizeof(gVoice.chatId),
-                         gVoice.heard, sizeof(gVoice.heard), gChat.text, sizeof(gChat.text));
+  bool chunked = hdr.indexOf("chunked") >= 0;
+  return streamVoiceBody(wc, true, chunked, gVoice.json, sizeof(gVoice.json), gVoice.chatId,
+                         sizeof(gVoice.chatId), gVoice.heard, sizeof(gVoice.heard), gChat.text,
+                         sizeof(gChat.text));
 }
 
 static void voiceTtsTask(void *) {
@@ -4139,7 +4190,8 @@ String speak = gVoice.text;
   req["text"] = speak;
   req["profileId"] = voice;
   req["language"] = "it";
-  req["format"] = "wav";
+  // No "format": the server (Kestrel) rejects the field with 400, the documented example
+  // is {text, profileId, language} and the answer is a WAV anyway.
   String payload;
   serializeJson(req, payload);
   // The audio is STREAMED: the current server answers with ~390 KB of base64 for a 5 s
@@ -4249,6 +4301,7 @@ static void handleApiVoiceStt() {
   sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
 }
 
+
 static void handleApiVoiceStatus() {
   NetActivity::wifi();
   JsonDocument doc;
@@ -4257,6 +4310,7 @@ static void handleApiVoiceStatus() {
   doc["error"] = String(gVoice.err);
   doc["seq"] = gVoice.seq;
   doc["stt"] = String(gVoice.heard);
+  doc["diag"] = gVoiceDiag;  // the last streaming attempt (the marker, the prefix)
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
