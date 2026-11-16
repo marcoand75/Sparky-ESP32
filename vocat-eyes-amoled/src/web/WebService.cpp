@@ -2149,11 +2149,16 @@ static void musScan() {
 
 static void stopMusicTask() {
   gMusicPlaying = false;
-  gMusicCover = "";
   for (int i = 0; i < 40 && gMusicName[0]; i++) delay(10);  // let the task notice
   gMusicName[0] = 0;
-  // The task is NOT deleted: it waits for the next song (see musicTask). Deleting it would
-  // put the player back at the mercy of the heap, and the next play would fail.
+  // The status page must not keep showing the stopped track (the title, the position and
+  // the cover belong to the song that is playing, and now there is none).
+  gMusicTitle[0] = 0;
+  gMusicPosSec = 0;
+  gMusicCover = "";
+  // The decoder may already have queued up to ~1.5 s in the player: drop it, otherwise
+  // "Stop" seems to do nothing for a second and a half.
+  if (player_) player_->clear();
   // The MP3 had its own volume: the face gets the codec back.
   if (codec_) codec_->setVolume(readSettings().volume);
 }
@@ -4130,9 +4135,10 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/wifi/save", HTTP_POST, handleApiWifiSave);
   server->on("/api/wifi/saved", handleApiWifiSaved);
   server->on("/api/wifi/forget", HTTP_POST, handleApiWifiForget);
-  // BLE: the stack on/off (the page's switch).
+  // BLE: the stack on/off (the page's switch). POST only: a GET must never change
+  // anything, otherwise a stray request (a probe, a prefetch, a reload) silently flips
+  // the flag and the device reboots into BLE mode with the web server off.
   server->on("/api/ble/toggle", HTTP_POST, handleApiBleToggle);
-  server->on("/api/ble/toggle", HTTP_GET, handleApiBleToggle);
   server->on("/api/stream", handleApiStream);
   server->on("/api/stream/open", HTTP_POST, handleApiStreamOpen);
   server->on("/api/stream/open", HTTP_GET, handleApiStreamOpen);
@@ -5273,6 +5279,9 @@ async function loadMp3(){
   }catch(e){ el.innerHTML='<p class="muted">error</p>'; }
 }
 async function mp3Play(p){ const v=+((document.getElementById('mp3Vol')||{}).value||60); try{ await fetch('/api/music/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,volume:v})}); const el=document.getElementById('mp3BarNow'); if(el) el.textContent=p.split('/').pop(); }catch(e){} }
+// The Stop button of the player (and of the Files page): the same endpoint the glass uses.
+// The label is reset locally, the next refresh of the player reads the real state anyway.
+async function mp3Stop(){ try{ await fetch('/api/music/stop',{method:'POST'}); const el=document.getElementById('mp3BarNow'); if(el) el.textContent='Nessun brano'; }catch(e){} }
 // The MP3 volume lives on the device: the slider shows what is stored and every
 // change is sent there, so the glass and the web page always agree.
 async function mp3VolLoad(){ await refreshPlayer(); }
