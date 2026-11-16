@@ -1350,6 +1350,7 @@ static void handleApiBle() {
     o["name"] = found[i].name;
     o["rssi"] = found[i].rssi;
     o["uuid"] = found[i].uuid;
+    o["connectable"] = found[i].connectable;
   }
   String out;
   serializeJson(doc, out);
@@ -5608,12 +5609,15 @@ async function bleScan(){
     if(d.scanBusy&&tries<20) return;
     clearInterval(iv);
     const list=d.nets||[];
-    el.innerHTML=list.length?list.map(n=>'<div class="row"><span>'+(n.name||'?')+'<br><span class="muted">'+n.addr+'</span></span><span>'+(n.rssi||0)+' dBm <button onclick="bleInspect('+JSON.stringify(n.addr)+')">servizi</button></span></div>').join(''):'<p class="muted">nessun dispositivo</p>';
+    el.innerHTML=list.length?list.map(n=>'<div class="row"><span>'+bleEsc(n.name||'?')+'<br><span class="muted">'+bleEsc(n.addr)+'</span></span><span>'+(n.rssi||0)+' dBm '+(n.connectable?'<button onclick="bleInspect(\''+bleEsc(n.addr)+'\')">servizi</button>':'<span class="muted" title="questa periferica non accetta connessioni">n/c</span>')+'</span></div>').join(''):'<p class="muted">nessun dispositivo</p>';
   },1000);
 }
+function bleEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 async function bleInspect(addr){
-  const r=await (await fetch('/api/ble/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addr:addr})})).json();
-  alert('Servizi di '+addr+':\n\n'+(r.services||r.error||'?'));
+  try {
+    const r=await (await fetch('/api/ble/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addr:addr})})).json();
+    alert('Servizi di '+addr+':\n\n'+(r.services||r.error||'?'));
+  } catch(e) { alert('Servizi di '+addr+': risposta non valida'); }
 }
 async function loadStream(){
   const d=await (await fetch('/api/stream')).json();

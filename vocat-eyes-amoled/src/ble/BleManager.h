@@ -39,7 +39,8 @@ struct ScanResult {
   char addr[18];   // "AA:BB:CC:DD:EE:FF"
   int8_t rssi;
   uint16_t uuid;   // the first 16-bit service UUID advertised, 0 when none
-  bool connectable;
+  bool connectable;  // it accepts a connection (beacons only advertise)
+  uint8_t addrType;  // the address type: the inspector must connect with THIS one
 };
 
 enum class State : uint8_t {
@@ -93,7 +94,7 @@ int scanCount();
 // it blocks (up to 8 s) and the caller is not the loop. `out` is a JSON-ish text with
 // one service per line ("uuid  handle  props"); returns "" on failure.
 // The result is copied: the caller must free() it.
-char *inspect(const char *addr, uint32_t timeoutMs = 8000);
+char *inspect(const char *addr, uint32_t timeoutMs = 12000);
 // Disconnects (if connected) and stops the client.
 void disconnect();
 

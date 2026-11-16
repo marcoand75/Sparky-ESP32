@@ -108,7 +108,10 @@ void scanTask(void *) {
     r.addr[0] = 0;
     r.rssi = d->getRSSI();
     r.uuid = 0;
-    r.connectable = true;
+    // 0x00 (ADV_IND) and 0x01 (ADV_DIRECT_IND) connect; 0x02 (SCAN_IND) and 0x03
+    // (NONCONN_IND) only advertise (beacons): connecting to them always fails.
+    r.connectable = d->getAdvType() <= 0x01;
+    r.addrType = d->getAddressType();
     std::string nm = d->getName();
     snprintf(r.name, sizeof(r.name), "%.31s", nm.empty() ? "?" : nm.c_str());
     snprintf(r.addr, sizeof(r.addr), "%s", d->getAddress().toString().c_str());
@@ -131,27 +134,70 @@ void scanTask(void *) {
 // ---- the inspect task ------------------------------------------------------------------
 char *gInspectResult = nullptr;
 
+// The alert shows the list as text: the 16-bit UUIDs are the standard services, and the
+// name makes them readable ("0x180f (Battery)" instead of "0x180f").
+const char *uuidName(const char *u) {
+  if (!u) return "";
+  if (!strcasecmp(u, "0x1800")) return " (Generic Access)";
+  if (!strcasecmp(u, "0x1801")) return " (Generic Attribute)";
+  if (!strcasecmp(u, "0x1805")) return " (Current Time)";
+  if (!strcasecmp(u, "0x1809")) return " (Health Thermometer)";
+  if (!strcasecmp(u, "0x180a")) return " (Device Info)";
+  if (!strcasecmp(u, "0x180f")) return " (Battery)";
+  if (!strcasecmp(u, "0x1816")) return " (Cycling Speed)";
+  if (!strcasecmp(u, "0x1818")) return " (Cycling Power)";
+  if (!strcasecmp(u, "0x1848")) return " (Weight Scale)";
+  if (!strcasecmp(u, "0x184d")) return " (Glucose)";
+  return "";
+}
+
 void inspectTask(void *arg) {
   char *addr = (char *)arg;
   char *out = nullptr;
   NimBLEClient *client = NimBLEDevice::createClient();
   if (!client) {
-    out = strdup("no client");
+    out = strdup("nessun client BLE");
   } else {
-    // The address comes from the scan as text; NimBLEAddress wants a std::string.
-    NimBLEAddress peer(std::string(addr), BLE_ADDR_PUBLIC);
+    // The NimBLE default connection timeout is ~30 s: the web handler would give up long
+    // before ("timeout") and the task would keep waiting for a device that is not there.
+    // 6 s is enough for a real peripheral and keeps the answer inside the caller's budget.
+    client->setConnectTimeout(6000);
+    // The address comes from the scan as text; NimBLEAddress wants a std::string, and the
+    // TYPE matters: connecting to a random (private/static) address as if it were public
+    // always fails, which is why every inspect answered "connect failed" for the devices
+    // found by the scan. The top two bits of the first octet tell the type: 0b00 = public,
+    // 0b11 = static random, 0b01 = resolvable private (still a random address).
+    // The scan stored the address type: connect with THAT one. A random address connected
+    // as public always fails (that was the "connessione non riuscita" for every device).
+    // If the address is not in the scan (typed by hand), the top bits of the first octet
+    // tell the type: 0b00 = public, otherwise random.
+    uint8_t type = 0;
+    bool known = false;
+    for (int i = 0; i < SCAN_MAX; i++) {
+      if (gScan[i].addr[0] && !strcmp(gScan[i].addr, addr)) {
+        type = gScan[i].addrType;
+        known = true;
+        break;
+      }
+    }
+  if (!known) {
+    uint8_t hi = (uint8_t)strtoul(addr, nullptr, 16);
+    type = ((hi & 0xC0u) == 0x00) ? BLE_ADDR_PUBLIC : BLE_ADDR_RANDOM;
+  }
+  NimBLEAddress peer(std::string(addr), type);
     if (!client->connect(peer, true, false, true)) {
-      out = strdup("connect failed");
+      out = strdup("connessione non riuscita");
     } else {
       // Build the list by hand: the answer is read on the glass too, and a plain text
       // list is enough for both.
       std::string txt;
       auto svcs = client->getServices(true);
-      if (svcs.empty()) txt = "no services\n";
+      if (svcs.empty()) txt = "nessun servizio\n";
       for (auto *s : svcs) {
         if (!s) continue;
         char line[160];
-        snprintf(line, sizeof(line), "%s  h=%u\n", s->getUUID().toString().c_str(),
+        std::string su = s->getUUID().toString();
+        snprintf(line, sizeof(line), "%s%s  h=%u\n", su.c_str(), uuidName(su.c_str()),
                  (unsigned)s->getHandle());
         txt += line;
         auto chars = s->getCharacteristics();
@@ -388,10 +434,13 @@ char *inspect(const char *addr, uint32_t timeoutMs) {
   // Wait for the task: the answer is copied out, the caller frees it.
   uint32_t t0 = millis();
   while (gInspectBusy && (uint32_t)(millis() - t0) < timeoutMs + 2000) vTaskDelay(pdMS_TO_TICKS(20));
-  char *out = gInspectResult ? strdup(gInspectResult) : strdup("timeout");
+  // Still busy: the task owns gInspectResult and gInspectBusy. Clearing them here would
+  // let a second inspect start while the first one is still discovering (two tasks on the
+  // same result), so only report the timeout and let the task finish on its own.
+  if (gInspectBusy) return strdup("timeout: nessuna risposta dal dispositivo");
+  char *out = gInspectResult ? strdup(gInspectResult) : strdup("nessun risultato");
   free(gInspectResult);
   gInspectResult = nullptr;
-  gInspectBusy = false;
   return out;
 }
 
