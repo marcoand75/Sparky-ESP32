@@ -4050,9 +4050,11 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
                String(B) + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + chatId + "\r\n--" +
                String(B) + "--\r\n";
   uint32_t len = pre.length() + wavLen + mid.length();
+  String hostHeader = host;
+  if (port != 80 && port != 443) hostHeader += ":" + String(port);
   wc->printf("POST /v1/voice/chat HTTP/1.1\r\nHost: %s\r\nContent-Type: multipart/form-data; boundary=%s\r\n"
              "Content-Length: %u\r\nConnection: close\r\n\r\n",
-             host.c_str(), B, (unsigned)len);
+             hostHeader.c_str(), B, (unsigned)len);
   wc->print(pre);
   size_t sent = 0;
   while (sent < wavLen) {
@@ -4120,8 +4122,18 @@ String speak = gVoice.text;
                         (unsigned long)(millis() - t0), (unsigned)strlen(gVoice.heard),
                         (unsigned)strlen(gChat.text));
           voiced = true;
-        } else if (vc < 0) {
-          Serial.printf("voice: chat failed (%s), the three-call chain follows\n", gVoice.err);
+        } else if (vc == 0) {
+          // A small JSON instead of the audio: an error (400/503). Show its message.
+          Serial.printf("voice: chat answer: %.90s\n", gVoice.json);
+          JsonDocument ed;
+          if (!deserializeJson(ed, gVoice.json)) {
+            String m = String(ed["detail"] | "");
+            if (!m.length()) m = String(ed["error"] | "");
+            if (!m.length()) m = String(ed["title"] | "");
+            if (m.length()) snprintf(gVoice.err, sizeof(gVoice.err), "chat: %.60s", m.c_str());
+          }
+        } else {
+          Serial.printf("voice: chat failed (%s)\n", gVoice.err);
         }
       } else if (!gRec || gRecN < 4000) {
         snprintf(gVoice.err, sizeof(gVoice.err), "registrazione troppo corta");
@@ -4131,30 +4143,11 @@ String speak = gVoice.text;
         gVoice.busy = false;
         continue;
       }
-      // Fallback (an older server without /v1/voice/chat): the three-call chain.
-      if (!gVoice.err[0]) {
-        if (!sttBuffer(speak)) {
-          gVoice.busy = false;
-          continue;
-        }
-        Serial.printf("voice: step 1/3 STT %lu ms\n", (unsigned long)(millis() - t0));
-        String reply;
-        t0 = millis();
-        if (!chatOnce(speak, reply)) {
-          snprintf(gVoice.err, sizeof(gVoice.err), "chat: nessuna risposta");
-          gVoice.busy = false;
-          continue;
-        }
-        Serial.printf("voice: step 2/3 chat %lu ms\n", (unsigned long)(millis() - t0));
-        speak = reply;
-        strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
-        gChat.text[sizeof(gChat.text) - 1] = 0;
-        gChat.ok = true;
-        Serial.printf("voice: reply %u chars\n", (unsigned)reply.length());
-      } else {
-        gVoice.busy = false;
-        continue;
-      }
+      // No fallback: the voice chat IS the chain. It returns the audio and the two texts
+  // (the user's and the assistant's), so a separate /transcribe would duplicate the
+  // transcription on the server for nothing.
+      gVoice.busy = false;
+      continue;
     }
 
     // ---- speak it (the TTS call, blocking) ----
