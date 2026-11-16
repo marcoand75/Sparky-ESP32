@@ -5609,7 +5609,7 @@ async function bleScan(){
     if(d.scanBusy&&tries<20) return;
     clearInterval(iv);
     const list=d.nets||[];
-    el.innerHTML=list.length?list.map(n=>'<div class="row"><span>'+bleEsc(n.name||'?')+'<br><span class="muted">'+bleEsc(n.addr)+'</span></span><span>'+(n.rssi||0)+' dBm '+(n.connectable?'<button onclick="bleInspect(\''+bleEsc(n.addr)+'\')">servizi</button>':'<span class="muted" title="questa periferica non accetta connessioni">n/c</span>')+'</span></div>').join(''):'<p class="muted">nessun dispositivo</p>';
+    el.innerHTML=list.length?list.map(n=>'<div class="row"><span>'+bleEsc(n.name||'?')+'<br><span class="muted">'+bleEsc(n.addr)+(n.uuid?' · 0x'+n.uuid.toString(16).padStart(4,'0'):'')+'</span></span><span>'+(n.rssi||0)+' dBm '+(n.connectable?'<button onclick="bleInspect(\''+bleEsc(n.addr)+'\')">servizi</button>':'<span class="muted" title="questa periferica non accetta connessioni">n/c</span>')+'</span></div>').join(''):'<p class="muted">nessun dispositivo</p>';
   },1000);
 }
 function bleEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }

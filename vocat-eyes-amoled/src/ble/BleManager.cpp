@@ -91,6 +91,29 @@ ServerCallbacks gServerCb;
 ChrCallbacks gChrCb;
 
 // ---- the scan task --------------------------------------------------------------------
+// Names read from the GATT (the GAP Device Name) during an inspect. A scan rebuilds the
+// list, so without this the "?" would come back after every scan for the same device.
+struct NamedDev {
+  char addr[18];
+  char name[32];
+};
+NamedDev gNames[8];
+int gNamesN = 0;
+
+void rememberName(const char *addr, const char *name) {
+  if (!addr || !addr[0] || !name || !name[0]) return;
+  for (int i = 0; i < gNamesN; i++) {
+    if (!strcmp(gNames[i].addr, addr)) {
+      snprintf(gNames[i].name, sizeof(gNames[i].name), "%.31s", name);
+      return;
+    }
+  }
+  if (gNamesN >= 8) return;
+  snprintf(gNames[gNamesN].addr, sizeof(gNames[gNamesN].addr), "%s", addr);
+  snprintf(gNames[gNamesN].name, sizeof(gNames[gNamesN].name), "%.31s", name);
+  gNamesN++;
+}
+
 void scanTask(void *) {
   NimBLEScan *scan = NimBLEDevice::getScan();
   gScanN = 0;
@@ -115,6 +138,16 @@ void scanTask(void *) {
     std::string nm = d->getName();
     snprintf(r.name, sizeof(r.name), "%.31s", nm.empty() ? "?" : nm.c_str());
     snprintf(r.addr, sizeof(r.addr), "%s", d->getAddress().toString().c_str());
+    if (!strcmp(r.name, "?")) {
+      // No name in the advertising data: use the one read from the GATT in a previous
+      // inspection (same device, same address).
+      for (int i = 0; i < gNamesN; i++) {
+        if (!strcmp(gNames[i].addr, r.addr)) {
+          snprintf(r.name, sizeof(r.name), "%.31s", gNames[i].name);
+          break;
+        }
+      }
+    }
     if (d->getServiceUUIDCount() > 0) {
       // The 16-bit UUID is the first four hex digits of the full one
       // ("0000FFE0-..."): the API exposes the UUID, not the handle, so parse it.
@@ -188,6 +221,11 @@ void inspectTask(void *arg) {
     if (!client->connect(peer, true, false, true)) {
       out = strdup("connessione non riuscita");
     } else {
+      // Many devices leave the name out of the advertising data (the scan shows "?"):
+      // the GAP "Device Name" (0x2A00) is the name the device reports about itself.
+      std::string selfName;
+      NimBLEAttValue nv = client->getValue(NimBLEUUID("1800"), NimBLEUUID("2a00"));
+      if (nv.length() > 0 && nv.length() < 32) selfName.assign((const char *)nv.data(), nv.length());
       // Build the list by hand: the answer is read on the glass too, and a plain text
       // list is enough for both.
       std::string txt;
@@ -216,6 +254,18 @@ void inspectTask(void *arg) {
                    (unsigned)c->getHandle(), (unsigned)props);
           txt += cl;
         }
+      }
+      if (!selfName.empty()) {
+        rememberName(addr, selfName.c_str());
+        // Remember it in the scan list: the page shows the real name (instead of "?")
+        // until the next scan replaces the results.
+        for (int i = 0; i < SCAN_MAX; i++) {
+          if (gScan[i].addr[0] && !strcmp(gScan[i].addr, addr)) {
+            snprintf(gScan[i].name, sizeof(gScan[i].name), "%.31s", selfName.c_str());
+            break;
+          }
+        }
+        txt = "nome: " + selfName + "\n" + txt;
       }
       out = strdup(txt.c_str());
       NimBLEDevice::deleteClient(client);
