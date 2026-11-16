@@ -201,6 +201,37 @@ the news needs a ~40 KB contiguous block. A page that is never opened costs noth
   `/api/news/sources`): the whole-document `POST /api/config` is disabled on purpose, so a
   stale browser tab cannot overwrite newer changes.
 
+### Memory policy
+
+The robot has 512 KB of SRAM and 5 MB of PSRAM. The rule is simple: **the internal RAM is
+for the stacks, the DMA and the TLS; everything big lives in the PSRAM and is allocated
+only while it is used.**
+
+| Group | Where | When it is in RAM |
+|-------|-------|-------------------|
+| scalars and switches (`Settings`) | internal, static (~40 B) | always: the loop reads them every frame |
+| Wi-Fi networks | internal, owned by Net | always: needed to join |
+| news sources, camera list | PSRAM, `Config::allocStore` | while the page (or the request) needs them |
+| news items (24), HTTP/TLS bodies | PSRAM, freed after the fetch | during a fetch |
+| framebuffer (368x448), Canvas edges/order | PSRAM | always (the glass) |
+| gallery tables, thumbnail (56x56) | PSRAM | while the page is open / the cover is shown |
+| MP3 decoder (context + minimp3 scratch) | PSRAM | while the music task exists |
+| decoder task stack | internal, heap | 8 KB (2.9 KB used), freed at the stop |
+| convert MP3->voki (whole file, scratch) | PSRAM | during the conversion |
+| BLE buffers | internal, static | always (5 KB) |
+
+Measured on the device: static RAM 95.152 B (29.0%, was 127.640 B / 39.0%), boot heap
+218.540 B, heap after the web 128 KB with a largest block of 86 KB (was 95 KB / 53 KB),
+and after a song 65 KB (was 31 KB): the news TLS needs ~36 KB, so it works even after
+listening to music. The per-song 8 KB ID3 buffer is in the PSRAM and the decoder stack is
+freed when the music stops.
+
+What is deliberately **not** in the PSRAM: the FreeRTOS task stacks, the I2S/TXD DMA
+buffers, the Wi-Fi driver buffers and the mbedtls handshake (the TLS needs a ~36 KB
+contiguous block of internal RAM). If a new buffer is needed, put it in the PSRAM with
+`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)` and keep the internal one only if it is touched
+per sample.
+
 ### Flashing ESP-SR Partition (first time only)
 ```bash
 # Using esptool.py

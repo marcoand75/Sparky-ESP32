@@ -435,7 +435,16 @@ bool GeminiLive::takeText(String &out, uint32_t timeoutMs) {
 
 // Sends the microphone up, 100 ms at a time, unless the robot is talking (it would hear itself).
 void GeminiLive::pumpMic() {
-  static int16_t chunk[CHUNK];
+  // 3.2 KB for 100 ms of microphone: in the PSRAM (the internal heap is what the TLS
+  // handshake needs). Allocated on the first audio message and kept.
+  static int16_t *chunk = nullptr;
+  if (!chunk) {
+    chunk = (int16_t *)heap_caps_malloc(sizeof(int16_t) * CHUNK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!chunk) {
+      vTaskDelay(pdMS_TO_TICKS(10));  // no room: try again later, drop this turn
+      return;
+    }
+  }
   StreamBufferHandle_t sb = (StreamBufferHandle_t)mic_;
   while (xStreamBufferBytesAvailable(sb) >= CHUNK * sizeof(int16_t)) {
     xStreamBufferReceive(sb, chunk, CHUNK * sizeof(int16_t), 0);

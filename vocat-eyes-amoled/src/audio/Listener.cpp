@@ -1,6 +1,7 @@
 #include "Listener.h"
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <math.h>
 #include <string.h>
 
@@ -10,6 +11,17 @@
 
 #define FRAME 320  // 20 ms at 16 kHz
 #define MAX_LAG 5  // samples: 60 mm between the mics is 2.8 samples, with margin
+
+// 2.5 KB of input buffer: in the PSRAM, so the internal heap keeps them. Allocated on the
+// first task run and kept.
+static int16_t *in4Buf() {
+  static int16_t *p = nullptr;
+  if (!p) {
+    p = (int16_t *)heap_caps_malloc(sizeof(int16_t) * FRAME * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) p = (int16_t *)malloc(sizeof(int16_t) * FRAME * 4);
+  }
+  return p;
+}
 
 void Listener::setSink(MicSink fn, void *arg) {
   sink_ = fn;
@@ -55,7 +67,12 @@ bool Listener::begin(AudioIo *io, Sensors *sensors) {
 void Listener::taskEntry(void *arg) { ((Listener *)arg)->task(); }
 
 void Listener::task() {
-  static int16_t in4[FRAME * 4];
+  int16_t *in4 = in4Buf();
+  if (!in4) {
+    Serial.println("listener: out of memory for the input buffer");
+    vTaskDelete(nullptr);
+    return;
+  }
   for (;;) {
     size_t n = io_->read4(in4, FRAME);
     if (n == 0) {

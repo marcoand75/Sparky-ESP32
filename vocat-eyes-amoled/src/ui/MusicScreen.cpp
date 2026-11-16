@@ -22,7 +22,16 @@ namespace {
 const int THUMB = 56;               // decoded cover size (pixels, square)
 const float COVER_FU = 34.0f;       // on the glass
 
-uint16_t gThumb[THUMB * THUMB];
+// The 56x56 cover is 6 KB: in the PSRAM, so the internal heap keeps them (the decoder
+// stack and the TLS need that room). Allocated on the first cover, kept for the session.
+uint16_t *thumbBuf() {
+  static uint16_t *p = nullptr;
+  if (!p) {
+    p = (uint16_t *)heap_caps_malloc(sizeof(uint16_t) * THUMB * THUMB, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) p = (uint16_t *)malloc(sizeof(uint16_t) * THUMB * THUMB);
+  }
+  return p;
+}
 char gThumbOf[80] = {0};  // last cover we tried
 bool gThumbValid = false;  // ... and whether the decode worked
 
@@ -508,9 +517,10 @@ void MusicScreen::ensureLoaded(uint32_t nowMs) {
       int w = hdr[4] | (hdr[5] << 8);
       int h = hdr[6] | (hdr[7] << 8);
       size_t need = (size_t)w * h * 2;
-      if (w > 0 && h > 0 && w <= THUMB && h <= THUMB && need <= sizeof(gThumb)) {
-        memset(gThumb, 0, sizeof(gThumb));
-        ok = (tf.read((uint8_t *)gThumb, need) == need);
+      uint16_t *th = thumbBuf();
+      if (th && w > 0 && h > 0 && w <= THUMB && h <= THUMB && need <= sizeof(uint16_t) * THUMB * THUMB) {
+        memset(th, 0, sizeof(uint16_t) * THUMB * THUMB);
+        ok = (tf.read((uint8_t *)th, need) == need);
       }
     }
     tf.close();
@@ -574,7 +584,7 @@ free(buf);
   if (!gThumbValid) return;
     return;
   }
-  gThumbValid = AmoledLcd::decodeThumb(buf, rd, gThumb, THUMB, THUMB);
+  gThumbValid = AmoledLcd::decodeThumb(buf, rd, thumbBuf(), THUMB, THUMB);
   // The full screen cover: the same JPEG at 128x128, decoded while the buffer is
   // already in hand. Opening the big view then costs a 32 KB read, not a decode on
   // the glass (which froze the frame for seconds).
@@ -601,7 +611,7 @@ free(buf);
   uint8_t hdr[8] = {'V', 'T', 'H', '1', (uint8_t)(THUMB & 0xFF), (uint8_t)(THUMB >> 8), (uint8_t)(THUMB & 0xFF),
                     (uint8_t)(THUMB >> 8)};
   o.write(hdr, 8);
-  o.write((uint8_t *)gThumb, (size_t)THUMB * THUMB * 2);
+  o.write((uint8_t *)thumbBuf(), (size_t)THUMB * THUMB * 2);
   o.close();
 }
 
@@ -706,10 +716,11 @@ void MusicScreen::draw(Canvas &c, uint32_t nowMs) {
     if (l2[0]) c.text(x, titleY + lh + 1.0f, l2, UiTheme::TEXT_MD, Paint(UiTheme::TEXT));
 
     // ---- cover: a tap here opens the full screen view
-    if (gThumbValid) {
+    uint16_t *th = thumbBuf();
+    if (gThumbValid && th) {
       c.fillRoundRect(x - 1.0f, cy0 - 1.0f, cov + 2.0f, cov + 2.0f, 3.0f, Paint(UiTheme::LINE));
-      c.blit565(x, cy0, cov, cov, gThumb, THUMB, THUMB);
-    } else {
+      c.blit565(x, cy0, cov, cov, th, THUMB, THUMB);
+    } else if (!gThumbValid) {
       c.fillRoundRect(x, cy0, cov, cov, 3.0f, Paint(UiTheme::ROW));
       UiKit::icon(c, UiKit::ICON_MUSIC, x + cov * 0.5f, cy0 + cov * 0.5f, cov * 0.30f, UiTheme::ACCENT, 0.9f);
     }

@@ -301,7 +301,8 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
     fi.close();
     return false;
   }
-  uint8_t *data = (uint8_t *)malloc(n);
+  uint8_t *data = (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!data) data = (uint8_t *)malloc(n);
   if (!data) {
     fi.close();
     return false;
@@ -363,9 +364,17 @@ static bool convertMp3ToVok(const String &in, const String &out, const String &c
     return false;
   }
   int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
-  static int16_t outBuf[512];
+  // 5.6 KB of scratch for a one-shot conversion: in the PSRAM, allocated once and kept
+  // (the internal heap is what the decoder stack and the TLS need).
+  static int16_t *outBuf = nullptr;
+  static float *mono = nullptr;
+  if (!outBuf) outBuf = (int16_t *)heap_caps_malloc(sizeof(int16_t) * 512, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!mono) mono = (float *)heap_caps_malloc(sizeof(float) * 1152, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!outBuf || !mono) {
+    free(data);
+    return false;
+  }
   uint32_t outN = 0;
-  static float mono[1152];
   mp3dec_frame_info_t info;
   uint64_t base = 0, k = 0;
   double step = 1.0;
@@ -467,7 +476,17 @@ static void finalizeUpload(String name) {
     gConvCover[sizeof(gConvCover) - 1] = 0;
     gConvDone = false;
     gConvOk = false;
-    xTaskCreatePinnedToCore(mp3ConvTask, "mp3conv", 65536, nullptr, 3, nullptr, 1);
+    // The conversion keeps its own decoder context (6.7 KB) and minimp3's 15 KB scratch on
+    // the stack: 22 KB used, so 32 KB leaves a margin. It was 64 KB, more than half of the
+    // free internal heap; when that allocation failed the task silently never started.
+    // The task lives only for the conversion and is deleted at the end.
+    TaskHandle_t conv = nullptr;
+    if (xTaskCreatePinnedToCore(mp3ConvTask, "mp3conv", 32768, nullptr, 3, &conv, 1) != pdPASS) {
+      Serial.printf("mp3: cannot create the conversion task (heap %u, largest %u)\n",
+                    (unsigned)esp_get_free_heap_size(),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+      delay(10);
+    }
     uint32_t t0 = millis();
     while (!gConvDone && (millis() - t0) < 20000) delay(10);
     ok = gConvOk;
@@ -2062,13 +2081,15 @@ static TaskHandle_t gMusicTask = nullptr;
 // cover, no duration). minimp3 + the 512-sample buffer + the I2S push need ~30 KB.
 // 28 KB is the measured figure: with 34 KB and the stack canary the task reported
 // 9468 B left, i.e. 25348 B used, and 34 KB no longer fits the fragmented heap (30 KB in
-// one block). With mp3dec_t moved to a static the usage drops by 6.7 KB, so 22528 keeps a 3.4 KB
-// margin and the task fits in the fragmented heap (30 KB in one block): the player can be
-// created on the first play and released when the app closes, like any other resource.
-// The 15 KB minimp3 scratch is a local of mp3dec_decode_frame and cannot be moved to a
-// static: it would take 15 KB of internal RAM away from the heap (the largest free block
-// at idle dropped from 55 KB to 39 KB, and the news TLS needs ~36 KB).
-static const uint32_t MUSIC_STACK = 22528;
+// one block). With mp3dec_t moved to a static the usage drops by 6.7 KB, so 22528 kept a 3.4 KB
+// margin and the task fits in the fragmented heap (30 KB in one block).
+//
+// Now both the mp3dec_t context and the 15 KB minimp3 scratch live in the PSRAM (see the
+// decoder setup below), so what is left on the stack is the call chain plus the I2S push:
+// ~4 KB. 8 KB keeps a 2x margin and, more importantly, the 8 KB taken from the heap and
+// freed at the stop no longer split the free space: with 22 KB the largest block after a
+// song was ~31 KB and a news refresh could fail with "memoria bassa".
+static const uint32_t MUSIC_STACK = 8192;
 
 static void musicTask(void *arg);
 static void musicTaskStart();
@@ -2089,9 +2110,12 @@ static void musicReleaseTask() {
   TaskHandle_t t = gMusicTask;
   gMusicTask = nullptr;
   gMusicName[0] = 0;
+  // The high-water mark of the decoder task: the 8 KB stack is sized from this number.
+  Serial.printf("music: stack left %u of %u bytes\n", (unsigned)uxTaskGetStackHighWaterMark(t),
+                (unsigned)MUSIC_STACK);
   if (player_) player_->clear();  // nothing must keep playing over the assistant
-  vTaskDelete(t);                 // the 22 KB of stack go back to the heap
-  Serial.println("music: decoder released (22 KB back to the heap)");
+  vTaskDelete(t);                 // the 8 KB of stack go back to the heap
+  Serial.println("music: decoder released (8 KB back to the heap)");
 }
 // The decoder buffers live in PSRAM: 16 KB back to the internal heap. The decoder is
 // resident from the boot (see musicTask), and with these buffers internal the heap fell to
@@ -2473,12 +2497,26 @@ static void musicTask(void *arg) {
     }
   }
   Serial.printf("music: duration ~%u s\n", (unsigned)gMusicDurSec);
-  // The decoder context is 6.7 KB (mdct_overlap + qmf_state): on the stack it was the
-  // reason the task needed 34 KB, and 34 KB stopped fitting the fragmented heap. As a
-  // static it costs the same RAM but the task's stack drops to ~19 KB, which fits where
-  // the player has to be created.
-  static mp3dec_t dec;
-  mp3dec_init(&dec);
+  // The decoder context is 6.7 KB (mdct_overlap + qmf_state): in the PSRAM, so the
+  // internal heap keeps it (the TLS of the news needs ~36 KB contiguous). It is accessed
+  // once per frame, so the PSRAM costs nothing in real time.
+  static mp3dec_t *dec = nullptr;
+  // The 15 KB scratch of minimp3 is the other half of the decoder: in the PSRAM too, so the
+  // task stack can be small (8 KB) and freeing it after a song does not split the heap.
+  // No static fallback on purpose: 21 KB of internal RAM would defeat the whole point.
+  static mp3dec_scratch_t *scratch = nullptr;
+  if (!dec || !scratch) {
+    if (!dec) dec = (mp3dec_t *)heap_caps_malloc(sizeof(mp3dec_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!scratch) scratch = (mp3dec_scratch_t *)heap_caps_malloc(sizeof(mp3dec_scratch_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!dec || !scratch) {
+      Serial.printf("music: no room for the decoder (dec %p scratch %p, psram free %u)\n", (void *)dec,
+                    (void *)scratch, (unsigned)ESP.getFreePsram());
+      gMusicPlaying = false;
+      gMusicName[0] = 0;
+      return;
+    }
+  }
+  mp3dec_init(dec);
   // Skip an ID3v2 tag at the start (the low-level decoder expects raw frames).
   {
     uint8_t hdr[10];
@@ -2569,7 +2607,7 @@ static void musicTask(void *arg) {
 
     mp3dec_frame_info_t info;
     uint32_t _td = micros();
-    int samples = mp3dec_decode_frame(&dec, inBuf + bufPos, (int)(bufLen - bufPos), pcm, &info);
+    int samples = mp3dec_decode_frame_ex(dec, inBuf + bufPos, (int)(bufLen - bufPos), pcm, &info, scratch);
     Perf::add(Perf::S_DECODE, micros() - _td);
     // A frame can be consumed with zero samples: the Xing/Info header frame, a
     // broken frame, or a partial frame at the end of the buffer. The whole frame
@@ -2845,6 +2883,8 @@ static void handleMusicStatus() {
   doc["music"] = gMusicName;
   doc["volume"] = readSettings().mp3Volume;  // the stored MP3 volume
   doc["title"] = gMusicTitle;                // ID3 title, "" when there is none
+  // Free stack of the decoder task (bytes): the 8 KB stack is sized from this number.
+  doc["stackFree"] = gMusicTask ? (uint32_t)uxTaskGetStackHighWaterMark(gMusicTask) : 0;
   String out;
   serializeJson(doc, out);
   sendJson(200, out);

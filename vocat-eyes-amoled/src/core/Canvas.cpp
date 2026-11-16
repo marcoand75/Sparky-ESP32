@@ -736,7 +736,14 @@ void Canvas::squashPx(float scale) {
 }
 
 void Canvas::magnifyPx(int cx, int cy, int r, float zoom) {
-  static uint16_t copy[64 * 64];
+  // 8 KB for a one-shot zoom: in the PSRAM, so the internal heap keeps them. Allocated on
+  // the first use and kept (the zoom can be used again at any time).
+  static uint16_t *copy = nullptr;
+  if (!copy) {
+    copy = (uint16_t *)heap_caps_malloc(sizeof(uint16_t) * 64 * 64, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!copy) copy = (uint16_t *)malloc(sizeof(uint16_t) * 64 * 64);
+    if (!copy) return;
+  }
   if (!fb_ || r < 2 || zoom <= 1.0f) return;
   if (r > 31) r = 31;
   const int side = 2 * r + 1;
