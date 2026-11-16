@@ -4389,8 +4389,9 @@ static void handleAssistantVoicebox() {
   }
   String b = base;
   while (b.endsWith("/")) b.remove(b.length() - 1);
-  // /models alone is a 404: the status of the Whisper models is /models/status.
-  String path = what == "models" ? String("/models/status") : (String("/") + what);
+  // The doc: the catalogue is /v1/models (local-llm, parakeet-ultra, kokoro-82m); the
+  // old Voicebox had /models/status with the Whisper names.
+  String path = what == "models" ? String("/v1/models") : (String("/") + what);
   String body;
   if (!vbHttpGet(b, path, body)) {
     sendJson(200, "[]");
@@ -4468,7 +4469,9 @@ static void handleAssistantVerify() {
   }
   String url = doc["url"] | "";
   String key = doc["key"] | "";
-  String path = doc["path"] | "/models";
+  // The OpenAI-compatible catalogue is /v1/models; a URL that already ends with /v1
+  // (LM Studio and friends) gets /models.
+  String path = doc["path"] | ((url.indexOf("/v1") >= 0) ? "/models" : "/v1/models");
   if (!key.length() && url.indexOf("googleapis") >= 0) key = GEMINI_API_KEY;
   String body;
   int code = 0;
@@ -4490,7 +4493,8 @@ static void handleAssistantModels() {
   // Google wants the key in the query string (an Authorization header gives 401),
   // an OpenAI-compatible server wants it as a Bearer token.
   bool google = url.indexOf("googleapis") >= 0;
-  if (!url.length() || !httpGetJson(url, "/models", key, body, code, google)) {
+  const char *mpath = (url.indexOf("/v1") >= 0) ? "/models" : "/v1/models";
+  if (!url.length() || !httpGetJson(url, mpath, key, body, code, google)) {
     Serial.printf("assistant models: request failed (code %d)\n", code);
     sendJson(200, "[]");
     return;
@@ -5868,14 +5872,17 @@ async function asToggleGem(a){ await fetch('/api/assistant/'+a,{method:'POST'});
 // Load the voicebox catalogues: the voices (TTS) and the Whisper models (STT).
 async function vbGet(base,what){ const b=(base||'').trim(); if(!b){ alert('URL voicebox mancante'); return null; }
   try{ const r=await (await fetch('/api/assistant/voicebox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:b,what:what})})).json(); return r; }catch(e){ alert('Errore: '+e); return null; } }
-async function asLoadVoices(){ const r=await vbGet(document.getElementById('asChatUrl').value,'profiles'); const s=document.getElementById('asTtsModel'); if(!s||!r) return; s.innerHTML='';
-  const cur=s.dataset.cur||''; (Array.isArray(r)?r:[]).forEach(v=>{ const o=document.createElement('option'); o.value=v.id||v.name; o.textContent=(v.name||v.id)+(v.language?' ('+v.language+')':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
-  if(!r||!r.length) alert('Nessuna voce'); }
-async function asLoadSttModels(){ const base=document.getElementById('asChatUrl').value; const r=await vbGet(base,'models'); const s=document.getElementById('asSttModel'); if(!s||!r) return; s.innerHTML='';
-  const cur=s.dataset.cur||''; const all=(r&&r.models)?r.models:(Array.isArray(r)?r:[]);
-  const arr=all.filter(m=>String(m.model_name||'').indexOf('whisper')===0);
-  arr.forEach(m=>{ const o=document.createElement('option'); const v=String(m.model_name).replace(/^whisper-/,''); o.value=v||'turbo'; o.textContent=(m.display_name||v)+((m.downloaded===false)?' (da scaricare)':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
-  if(!arr.length) alert('Nessun modello STT'); }async function asLoadModels(){ const url=document.getElementById('asChatUrl').value; const key=document.getElementById('asChatKey').value; if(!url){alert('Chat URL first');return;} const r=await (await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,key})})).json(); const s=document.getElementById('asModel'); s.innerHTML=''; (r||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}); if(!r||!r.length) alert('No models returned'); }
+async function asLoadVoices(){ const r=await vbGet(document.getElementById('asChatUrl').value,'profiles'); const s=document.getElementById('asTtsModel'); if(!s) return; const cur=s.dataset.cur||''; s.innerHTML='';
+  let list=(r&&Array.isArray(r))?r:[];
+  // The server may have no Voicebox profile: the OpenAI TTS takes the voice "default"
+  // or the Kokoro ids 0..10.
+  if(!list.length) list=['default','0','1','2','3','4','5','6','7','8','9','10'].map(v=>({id:v,name:v}));
+  list.forEach(v=>{ const o=document.createElement('option'); o.value=v.id||v.name; o.textContent=(v.name||v.id)+(v.language?' ('+v.language+')':''); if(o.value===cur) o.selected=true; s.appendChild(o); }); }
+async function asLoadSttModels(){ const base=document.getElementById('asChatUrl').value; const r=await vbGet(base,'models'); const s=document.getElementById('asSttModel'); if(!s) return; const cur=s.dataset.cur||''; s.innerHTML='';
+  // /v1/models: {"object":"list","data":[{"id":"parakeet-ultra",...}]}
+  const arr=(r&&Array.isArray(r.data))?r.data:((Array.isArray(r))?r:[]);
+  arr.forEach(m=>{ const v=String(m.id||m.name||''); if(!v) return; const o=document.createElement('option'); o.value=v; o.textContent=(m.name||v); if(o.value===cur) o.selected=true; s.appendChild(o); });
+  if(!arr.length) alert('Nessun modello'); }async function asLoadModels(){ const url=document.getElementById('asChatUrl').value; const key=document.getElementById('asChatKey').value; if(!url){alert('Chat URL first');return;} const r=await (await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,key})})).json(); const s=document.getElementById('asModel'); s.innerHTML=''; (r||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}); if(!r||!r.length) alert('No models returned'); }
 function asFormProfile(){ const id=window._asEdit||('p'+Date.now()); return {id,name:document.getElementById('asName').value,chatUrl:document.getElementById('asChatUrl').value,chatKey:document.getElementById('asChatKey').value,model:document.getElementById('asModel').value,sttUrl:'',sttModel:document.getElementById('asSttModel').value,ttsUrl:'',ttsModel:document.getElementById('asTtsModel').value}; }
 async function asSaveProfile(){ const p=asFormProfile(); const list=(window._as&&window._as.profiles)||[]; const i=list.findIndex(x=>x.id===p.id); if(i>=0) list[i]=p; else list.push(p); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); window._asEdit=null; flash(); asLoad(); }
 async function asDel(id){ const list=((window._as&&window._as.profiles)||[]).filter(x=>x.id!==id); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); asLoad(); }
