@@ -33,7 +33,10 @@ void drawBattery(Canvas &c, const BatteryState &b, float x, float cy) {
 
   char t[8];
   snprintf(t, sizeof(t), "%u%%", (unsigned)b.percent);
-  c.text(x + w + 3.0f, cy - 3.5f, t, UiTheme::TEXT_MD, Paint(ink, a));
+  // 2 px per font pixel instead of 3 (TEXT_MD): the percentage is 10x14 px and stays next
+  // to the icon without stealing the band. 7 rows * 2 px = 14 px = 4.9 FU, so the top is
+  // 2.45 FU above the centre to keep it vertically centred.
+  c.textDot(x + w + 3.0f, cy - 2.45f, t, 2, Paint(ink, a));
 }
 
 // A leaf: the low-power state. Two arcs make the blade, a line the stem.

@@ -792,8 +792,8 @@ float Canvas::textWidth(const char *s, int scale) {
 
 float Canvas::textHeight(int scale) { return (float)(7 * dotOf(scale)) / FU_PX; }
 
-float Canvas::text(float x, float y, const char *s, int scale, const Paint &p) {
-  int dot = dotOf(scale);
+float Canvas::textDot(float x, float y, const char *s, int dot, const Paint &p) {
+  if (dot < 1) dot = 1;
   int px0 = (int)floorf(toPxX(x) + 0.5f), py0 = (int)floorf(toPxY(y) + 0.5f);
   for (; *s; s++, px0 += 6 * dot) {
     unsigned char ch = (unsigned char)*s;
@@ -814,6 +814,10 @@ float Canvas::text(float x, float y, const char *s, int scale, const Paint &p) {
     }
   }
   return fromPxX((float)px0);
+}
+
+float Canvas::text(float x, float y, const char *s, int scale, const Paint &p) {
+  return textDot(x, y, s, dotOf(scale), p);
 }
 
 void Canvas::textCentered(float cx, float y, const char *s, int scale, const Paint &p) {

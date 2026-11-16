@@ -138,6 +138,9 @@ class Canvas {
   // `scale` 1 draws dots of 2 px (letters 10 x 14 px), 2 -> 4 px, 3 -> 6 px...
   // x, y = top left corner. Returns the x where the text ends.
   float text(float x, float y, const char *s, int scale, const Paint &p);
+  // Same text with an explicit dot size in pixels (1..): the status bar draws the battery
+  // percentage smaller than TEXT_MD without adding a new type scale.
+  float textDot(float x, float y, const char *s, int dotPx, const Paint &p);
   static float textWidth(const char *s, int scale);
   static float textHeight(int scale);
   void textCentered(float cx, float y, const char *s, int scale, const Paint &p);

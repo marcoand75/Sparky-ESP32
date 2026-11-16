@@ -1356,30 +1356,43 @@ static void handleApiBle() {
   sendJson(200, out);
 }
 
-// Turns the BLE stack on/off. The stack costs ~64 KB of internal RAM and it cannot share
-// the heap with the web server (that pairing left 1 KB free and the device aborted), so
-// turning it on means a restart in BLE mode: the radio starts first and the web stays
-// off until BLE is off again (from the glass or from the serial console).
+// Turns the BLE stack on/off. The stack costs ~64 KB of internal RAM. With the web server
+// running the free heap is ~128 KB (largest ~86 KB) after the buffers moved to the PSRAM,
+// so the radio usually fits at runtime: the page stays reachable and there is no restart.
+// When there is not enough room the radio is NOT started: the answer says so, the flag is
+// rolled back (so a later boot does not come up in BLE mode behind the user's back) and the
+// device is NOT restarted.
 static void handleApiBleToggle() {
   NetActivity::wifi();
   Settings &s = readSettings();
   s.bleEnabled = !s.bleEnabled;
-  if (!persistSettings()) {
-    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
-    return;
-  }
   if (s.bleEnabled) {
+    if (Ble::begin()) {
+      if (!persistSettings()) {
+        sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+        return;
+      }
+      sendJson(200, "{\"ok\":true,\"on\":true,\"started\":true,\"rebooting\":false,"
+                   "\"note\":\"BLE attivo: il web resta raggiungibile\"}");
+      return;
+    }
+    // Not enough room: report it, leave the radio off and undo the flag.
+    s.bleEnabled = false;
+    persistSettings();
     JsonDocument out;
-    out["ok"] = true;
-    out["on"] = true;
-    out["rebooting"] = true;
-    out["note"] = "BLE mode: the web server is off until BLE is turned off";
+    out["ok"] = false;
+    out["on"] = false;
+    out["started"] = false;
+    out["rebooting"] = false;
+    out["error"] = "memoria insufficiente: il BLE non entra accanto al web server";
     String json;
     serializeJson(out, json);
     sendJson(200, json);
-    delay(250);
-    ESP.restart();
   } else {
+    if (!persistSettings()) {
+      sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+      return;
+    }
     Ble::end();
     sendJson(200, "{\"ok\":true,\"on\":false}");
   }
@@ -4949,6 +4962,10 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     </div>
     <div id="bleInfo" class="kpis"></div>
     <div id="bleList" class="list"></div>
+    <p class="muted">Il BLE costa circa 64 KB di RAM interna: se accanto al web server non c'è un blocco
+    libero di 60 KB la radio non parte e il pulsante lo segnala (il dispositivo <b>non</b> si
+    riavvia). Se invece lo spazio c'è, la radio parte subito e la pagina resta aperta. Con la
+    radio accesa il BLE si spegne dal tasto a sinistra o dall'icona microfono sul vetro.</p>
     <p class="muted">Servizio GATT: <code>0000FFE0-0000-1000-8000-00805F9B34FB</code> — caratteristica <code>FFE1</code> (read/write/notify). Nome: <code>Waveshare-S3-BLE</code>.</p>
   </div>
 
@@ -5558,9 +5575,12 @@ async function wifiForget(ssid){
   }catch(e){ if(msg) msg.textContent='errore di rete'; }
 }
 async function bleToggle(){
-  const r=await (await fetch('/api/ble/toggle',{method:'POST'})).json();
-  await loadBle();
-  if(!r.ok) alert('BLE: '+(r.error||'non disponibile'));
+  let r={};
+  try { r=await (await fetch('/api/ble/toggle',{method:'POST'})).json(); } catch(e){ alert('BLE: dispositivo non raggiungibile'); return; }
+  if(r.started){ flash('BLE attivo'); }
+  else if(r.error){ alert('BLE: '+r.error+'. Nessun riavvio eseguito.'); }
+  else if(!r.ok){ alert('BLE: '+(r.error||'non disponibile')); }
+  try { await loadBle(); } catch(e){}
 }
 async function loadBle(){
   const d=await (await fetch('/api/ble')).json();
