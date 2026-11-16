@@ -199,13 +199,15 @@ bool begin() {
   // big contiguous block. Below the limits BLE is skipped and the device keeps the
   // web server, the music and the news.
   const uint32_t kMinFree = 90000;    // BLE (64) + WiFi (44) + web (16) + margin
-  const uint32_t kMinLargest = 60000;  // the controller needs one contiguous block
+  const uint32_t kMinLargest = 32000;  // NimBLE's biggest single chunk (measured)
   uint32_t largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   Serial.printf("ble: init (free internal heap %u, largest %u)\n", (unsigned)gHeapBefore, (unsigned)largest);
   if (gHeapBefore < kMinFree || largest < kMinLargest) {
     Serial.printf("ble: not enough internal heap (%u free, %u largest; need %u/%u), skipped\n",
                   (unsigned)gHeapBefore, (unsigned)largest, (unsigned)kMinFree, (unsigned)kMinLargest);
-    gState = State::FAILED;
+    // Nothing was started: the radio is simply OFF (FAILED is for a real init error), so
+    // the page shows "Attiva BLE" and not "Disattiva".
+    gState = State::OFF;
     gHeapAfter = gHeapBefore;
     return false;
   }
@@ -214,6 +216,7 @@ bool begin() {
   gServer = NimBLEDevice::createServer();
   if (!gServer) {
     Serial.println("ble: no server");
+    NimBLEDevice::deinit(false);  // give the 63 KB back: a failed init must not leave them
     gState = State::FAILED;
     gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     return false;
@@ -223,6 +226,7 @@ bool begin() {
   NimBLEService *svc = gServer->createService(kSvcUuid);
   if (!svc) {
     Serial.println("ble: no service");
+    NimBLEDevice::deinit(false);
     gState = State::FAILED;
     gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     return false;
@@ -231,6 +235,7 @@ bool begin() {
                                                 NIMBLE_PROPERTY::NOTIFY);
   if (!gChr) {
     Serial.println("ble: no characteristic");
+    NimBLEDevice::deinit(false);
     gState = State::FAILED;
     gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     return false;

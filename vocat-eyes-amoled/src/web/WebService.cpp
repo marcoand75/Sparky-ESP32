@@ -1384,7 +1384,11 @@ static void handleApiBleToggle() {
     out["on"] = false;
     out["started"] = false;
     out["rebooting"] = false;
-    out["error"] = "memoria insufficiente: il BLE non entra accanto al web server";
+    char msg[160];
+    snprintf(msg, sizeof(msg),
+             "memoria insufficiente: il blocco libero e di %u KB, ne servono 60 (riavvia per recuperare la RAM)",
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+    out["error"] = msg;
     String json;
     serializeJson(out, json);
     sendJson(200, json);
@@ -5586,7 +5590,7 @@ async function loadBle(){
   const d=await (await fetch('/api/ble')).json();
   document.getElementById('bleState').textContent=d.state||'off';
   const b=document.getElementById('btnBle');
-  if(b) b.textContent=(d.state==='off')?'Attiva BLE':'Disattiva BLE';
+  if(b) b.textContent=d.started?'Disattiva BLE':'Attiva BLE';
   document.getElementById('bleInfo').innerHTML=
     '<div class="kpi"><span>MAC</span><b style="font-size:13px">'+(d.mac||'-')+'</b></div>'+
     '<div class="kpi"><span>Heap libero</span><b style="font-size:13px">'+((d.heap||0)/1024).toFixed(1)+' KB</b></div>'+
@@ -5594,7 +5598,9 @@ async function loadBle(){
 }
 async function bleScan(){
   const el=document.getElementById('bleList'); el.innerHTML='<p class="muted">scansione... (5 s)</p>';
-  await fetch('/api/ble/scan',{method:'POST'});
+  let sr={};
+  try { sr=await (await fetch('/api/ble/scan',{method:'POST'})).json(); } catch(e){ el.innerHTML='<p class="muted">errore di rete</p>'; return; }
+  if(!sr.ok){ el.innerHTML='<p class="muted">'+((sr&&sr.error)||'BLE non disponibile')+'</p>'; return; }
   let tries=0;
   const iv=setInterval(async()=>{
     tries++;
