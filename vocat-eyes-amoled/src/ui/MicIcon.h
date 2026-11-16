@@ -22,7 +22,9 @@ const float HIT_R = 26.0f;  // as wide as the on-glass buttons
 bool hit(float x, float y);
 // `always` keeps the icon on the home even when the conversation is off (a setting):
 // dimmed, so the user still finds it.
-void draw(Canvas &c, Talk::State state, uint32_t nowMs, bool always = false);
+// `recording` lights the microphone while the push-to-talk is recording, whatever the
+// assistant: it is the same icon, not a new one.
+void draw(Canvas &c, Talk::State state, uint32_t nowMs, bool always = false, bool recording = false);
 
 }  // namespace MicIcon
 

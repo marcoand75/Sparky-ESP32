@@ -15,28 +15,35 @@ bool hit(float x, float y) {
   return dx * dx + dy * dy <= HIT_R * HIT_R;
 }
 
-void draw(Canvas &c, Talk::State state, uint32_t nowMs, bool always) {
+void draw(Canvas &c, Talk::State state, uint32_t nowMs, bool always, bool recording) {
   float t = nowMs * 0.001f;
   Rgb color = INK_DARK;
   float alpha = 1.0f;
-  switch (state) {
-    case Talk::OFF: break;
-    case Talk::CONNECTING:
-      color = INK_SKY;
-      alpha = 0.55f + 0.45f * sinf(t * 6.0f);  // blinks while it connects
-      break;
-    case Talk::LISTENING: color = INK_CYAN; break;
-    case Talk::SPEAKING: color = INK_ORANGE; break;
+  if (recording) {
+    // The push-to-talk: the microphone lights up (red, breathing) while it records, in
+    // every assistant mode. It is the same icon: no new one is drawn.
+    color = 0xE5484D;  // red
+    alpha = 0.55f + 0.45f * sinf(t * 8.0f);
+  } else {
+    switch (state) {
+      case Talk::OFF: break;
+      case Talk::CONNECTING:
+        color = INK_SKY;
+        alpha = 0.55f + 0.45f * sinf(t * 6.0f);  // blinks while it connects
+        break;
+      case Talk::LISTENING: color = INK_CYAN; break;
+      case Talk::SPEAKING: color = INK_ORANGE; break;
+    }
   }
 
-  if (state == Talk::OFF && always) alpha = 0.35f;  // the idle mic, dimmed: a setting
-  if (state != Talk::OFF) {
+  if (state == Talk::OFF && always && !recording) alpha = 0.35f;  // the idle mic, dimmed
+  if (state != Talk::OFF || recording) {
     // Soft breathing halo behind the mic.
     float r = 7.5f * S + 1.0f * sinf(t * 3.0f);
     c.fillCircle(X, Y, r, Paint(color, 0.18f * alpha));
 
     // Listening cue: three arcs marching outward.
-    if (state == Talk::LISTENING) {
+    if (state == Talk::LISTENING || recording) {
       const int N_RINGS = 3;
       for (int i = 0; i < N_RINGS; i++) {
         float phase = fmodf(t * 1.4f + (float)i * 0.33f, 1.0f);

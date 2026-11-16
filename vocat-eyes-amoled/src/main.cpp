@@ -988,21 +988,13 @@ static void shellDefaultKey(AppKey key, bool onFace) {
   }
 }
 
-// The voice HUD on the face: the microphone in the middle blinking while the
-// push-to-talk is recording. The network state is the NetBadge, drawn by pushFrame on
-// every page (top right), so this only adds what is about the conversation.
 static void drawVoiceHud(Canvas &c, uint32_t nowMs) {
+  // Only the busy dot: the push-to-talk feedback is the microphone icon in the bottom bar
+  // (MicIcon), lit while the recording is on. Nothing new is drawn on top of the pages.
   if (WebService::voiceBusy() || WebService::chatBusy()) {
     float a = 0.35f + 0.65f * (0.5f + 0.5f * sinf((float)nowMs * 0.012f));
     const float rx = UiTheme::W - UiTheme::MARGIN - 12.0f;
     c.fillCircle(rx, UiTheme::TOP + 6.0f, 2.0f, Paint(UiTheme::ACCENT, a));
-  }
-  if (WebService::voiceRecording()) {
-    float a = (sinf((float)nowMs * 0.02f) > 0.0f) ? 1.0f : 0.22f;
-    const float cx = 64.0f, cy = 4.0f;
-    c.fillRoundRect(cx - 2.6f, cy - 5.5f, 5.2f, 9.0f, 2.6f, Paint(0xE5484D, a));
-    c.thickLine(cx - 4.6f, cy + 4.2f, cx + 4.6f, cy + 4.2f, 0.8f, Paint(0xE5484D, a));
-    c.thickLine(cx, cy + 4.2f, cx, cy + 6.8f, 0.8f, Paint(0xE5484D, a));
   }
 }
 
@@ -1759,7 +1751,7 @@ void loop() {
     face.render(canvas);
     drawVoiceHud(canvas, now);
     Perf::add(Perf::S_FACE, micros() - _pf);
-    MicIcon::draw(canvas, talk.state(), now, settings.micAlways);
+    MicIcon::draw(canvas, talk.state(), now, settings.micAlways, WebService::voiceRecording());
   }
   drawTouchButtons(canvas, btn, false);  // home: invisible, but the touch areas stay active
   pushFrame(canvas, true, &s.battery, true);  // home: the full status bar, battery included
