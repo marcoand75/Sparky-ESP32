@@ -2778,6 +2778,7 @@ static void handleMusicPlay() {
   sendJson(ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"not found\"}");
 }
 
+
 static void handleMusicStop() {
   stopMusicTask();
   sendJson(200, "{\"ok\":true}");
@@ -3269,7 +3270,7 @@ static void chatTask(void *) {
           "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
       path = "/models/" + p.model + ":generateContent";
     } else {
-      req["model"] = p.model.length() ? p.model : "gpt-4o-mini";
+      req["model"] = p.model.length() ? p.model : "local-llm";
       req["messages"][0]["role"] = "system";
       req["messages"][0]["content"] =
           "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
@@ -3378,6 +3379,8 @@ struct VoiceState {
   char heard[120] = {0};  // the last transcription
   volatile bool stt = false;    // 1 = record and transcribe, 0 = speak
   volatile bool chain = false;  // 1 = the push-to-talk chain (stt -> chat -> tts)
+  char json[700] = {0};     // the small JSON answer of /generate (the old server / an error)
+  char chatId[48] = {0};    // the voice-chat conversation (the server keeps the history)
 };
 static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
@@ -3589,13 +3592,16 @@ static bool chatOnce(const String &text, String &reply) {
         "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
     path = "/models/" + p.model + ":generateContent";
   } else {
-    req["model"] = p.model.length() ? p.model : "gpt-4o-mini";
+    req["model"] = p.model.length() ? p.model : "local-llm";
     req["messages"][0]["role"] = "system";
     req["messages"][0]["content"] =
         "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
     req["messages"][1]["role"] = "user";
     req["messages"][1]["content"] = text;
-    path = "/chat/completions";
+    // The OpenAI-compatible endpoint is /v1/chat/completions. A profile URL that already
+    // ends with /v1 (LM Studio and friends) gets /chat/completions; otherwise the full
+    // /v1/chat/completions (the Voicebox server at :17500).
+    path = (p.url.indexOf("/v1") >= 0) ? "/chat/completions" : "/v1/chat/completions";
   }
   String payload;
   serializeJson(req, payload);
@@ -3613,17 +3619,26 @@ static bool chatOnce(const String &text, String &reply) {
   return reply.length() > 0;
 }
 
+// The unified server: one URL for everything. A profile that still carries a trailing
+// "/v1" (the old chat-only form) is normalised: the endpoints are added by the caller.
+static String serverBase(const String &url) {
+  String b = url;
+  while (b.endsWith("/")) b.remove(b.length() - 1);
+  if (b.endsWith("/v1")) b.remove(b.length() - 3);
+  return b;
+}
+
 // One blocking /transcribe of what was recorded: 202 (model downloading) is
 // retried, the answer is the transcript.
 static bool sttBuffer(String &text) {
   ChatProfile vp = voiceProfile();
-  String base = vp.sttUrl.length() ? vp.sttUrl : vp.ttsUrl;
+  String base = serverBase(vp.sttUrl.length() ? vp.sttUrl : (vp.ttsUrl.length() ? vp.ttsUrl : vp.url));
   while (base.endsWith("/")) base.remove(base.length() - 1);
   if (!base.length() || !gRec || gRecN < 4000) {
     snprintf(gVoice.err, sizeof(gVoice.err), "registrazione troppo corta");
     return false;
   }
-  String model = vp.sttModel.length() ? vp.sttModel : String("turbo");
+  String model = vp.sttModel.length() ? vp.sttModel : String("parakeet-ultra");
   uint32_t wavLen = 44 + (uint32_t)gRecN * 2u;
   for (int tries = 0; tries < 45; tries++) {
     String body;
@@ -3659,6 +3674,364 @@ static bool sttBuffer(String &text) {
 // One task, three blocking calls: transcribe what the button recorded, ask the
 // assistant, speak the answer. No status polling, no state machine: each call
 // waits for its answer and then the next one starts.
+
+// The Voicebox /generate answers with the audio INLINE as base64 ({"success":true,
+// "audioBase64":"..."}): a small decoder, no library. The result is a WAV in the PSRAM,
+// because the internal heap is what the TLS and the decoder stack need.
+static uint8_t *b64decode(const char *src, size_t len, size_t *outLen) {
+  static signed char T[256];
+  static bool ready = false;
+  if (!ready) {
+    memset(T, -1, sizeof(T));
+    const char *A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (int i = 0; i < 64; i++) T[(uint8_t)A[i]] = (signed char)i;
+    ready = true;
+  }
+  uint8_t *out = (uint8_t *)heap_caps_malloc(len / 4 * 3 + 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!out) return nullptr;
+  uint32_t acc = 0;
+  int bits = 0;
+  size_t n = 0;
+  for (size_t i = 0; i < len; i++) {
+    unsigned char c = (unsigned char)src[i];
+    if (c == '=' || c == '\r' || c == '\n') continue;
+    signed char v = (c < 128) ? (signed char)T[c] : -1;
+    if (v < 0) continue;
+    acc = (acc << 6) | (uint32_t)v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[n++] = (uint8_t)((acc >> bits) & 0xFF);
+    }
+  }
+  *outLen = n;
+  return out;
+}
+
+// The WAV (44-byte header + PCM 16-bit mono) -> the player: the data chunk is located by
+// walking the chunks, the audio is resampled from 24 kHz to the 16 kHz the speaker wants.
+static bool playWav(const uint8_t *b, size_t n) {
+  uint32_t pos = 12, off = 0, len = 0;
+  while (pos + 8 <= n) {
+    uint32_t csz = (uint32_t)b[pos + 4] | ((uint32_t)b[pos + 5] << 8) | ((uint32_t)b[pos + 6] << 16) |
+                   ((uint32_t)b[pos + 7] << 24);
+    if (!memcmp(b + pos, "data", 4)) {
+      off = pos + 8;
+      len = csz;
+      break;
+    }
+    pos += 8 + csz + (csz & 1);
+  }
+  if (!off || off + 2 > n) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "wav senza dati");
+    return false;
+  }
+  size_t total = (len > n - off) ? (n - off) / 2 : len / 2;
+  Serial.printf("voice: wav %u campioni (%.1f s)\n", (unsigned)total, total / 24000.0f);
+  if (player_) player_->clear();
+  size_t doneS = 0;
+  while (doneS < total) {
+    size_t chunk = total - doneS;
+    if (chunk > 4096) chunk = 4096;
+    if (player_) player_->push24k((const int16_t *)(b + off + doneS * 2), chunk);
+    doneS += chunk;
+    vTaskDelay(pdMS_TO_TICKS(180));
+  }
+  return true;
+}
+
+
+// The TTS audio is STREAMED, not buffered: a 5 s reply is ~290 KB of WAV (~390 KB as
+// base64, measured on the server), far more than the internal heap. The body is consumed
+// in 512-byte blocks, the base64 is decoded on the fly, the WAV header is parsed on the
+// first bytes and the PCM is pushed to the player as it arrives: the memory stays
+// constant whatever the length of the reply.
+// Returns: 1 = played, 0 = a small JSON answer (the caller parses it), -1 = error.
+// Extracts a string field from a (possibly truncated) JSON object: the voice-chat answer
+// puts the chat id and the two texts before the audio, so the prefix can be read while the
+// audio is still streaming. A \" escape is reduced to the character itself.
+static void jsonStr(const String &j, const char *key, char *out, size_t n) {
+  if (!n) return;
+  out[0] = 0;
+  String pat = String("\"") + key + "\":\"";
+  int p0 = j.indexOf(pat);
+  if (p0 < 0) return;
+  p0 += pat.length();
+  size_t o = 0;
+  while (p0 < (int)j.length() && o + 1 < n) {
+    char c = j[p0++];
+    if (c == '\\' && p0 < (int)j.length()) {
+      char e = j[p0++];
+      c = (e == 'n') ? ' ' : e;
+    }
+    if (c == '"') break;
+    out[o++] = c;
+  }
+  out[o] = 0;
+}
+
+// The streaming core of the voice answers: the body is consumed in 512-byte blocks, the
+// base64 is decoded on the fly, the WAV header is parsed on the first bytes and the PCM is
+// pushed to the player as it arrives: the memory stays constant whatever the length of the
+// answer (a 5 s reply is ~290 KB of WAV, ~390 KB as base64).
+// Returns 1 = audio played, 0 = a small JSON (copied into jsonOut), -1 = error.
+static int streamVoiceBody(Client *wc, bool b64, char *jsonOut, size_t jsonOutSize, char *chatId,
+                           size_t chatIdSize, char *userText, size_t userTextSize, char *asstText,
+                           size_t asstTextSize) {
+  String pre;
+  int state = 0;  // 0 = prefix (the JSON), 1 = base64, 2 = small JSON
+  uint32_t acc = 0;
+  int bits = 0;
+  uint8_t wavHdr[256];
+  size_t wavHdrLen = 0;
+  uint32_t dataOff = 0, dataLen = 0;
+  bool pcm = false;
+  size_t pushed = 0, total = 0;
+  uint8_t pcmBuf[8192];
+  size_t pcmN = 0;
+  uint8_t rbuf[512];
+  uint32_t tEnd = millis() + 180000;
+  while (millis() < tEnd && state != 2) {
+    int n = wc->read(rbuf, sizeof(rbuf));
+    if (n <= 0) {
+      if (!wc->connected()) break;
+      delay(2);
+      continue;
+    }
+    for (int k = 0; k < n; k++) {
+      char ch = (char)rbuf[k];
+      if (state == 0) {
+        pre += ch;
+        if (pre.indexOf("\"audioBase64\":\"") >= 0) {
+          // The JSON prefix holds the texts: keep them for the bubbles.
+          if (chatId) jsonStr(pre, "chatId", chatId, chatIdSize);
+          if (userText) jsonStr(pre, "userText", userText, userTextSize);
+          if (asstText) jsonStr(pre, "assistantText", asstText, asstTextSize);
+          state = b64 ? 1 : 2;
+        } else if (pre.length() >= 64) {
+          state = 2;  // a small JSON (an error, or the old server's {"id":...})
+        }
+        continue;
+      }
+      if (state == 2) {
+        if (pre.length() + 1 < jsonOutSize) pre += ch;
+        continue;
+      }
+      // state 1: the base64 of the WAV
+      if (ch == '"') {
+        state = 2;
+        continue;
+      }
+      signed char v = (ch >= 'A' && ch <= 'Z') ? (signed char)(ch - 'A')
+                  : (ch >= 'a' && ch <= 'z') ? (signed char)(ch - 'a' + 26)
+                  : (ch >= '0' && ch <= '9') ? (signed char)(ch - '0' + 52)
+                  : (ch == '+') ? 62 : (ch == '/') ? 63 : -1;
+      if (v < 0) continue;
+      acc = (acc << 6) | (uint32_t)v;
+      bits += 6;
+      if (bits < 8) continue;
+      bits -= 8;
+      uint8_t byte = (uint8_t)((acc >> bits) & 0xFF);
+      if (!pcm) {
+        if (wavHdrLen < sizeof(wavHdr)) wavHdr[wavHdrLen++] = byte;
+        if (wavHdrLen >= 44) {
+          uint32_t pos = 12;
+          dataOff = 0;
+          dataLen = 0;
+          while (pos + 8 <= wavHdrLen) {
+            uint32_t csz = (uint32_t)wavHdr[pos + 4] | ((uint32_t)wavHdr[pos + 5] << 8) |
+                           ((uint32_t)wavHdr[pos + 6] << 16) | ((uint32_t)wavHdr[pos + 7] << 24);
+            if (!memcmp(wavHdr + pos, "data", 4)) {
+              dataOff = pos + 8;
+              dataLen = csz;
+              break;
+            }
+            pos += 8 + csz + (csz & 1);
+          }
+          if (dataOff > 0 && dataOff < wavHdrLen) {
+            pcm = true;
+            size_t have = wavHdrLen - dataOff;
+            if (have > sizeof(pcmBuf)) have = sizeof(pcmBuf);
+            memcpy(pcmBuf, wavHdr + dataOff, have);
+            pcmN = have;
+            if (dataLen) total = dataLen / 2;
+          } else if (wavHdrLen >= sizeof(wavHdr)) {
+            dataOff = wavHdrLen;
+            pcm = true;
+          }
+        }
+      } else {
+        if (pcmN < sizeof(pcmBuf)) pcmBuf[pcmN++] = byte;
+      }
+      if (pcm && pcmN >= 8192) {
+        size_t chunk = pcmN / 2;
+        if (player_) player_->push24k((const int16_t *)pcmBuf, chunk);
+        pushed += chunk;
+        pcmN = 0;
+        vTaskDelay(pdMS_TO_TICKS(150));
+      }
+    }
+  }
+  if (pcm && pcmN >= 2) {
+    size_t chunk = pcmN / 2;
+    if (player_) player_->push24k((const int16_t *)pcmBuf, chunk);
+    pushed += chunk;
+  }
+  if (total) pushed = total;
+  wc->stop();
+  // The base64 ends with a quote: at the end of a NORMAL answer the state becomes 2 too.
+  // What matters is whether the audio was played; only a small JSON that arrived before
+  // any audio (an error, or the previous server's {"id":...}) is a no-audio answer.
+  if (pushed > 0) return 1;
+  if (state == 2 && jsonOut && jsonOutSize) {
+    strncpy(jsonOut, pre.c_str(), jsonOutSize - 1);
+    jsonOut[jsonOutSize - 1] = 0;
+    return 0;
+  }
+  return -1;
+}
+
+// Reads the status line and the headers (the body is left in the client).
+static bool readHttpHead(Client *wc, String &hdr, int &code) {
+  hdr = "";
+  uint32_t t0 = millis();
+  while (!hdr.endsWith("\r\n\r\n") && millis() - t0 < 30000) {
+    if (!wc->connected()) break;
+    int c = wc->read();
+    if (c < 0) {
+      delay(2);
+      continue;
+    }
+    hdr += (char)c;
+    if (hdr.length() > 2048) break;
+  }
+  int sp = hdr.indexOf(' ');
+  code = sp >= 1 ? hdr.substring(sp + 1).toInt() : 0;
+  return code > 0 && hdr.endsWith("\r\n\r\n");
+}
+
+// POST /generate {text, profileId, language, format} and stream the answer.
+// Returns 1 = played, 0 = a small JSON (gVoice.json), -1 = error.
+static int ttsStream(const String &base, const String &path, const String &payload, bool b64) {
+  int i = base.indexOf("://");
+  if (i < 0) return -1;
+  bool https = base.substring(0, i) == "https";
+  String rest = base.substring(i + 3), host = rest;
+  int port = https ? 443 : 80;
+  int sl = rest.indexOf('/');
+  if (sl >= 0) host = rest.substring(0, sl);
+  int colon = host.indexOf(':');
+  if (colon >= 0) {
+    int pp = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+    if (pp > 0 && pp <= 65535) port = pp;
+  }
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  Client *wc;
+  if (https) {
+    secure.setInsecure();
+    wc = &secure;
+  } else
+    wc = &plain;
+  wc->setTimeout(30000);
+  NetActivity::wifi();
+  if (!wc->connect(host.c_str(), port)) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "tts: connessione");
+    return -1;
+  }
+  wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\n"
+             "Accept: */*\r\nConnection: close\r\nContent-Length: %u\r\n\r\n%s",
+             path.c_str(), host.c_str(), (unsigned)payload.length(), payload.c_str());
+  String hdr;
+  int code = 0;
+  if (!readHttpHead(wc, hdr, code)) {
+    wc->stop();
+    if (!code) snprintf(gVoice.err, sizeof(gVoice.err), "tts: risposta");
+    else snprintf(gVoice.err, sizeof(gVoice.err), "tts http %d", code);
+    return -1;
+  }
+  if (code != 200) {
+    wc->stop();
+    snprintf(gVoice.err, sizeof(gVoice.err), "tts http %d", code);
+    return -1;
+  }
+  gVoice.json[0] = 0;
+  return streamVoiceBody(wc, b64, gVoice.json, sizeof(gVoice.json), nullptr, 0, nullptr, 0, nullptr, 0);
+}
+
+// ---- the voice chat: audio -> STT -> LLM (with the history) -> TTS, in one call ---------
+// POST /v1/voice/chat (multipart: file, chat_id, language, voice). The answer carries the
+// chat id, the two texts (the bubbles) and the audio (base64 WAV), which is streamed.
+// Returns 1 = played, 0 = a small JSON (gVoice.json), -1 = error.
+static int voiceChatOnce(const String &base, const String &chatId, const uint8_t *wav, size_t wavLen,
+                         const String &voice) {
+  int i = base.indexOf("://");
+  if (i < 0 || !wav || wavLen < 44) return -1;
+  bool https = base.substring(0, i) == "https";
+  String rest = base.substring(i + 3), host = rest;
+  int port = https ? 443 : 80;
+  int sl = rest.indexOf('/');
+  if (sl >= 0) host = rest.substring(0, sl);
+  int colon = host.indexOf(':');
+  if (colon >= 0) {
+    int pp = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+    if (pp > 0 && pp <= 65535) port = pp;
+  }
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  Client *wc;
+  if (https) {
+    secure.setInsecure();
+    wc = &secure;
+  } else
+    wc = &plain;
+  wc->setTimeout(30000);
+  NetActivity::wifi();
+  if (!wc->connect(host.c_str(), port)) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "voice: connessione");
+    return -1;
+  }
+  const char *B = "----vokiVoice";
+  String pre = String("--") + B + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.wav\"\r\n"
+               "Content-Type: audio/wav\r\n\r\n";
+  String mid = "\r\n--" + String(B) + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nit\r\n--" +
+               String(B) + "\r\nContent-Disposition: form-data; name=\"voice\"\r\n\r\n" + voice + "\r\n--" +
+               String(B) + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + chatId + "\r\n--" +
+               String(B) + "--\r\n";
+  uint32_t len = pre.length() + wavLen + mid.length();
+  wc->printf("POST /v1/voice/chat HTTP/1.1\r\nHost: %s\r\nContent-Type: multipart/form-data; boundary=%s\r\n"
+             "Content-Length: %u\r\nConnection: close\r\n\r\n",
+             host.c_str(), B, (unsigned)len);
+  wc->print(pre);
+  size_t sent = 0;
+  while (sent < wavLen) {
+    size_t c = wavLen - sent;
+    if (c > 4096) c = 4096;
+    size_t w = wc->write(wav + sent, c);
+    if (!w) break;
+    sent += w;
+  }
+  wc->print(mid);
+  String hdr;
+  int code = 0;
+  if (!readHttpHead(wc, hdr, code)) {
+    wc->stop();
+    if (!code) snprintf(gVoice.err, sizeof(gVoice.err), "voice: risposta");
+    else snprintf(gVoice.err, sizeof(gVoice.err), "voice http %d", code);
+    return -1;
+  }
+  if (code != 200) {
+    wc->stop();
+    snprintf(gVoice.err, sizeof(gVoice.err), "voice http %d", code);
+    return -1;
+  }
+  gVoice.json[0] = 0;
+  return streamVoiceBody(wc, true, gVoice.json, sizeof(gVoice.json), gVoice.chatId, sizeof(gVoice.chatId),
+                         gVoice.heard, sizeof(gVoice.heard), gChat.text, sizeof(gChat.text));
+}
+
 static void voiceTtsTask(void *) {
   for (;;) {
     if (!gVoice.busy) {
@@ -3674,30 +4047,69 @@ String speak = gVoice.text;
     if (gVoice.chain) {
       gVoice.chain = false;
       uint32_t t0 = millis();
-      if (!sttBuffer(speak)) {
+      // The unified server: ONE call does STT + LLM (with the history) + TTS and returns
+      // the two texts (for the bubbles) together with the audio, which is streamed. The
+      // chat id keeps the conversation going (the server closes it after 2 min idle).
+      if (!gVoice.chatId[0]) {
+        String saved = nvsGet("assist", "chatid", "");
+        snprintf(gVoice.chatId, sizeof(gVoice.chatId), "%s", saved.c_str());
+      }
+      ChatProfile vp = voiceProfile();
+      String base = serverBase(vp.url);
+      bool voiced = false;
+      if (base.length() && gRec && gRecN >= 4000) {
+        uint32_t wavLen = 44 + (uint32_t)gRecN * 2u;
+        String voice = vp.ttsModel.length() ? vp.ttsModel : String("default");
+        int vc = voiceChatOnce(base, String(gVoice.chatId), gRec, wavLen, voice);
+        if (vc == 1) {
+          // The audio was played by the streaming; the bubbles come from the answer.
+          if (gVoice.chatId[0]) nvsSet("assist", "chatid", gVoice.chatId);
+          gChat.ok = gChat.text[0] != 0;
+          Serial.printf("voice: chat %lu ms (heard %u, reply %u)\n",
+                        (unsigned long)(millis() - t0), (unsigned)strlen(gVoice.heard),
+                        (unsigned)strlen(gChat.text));
+          voiced = true;
+        } else if (vc < 0) {
+          Serial.printf("voice: chat failed (%s), the three-call chain follows\n", gVoice.err);
+        }
+      } else if (!gRec || gRecN < 4000) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "registrazione troppo corta");
+      }
+      if (voiced) {
+        gVoice.ok = true;
         gVoice.busy = false;
         continue;
       }
-      Serial.printf("voice: step 1/3 STT %lu ms\n", (unsigned long)(millis() - t0));
-      String reply;
-      t0 = millis();
-      if (!chatOnce(speak, reply)) {
-        snprintf(gVoice.err, sizeof(gVoice.err), "chat: nessuna risposta");
+      // Fallback (an older server without /v1/voice/chat): the three-call chain.
+      if (!gVoice.err[0]) {
+        if (!sttBuffer(speak)) {
+          gVoice.busy = false;
+          continue;
+        }
+        Serial.printf("voice: step 1/3 STT %lu ms\n", (unsigned long)(millis() - t0));
+        String reply;
+        t0 = millis();
+        if (!chatOnce(speak, reply)) {
+          snprintf(gVoice.err, sizeof(gVoice.err), "chat: nessuna risposta");
+          gVoice.busy = false;
+          continue;
+        }
+        Serial.printf("voice: step 2/3 chat %lu ms\n", (unsigned long)(millis() - t0));
+        speak = reply;
+        strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
+        gChat.text[sizeof(gChat.text) - 1] = 0;
+        gChat.ok = true;
+        Serial.printf("voice: reply %u chars\n", (unsigned)reply.length());
+      } else {
         gVoice.busy = false;
         continue;
       }
-      Serial.printf("voice: step 2/3 chat %lu ms\n", (unsigned long)(millis() - t0));
-      speak = reply;
-      strncpy(gChat.text, reply.c_str(), sizeof(gChat.text) - 1);
-      gChat.text[sizeof(gChat.text) - 1] = 0;
-      gChat.ok = true;
-      Serial.printf("voice: reply %u chars\n", (unsigned)reply.length());
     }
 
     // ---- speak it (the TTS call, blocking) ----
     uint32_t tTts = millis();
     ChatProfile p = voiceProfile();
-    String base = p.ttsUrl.length() ? p.ttsUrl : p.url;
+    String base = serverBase(p.ttsUrl.length() ? p.ttsUrl : p.url);
     while (base.endsWith("/")) base.remove(base.length() - 1);
     if (!base.length()) {
       snprintf(gVoice.err, sizeof(gVoice.err), "nessun URL TTS nel profilo");
@@ -3705,119 +4117,94 @@ String speak = gVoice.text;
       continue;
     }
     JsonDocument req;
-    req["text"] = speak;
-    String voice = p.ttsModel;
-    if (voice.length() && voice.indexOf('-') < 0) {
-      String body;
-      if (vbHttpGet(base, "/profiles", body)) {
-        JsonDocument vp;
-        if (!deserializeJson(vp, body)) {
-          for (JsonObject o : vp.as<JsonArray>()) {
-            if (String(o["name"] | "") == voice) {
-              voice = String(o["id"] | "");
-              break;
-            }
+    // The Voicebox contract: POST /generate {text, profileId, language, format}. The
+  // profile may still carry a voice NAME (the /profiles list is empty on the current
+  // server): "default" is the documented fallback.
+  String voice = p.ttsModel;
+  if (voice.length() && voice.indexOf('-') < 0) {
+    String body;
+    if (vbHttpGet(base, "/profiles", body)) {
+      JsonDocument vp;
+      if (!deserializeJson(vp, body)) {
+        for (JsonObject o : vp.as<JsonArray>()) {
+          if (String(o["name"] | "") == voice) {
+            voice = String(o["id"] | "");
+            break;
           }
         }
       }
     }
-    String path = "/generate";
-    if (voice.length()) {
-      req["profile_id"] = voice;
-    } else {
-      path = "/speak";
-      req["profile"] = String("Marco Andreacchio");
-    }
-    String payload;
-    serializeJson(req, payload);
-    String body;
-    int code = 0;
-    ChatProfile pp;
-    pp.url = base;
-    pp.google = false;
-    if (!httpPostJson(pp, path, payload, body, code)) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "%.10s http %d", path.c_str() + 1, code);
-      gVoice.busy = false;
-      continue;
-    }
-    JsonDocument d;
-    String id;
-    if (deserializeJson(d, body)) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "risposta non valida (http %d)", code);
-      gVoice.busy = false;
-      continue;
-    }
-    id = String(d["id"] | "");
-    if (!id.length()) {
-      String det = String(d["detail"]["message"] | "");
-      if (!det.length()) det = String(d["detail"] | "");
-      snprintf(gVoice.err, sizeof(gVoice.err), "%.70s", det.c_str());
-      gVoice.busy = false;
-      continue;
-    }
-    // The generation is async: wait for it (the first call can also fetch a model).
-    bool done = false;
-    for (int i = 0; i < 120; i++) {
-      vTaskDelay(pdMS_TO_TICKS(1000));
-      String hb;
-      if (!vbHttpGet(base, "/history?limit=1", hb)) continue;
-      JsonDocument hd;
-      if (deserializeJson(hd, hb)) continue;
-      String st = String(hd["items"][0]["status"] | "");
-      if (String(hd["items"][0]["id"] | "") != id) continue;
-      if (st == "completed") {
-        done = true;
-        break;
-      }
-      if (st == "failed") {
-        snprintf(gVoice.err, sizeof(gVoice.err), "generazione fallita");
-        break;
-      }
-    }
-    if (!done) {
-      if (!gVoice.err[0]) snprintf(gVoice.err, sizeof(gVoice.err), "timeout generazione");
-      gVoice.busy = false;
-      continue;
-    }
-    String wav;
-    if (!vbHttpGet(base, "/audio/" + id, wav) || wav.length() < 64) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "audio non disponibile");
-      gVoice.busy = false;
-      continue;
-    }
-    const uint8_t *b = (const uint8_t *)wav.c_str();
-    const uint32_t n = wav.length();
-    uint32_t pos = 12, off = 0, len = 0;
-    while (pos + 8 <= n) {
-      uint32_t csz = (uint32_t)b[pos + 4] | ((uint32_t)b[pos + 5] << 8) | ((uint32_t)b[pos + 6] << 16) |
-                     ((uint32_t)b[pos + 7] << 24);
-      if (!memcmp(b + pos, "data", 4)) {
-        off = pos + 8;
-        len = csz;
-        break;
-      }
-      pos += 8 + csz + (csz & 1);
-    }
-    if (!off || off + 2 > n) {
-      snprintf(gVoice.err, sizeof(gVoice.err), "wav senza dati");
-      gVoice.busy = false;
-      continue;
-    }
-    size_t total = (len > n - off) ? (n - off) / 2 : len / 2;
-    Serial.printf("voice: step 3/3 TTS %lu ms (audio %u campioni, %.1f s)", (unsigned long)(millis() - tTts), (unsigned)total, total / 24000.0f);
-    Serial.printf("voice: speak %u samples\n", (unsigned)total);
-    if (player_) player_->clear();
-    size_t doneS = 0;
-    while (doneS < total) {
-      size_t chunk = total - doneS;
-      if (chunk > 4096) chunk = 4096;
-      if (player_) player_->push24k((const int16_t *)(b + off + doneS * 2), chunk);
-      doneS += chunk;
-      vTaskDelay(pdMS_TO_TICKS(180));
-    }
-    Serial.printf("voice: done, totale %lu ms\n", (unsigned long)(millis() - gRecT0));
+  }
+  if (!voice.length()) voice = String("default");
+  req["text"] = speak;
+  req["profileId"] = voice;
+  req["language"] = "it";
+  req["format"] = "wav";
+  String payload;
+  serializeJson(req, payload);
+  // The audio is STREAMED: the current server answers with ~390 KB of base64 for a 5 s
+  // reply, which does not fit the internal heap. ttsStream() decodes and plays it chunk
+  // by chunk; it returns 1 when the audio was played, 0 with gVoice.json when the answer
+  // is a small JSON (the previous server's {id}, or an error), -1 on failure.
+  gVoice.json[0] = 0;
+  int sr = ttsStream(base, "/generate", payload, true);
+  if (sr == 1) {
     gVoice.ok = true;
     gVoice.busy = false;
+    continue;
+  }
+  if (sr < 0) {  // ttsStream() already set the error
+    gVoice.busy = false;
+    continue;
+  }
+  JsonDocument d;
+  if (deserializeJson(d, gVoice.json)) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "risposta non valida");
+    gVoice.busy = false;
+    continue;
+  }
+  String id = String(d["id"] | "");
+  if (!id.length()) {
+    String det = String(d["detail"]["message"] | "");
+    if (!det.length()) det = String(d["detail"] | "");
+    if (!det.length()) det = String(d["error"] | "");
+    snprintf(gVoice.err, sizeof(gVoice.err), "%.70s", det.c_str());
+    gVoice.busy = false;
+    continue;
+  }
+  // The generation is async: wait for it (the first call can also fetch a model).
+  bool done = false;
+  for (int i = 0; i < 120; i++) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    String hb;
+    if (!vbHttpGet(base, "/history?limit=1", hb)) continue;
+    JsonDocument hd;
+    if (deserializeJson(hd, hb)) continue;
+    String st = String(hd["items"][0]["status"] | "");
+    if (String(hd["items"][0]["id"] | "") != id) continue;
+    if (st == "completed") {
+      done = true;
+      break;
+    }
+    if (st == "failed") {
+      snprintf(gVoice.err, sizeof(gVoice.err), "generazione fallita");
+      break;
+    }
+  }
+  if (!done) {
+    if (!gVoice.err[0]) snprintf(gVoice.err, sizeof(gVoice.err), "timeout generazione");
+    gVoice.busy = false;
+    continue;
+  }
+  String wav;
+  if (!vbHttpGet(base, "/audio/" + id, wav) || wav.length() < 64) {
+    snprintf(gVoice.err, sizeof(gVoice.err), "audio non disponibile");
+    gVoice.busy = false;
+    continue;
+  }
+  playWav((const uint8_t *)wav.c_str(), wav.length());
+  gVoice.ok = true;
+  gVoice.busy = false;
   }
 }
 
@@ -4837,16 +5224,16 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div id="asProfiles"></div>
     <h2 id="asFormTitle">Add profile</h2>
     <label>Name</label><input id="asName" type="text" maxlength="24">
-    <label>Chat URL (OpenAI-compatible, e.g. https://api.openai.com/v1)</label><input id="asChatUrl" type="text">
-    <label>Chat API key</label><input id="asChatKey" type="password">
+    <label>URL server (unificata: chat, TTS, STT e voce)</label><input id="asChatUrl" type="text" placeholder="http://192.168.100.68:17500">
+    <label>Chiave API (opzionale)</label><input id="asChatKey" type="password">
     <div style="margin-top:8px"><button onclick="asLoadModels()">Load models</button></div>
-    <label>Model</label><select id="asModel"></select>
-    <label>STT URL (voicebox)</label><input id="asSttUrl" type="text">
-    <label>Modello STT (Whisper)</label><select id="asSttModel"></select>
+    <label>Modello LLM</label><select id="asModel"></select>
+    <label>Modello STT</label><select id="asSttModel"></select>
     <div style="margin-top:8px"><button onclick="asLoadSttModels()">Load STT models</button></div>
-    <label>TTS URL (voicebox)</label><input id="asTtsUrl" type="text">
-    <label>Voce TTS</label><select id="asTtsModel"></select>
+    <label>Voce TTS (profileId)</label><select id="asTtsModel"></select>
     <div style="margin-top:8px"><button onclick="asLoadVoices()">Load voices</button></div>
+    <p class="muted">Un solo URL: il firmware usa /v1/chat/completions per la chat, /generate per
+    la voce, /transcribe per lo STT e /v1/voice/chat per la chat vocale (audio → testo + audio).</p>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
       <button onclick="asSaveProfile()">Save profile</button>
       <button onclick="asVerifyProfile()">Verify</button>
@@ -5427,21 +5814,21 @@ async function asToggleGem(a){ await fetch('/api/assistant/'+a,{method:'POST'});
 // Load the voicebox catalogues: the voices (TTS) and the Whisper models (STT).
 async function vbGet(base,what){ const b=(base||'').trim(); if(!b){ alert('URL voicebox mancante'); return null; }
   try{ const r=await (await fetch('/api/assistant/voicebox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:b,what:what})})).json(); return r; }catch(e){ alert('Errore: '+e); return null; } }
-async function asLoadVoices(){ const r=await vbGet(document.getElementById('asTtsUrl').value,'profiles'); const s=document.getElementById('asTtsModel'); if(!s||!r) return; s.innerHTML='';
+async function asLoadVoices(){ const r=await vbGet(document.getElementById('asChatUrl').value,'profiles'); const s=document.getElementById('asTtsModel'); if(!s||!r) return; s.innerHTML='';
   const cur=s.dataset.cur||''; (Array.isArray(r)?r:[]).forEach(v=>{ const o=document.createElement('option'); o.value=v.id||v.name; o.textContent=(v.name||v.id)+(v.language?' ('+v.language+')':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
   if(!r||!r.length) alert('Nessuna voce'); }
-async function asLoadSttModels(){ const base=document.getElementById('asSttUrl').value||document.getElementById('asTtsUrl').value; const r=await vbGet(base,'models'); const s=document.getElementById('asSttModel'); if(!s||!r) return; s.innerHTML='';
+async function asLoadSttModels(){ const base=document.getElementById('asChatUrl').value; const r=await vbGet(base,'models'); const s=document.getElementById('asSttModel'); if(!s||!r) return; s.innerHTML='';
   const cur=s.dataset.cur||''; const all=(r&&r.models)?r.models:(Array.isArray(r)?r:[]);
   const arr=all.filter(m=>String(m.model_name||'').indexOf('whisper')===0);
   arr.forEach(m=>{ const o=document.createElement('option'); const v=String(m.model_name).replace(/^whisper-/,''); o.value=v||'turbo'; o.textContent=(m.display_name||v)+((m.downloaded===false)?' (da scaricare)':''); if(o.value===cur) o.selected=true; s.appendChild(o); });
   if(!arr.length) alert('Nessun modello STT'); }async function asLoadModels(){ const url=document.getElementById('asChatUrl').value; const key=document.getElementById('asChatKey').value; if(!url){alert('Chat URL first');return;} const r=await (await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,key})})).json(); const s=document.getElementById('asModel'); s.innerHTML=''; (r||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}); if(!r||!r.length) alert('No models returned'); }
-function asFormProfile(){ const id=window._asEdit||('p'+Date.now()); return {id,name:document.getElementById('asName').value,chatUrl:document.getElementById('asChatUrl').value,chatKey:document.getElementById('asChatKey').value,model:document.getElementById('asModel').value,sttUrl:document.getElementById('asSttUrl').value,sttModel:document.getElementById('asSttModel').value,ttsUrl:document.getElementById('asTtsUrl').value,ttsModel:document.getElementById('asTtsModel').value}; }
+function asFormProfile(){ const id=window._asEdit||('p'+Date.now()); return {id,name:document.getElementById('asName').value,chatUrl:document.getElementById('asChatUrl').value,chatKey:document.getElementById('asChatKey').value,model:document.getElementById('asModel').value,sttUrl:'',sttModel:document.getElementById('asSttModel').value,ttsUrl:'',ttsModel:document.getElementById('asTtsModel').value}; }
 async function asSaveProfile(){ const p=asFormProfile(); const list=(window._as&&window._as.profiles)||[]; const i=list.findIndex(x=>x.id===p.id); if(i>=0) list[i]=p; else list.push(p); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); window._asEdit=null; flash(); asLoad(); }
 async function asDel(id){ const list=((window._as&&window._as.profiles)||[]).filter(x=>x.id!==id); await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:list})}); asLoad(); }
 async function asAct(id){ await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activeId:id})}); asLoad(); }
 function asSetSel(id,val){ const s=document.getElementById(id); if(!s) return; s.innerHTML=''; const o=document.createElement('option'); o.value=val||''; o.textContent=val||'(nessuno)'; s.appendChild(o); s.dataset.cur=val||''; }
-function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey','asSttUrl','asTtsUrl'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); asSetSel('asSttModel',''); asSetSel('asTtsModel',''); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
-function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; document.getElementById('asSttUrl').value=p.sttUrl||''; asSetSel('asSttModel',p.sttModel||''); document.getElementById('asTtsUrl').value=p.ttsUrl||''; asSetSel('asTtsModel',p.ttsModel||''); const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
+function asNewProfile(){ window._asEdit=null; ['asName','asChatUrl','asChatKey'].forEach(i=>{const e=document.getElementById(i); if(e) e.value='';}); asSetSel('asSttModel',''); asSetSel('asTtsModel',''); const m=document.getElementById('asModel'); if(m) m.innerHTML=''; }
+function asEdit(i){ const p=((window._as&&window._as.profiles)||[])[i]; if(!p) return; window._asEdit=p.id; document.getElementById('asName').value=p.name||''; document.getElementById('asChatUrl').value=p.chatUrl||''; document.getElementById('asChatKey').value=p.chatKey||''; asSetSel('asSttModel',p.sttModel||''); asSetSel('asTtsModel',p.ttsModel||''); const m=document.getElementById('asModel'); m.innerHTML='<option>'+(p.model||'')+'</option>'; }
 async function asVerifyProfile(){ const p=asFormProfile(); const r=await (await fetch('/api/assistant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:p.chatUrl,key:p.chatKey})})).json(); alert('Chat verify: '+(r.ok?'OK':'FAIL')+' (HTTP '+r.code+')'); }
 async function refreshHdr(){ if(!gLinked) return; try{ const d=await (await fetch('/api/info')).json(); const el=document.getElementById('hdrStatus'); if(el) el.textContent=(d.ip||'-')+'  '+(d.time||'--:--'); if(typeof d.screenOn==='boolean'){ _screenOn=d.screenOn; const b=document.getElementById('btnScreen'); if(b) b.textContent='Schermo: '+(_screenOn?'on':'off'); } }catch(e){} }
 let _screenOn=true;
