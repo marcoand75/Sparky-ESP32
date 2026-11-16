@@ -188,17 +188,23 @@ void inspectTask(void *arg) {
 bool begin() {
   if (gStarted) return gState != State::FAILED;
   gHeapBefore = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-  // NimBLE needs one CONTIGUOUS block for the controller and the host. The free heap is
-  // the wrong number to look at: with 70 KB free and the largest block at 31 KB the init
-  // succeeds but the system is left unable to create the MP3 decoder task (34 KB of
-  // stack), which is exactly how "the player does not play" looked. The contiguous block
-  // is what matters, so the guard is on that: below 60 KB the radio is not worth the
-  // player, the photos and the TLS.
+  // NimBLE needs one CONTIGUOUS block for the controller and the host, and it takes
+  // ~64 KB of internal RAM. The stack is started at boot, BEFORE WiFi and the web
+  // server, so the guard looks at the heap as it is before the radios: the web server
+  // needs ~16 KB more and the WiFi stack ~44 KB, and a web server next to BLE left
+  // 1 KB free (the device aborted with "allocate_dma_buf: not enough mem").
+  //
+  // The rule: start only if, after BLE, there is still enough ROOM for WiFi + the web
+  // server + the MP3 decoder task (~22 KB of stack). That means a big free heap AND a
+  // big contiguous block. Below the limits BLE is skipped and the device keeps the
+  // web server, the music and the news.
+  const uint32_t kMinFree = 90000;    // BLE (64) + WiFi (44) + web (16) + margin
+  const uint32_t kMinLargest = 60000;  // the controller needs one contiguous block
   uint32_t largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-  Serial.printf("ble: init (free internal heap %u, largest %u)\n", gHeapBefore, (unsigned)largest);
-  if (gHeapBefore < 32000 || largest < 60000) {
-    Serial.printf("ble: not enough contiguous internal heap (%u free, %u largest < 60000), skipped\n",
-                  gHeapBefore, (unsigned)largest);
+  Serial.printf("ble: init (free internal heap %u, largest %u)\n", (unsigned)gHeapBefore, (unsigned)largest);
+  if (gHeapBefore < kMinFree || largest < kMinLargest) {
+    Serial.printf("ble: not enough internal heap (%u free, %u largest; need %u/%u), skipped\n",
+                  (unsigned)gHeapBefore, (unsigned)largest, (unsigned)kMinFree, (unsigned)kMinLargest);
     gState = State::FAILED;
     gHeapAfter = gHeapBefore;
     return false;
@@ -236,7 +242,7 @@ bool begin() {
   gHeapAfter = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   const char *a = NimBLEDevice::getAddress().toString().c_str();
   snprintf(gAddr, sizeof(gAddr), "%s", a);
-  Serial.printf("ble: ready, MAC %s (heap %u -> %u, %ld bytes)\n", gAddr, gHeapBefore, gHeapAfter,
+  Serial.printf("ble: ready, MAC %s (heap %u -> %u, %ld bytes)\n", gAddr, (unsigned)gHeapBefore, (unsigned)gHeapAfter,
                 (long)((int32_t)gHeapAfter - (int32_t)gHeapBefore));
   return true;
 }

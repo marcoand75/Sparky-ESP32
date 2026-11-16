@@ -1,5 +1,6 @@
 #include "Canvas.h"
 
+#include <esp_heap_caps.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,9 +55,21 @@ Canvas::Canvas() {
   memset(prev_, 0, sizeof(prev_));
   memset(delta_, 0, sizeof(delta_));
   memset(part_, 0, sizeof(part_));
+  // The edge table and the sort order are the biggest static block of the whole
+  // firmware (13 KB): they go to PSRAM, so the internal heap keeps a big contiguous
+  // block for the TLS handshake and for the NimBLE controller.
+  edges_ = (Edge *)heap_caps_malloc(sizeof(Edge) * MAX_EDGES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!edges_) edges_ = (Edge *)malloc(sizeof(Edge) * MAX_EDGES);
+  order_ = (uint16_t *)heap_caps_malloc(sizeof(uint16_t) * MAX_EDGES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!order_) order_ = (uint16_t *)malloc(sizeof(uint16_t) * MAX_EDGES);
+  if (edges_ && order_) memset(edges_, 0, sizeof(Edge) * MAX_EDGES);
 }
 
-Canvas::~Canvas() { free(fb_); }
+Canvas::~Canvas() {
+  free(fb_);
+  free(edges_);
+  free(order_);
+}
 
 bool Canvas::begin() {
   initCircle();
@@ -122,7 +135,7 @@ void Canvas::pathBegin() {
 
 // Pixels in, one edge of the outline out.
 void Canvas::addEdge(float x0, float y0, float x1, float y1) {
-  if (edgeCount_ >= MAX_EDGES) return;
+  if (!edges_ || edgeCount_ >= MAX_EDGES) return;
   float ya = y0 * SUB, yb = y1 * SUB;
   int dir = 1;
   if (ya > yb) {
@@ -206,6 +219,7 @@ void Canvas::pathFill(const Paint &p) {
   edgeCount_ = 0;
   if (n == 0 || p.alpha <= 0.004f) return;
   if (!fb_ && !begin()) return;
+  if (!edges_ || !order_) return;
 
   for (int i = 0; i < n; i++) order_[i] = (uint16_t)i;
   for (int gap = n / 2; gap > 0; gap /= 2) {

@@ -34,6 +34,8 @@
 extern Canvas canvas;
 extern bool gLowPower;
 #include "../ui/Settings.h"
+// The live settings object also belongs to the shell (main.cpp).
+extern Settings settings;
 #include "../ui/NewsScreen.h"
 #include "../ui/StreamScreen.h"
 #include "../media/CameraStream.h"
@@ -88,55 +90,28 @@ static void sendJson(int code, const String &body) {
   if (!server) return;
   // No Nagle: a 100-byte answer must not wait for the ACK of the previous one.
   server->client().setNoDelay(true);
-  server->sendHeader("Access-Control-Allow-Origin", "*");
+  // The UI is served by this device, so same-origin is enough. A wildcard CORS header
+  // would expose Wi-Fi and stream credentials to unrelated pages on the LAN.
   server->sendHeader("Connection", "close");  // one socket per request, no keep-alive
   server->send(code, "application/json", body);
 }
 
 // ---- settings ------------------------------------------------------------------------
-// The settings are read from NVS once and cached: this used to be called from a dozen
-// places (the audio clips, the music volume, the player stop, ...), and each call is a
-// full NVS transaction on the same flash the MP3 decoder is reading. The cache is
-// invalidated by writeNvs() and by the levels fast path.
-static Settings gSettingsCache;
-static bool gSettingsCacheOk = false;
-static uint32_t gSettingsCacheVer = 0xFFFFFFFFu;  // never equal to the live one
+// There is ONE settings object in RAM, the one the shell owns (main.cpp). A second copy
+// would cost 4.3 KB of internal RAM forever, and every `Settings s = ...` copy also put
+// 4.3 KB on the 16 KB Arduino loop stack. The web service works on the live object and
+// persists it through Config; the glass settings screen uses the very same object.
+static Settings &readSettings() { return settings; }
 
-static Settings readSettings() {
-  if (gSettingsCacheOk && gSettingsCacheVer == Settings::version()) return gSettingsCache;
-  // The whole configuration, from the same two stores the firmware uses: the NVS cache
-  // and /config.json. Reading only the scalar NVS keys (what this function used to do)
-  // built a Settings with empty networks and feeds, and the next save from the web
-  // wrote those empty lists back to the file — the reason the file looked incomplete.
-  Settings s;
-  Config::load(s);
-  gSettingsCache = s;
-  gSettingsCacheVer = Settings::version();
-  gSettingsCacheOk = true;
-  return s;
-}
-
-// The settings the web page can change, all of them: the same struct the glass
-// edits, written through Config (NVS cache + /config.json on the SD).
-static void writeNvs(const String &body) {
-  if (!server) return;
-  JsonDocument doc;
-  if (deserializeJson(doc, body)) {
-    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
-    return;
+// Saves the live object. If the storage fails, the RAM is restored from the persisted
+// copy, so the screen and the flash never disagree.
+static bool persistSettings() {
+  Config::SaveResult stored = Config::save(settings);
+  if (!stored.ok()) {
+    settings.load();
+    return false;
   }
-  Settings s = readSettings();
-  if (!Config::fromJson(doc.as<JsonObject>(), s)) {
-    sendJson(400, "{\"ok\":false,\"error\":\"bad document\"}");
-    return;
-  }
-  Config::save(s);
-  gSettingsCacheVer = 0xFFFFFFFFu;  // NVS and the SD changed: the cache re-reads
-  if (apply_) {
-    Settings cur = readSettings();
-    apply_(cur);
-  }
-  sendJson(200, "{\"ok\":true}");
+  return true;
 }
 
 // ---- audio helpers -------------------------------------------------------------------
@@ -692,40 +667,172 @@ static void handleApiPower() {
   sendJson(200, Metrics::powerJson());
 }
 
-// ---- the configuration file ----------------------------------------------------------
-// GET  /api/config          -> the whole /config.json as it is on the SD
-// POST /api/config          -> replaces it (atomic on the SD + NVS cache)
-// The document is the same one a human edits with a text editor: no translation.
+// ---- the configuration export ----------------------------------------------------------
+// GET /api/config is a read-only compatibility export. It never contains passwords.
+// The writable APIs are scoped and typed: /api/settings, /api/wifi/*, /api/streams/* and
+// /api/news/sources. The old whole-document POST is intentionally disabled: it allowed a
+// stale browser tab to overwrite newer changes.
 static void handleApiConfigGet() {
   NetActivity::wifi();
-  Settings s = readSettings();
+  const Settings &s = readSettings();
   JsonDocument doc;
-  Config::toJson(s, doc.to<JsonObject>());
+  Config::toJson(s, doc.to<JsonObject>(), false);
   String out;
-  serializeJsonPretty(doc, out);
+  serializeJson(doc, out);
   sendJson(200, out);
 }
 
 static void handleApiConfigPost() {
   NetActivity::wifi();
-  if (!server) return;
+  sendJson(410, "{\"ok\":false,\"error\":\"whole-document config writes are disabled\"}");
+}
+
+// ---- streams ----------------------------------------------------------------------------
+// The stream list has its own small API. Passwords never leave the device.
+static void handleApiStreamsGet() {
+  NetActivity::wifi();
+  const Settings &s = readSettings();
+  JsonDocument doc;
+  JsonArray arr = doc["streams"].to<JsonArray>();
+  int count = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  for (int i = 0; i < count; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["name"] = s.streams[i].name;
+    o["url"] = s.streams[i].url;
+    o["user"] = s.streams[i].user;
+    o["hasPassword"] = s.streams[i].pass[0] != 0;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiStreamsSave() {
+  NetActivity::wifi();
   String body = server->arg("plain");
   JsonDocument doc;
-  if (deserializeJson(doc, body)) {
+  if (deserializeJson(doc, body) || doc.overflowed() || !doc["url"].is<const char *>()) {
     sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
     return;
   }
-  Settings s = readSettings();
-  if (!Config::fromJson(doc.as<JsonObject>(), s)) {
-    sendJson(400, "{\"ok\":false,\"error\":\"bad document\"}");
+  int index = doc["index"].is<int>() ? doc["index"].as<int>() : -1;
+  Settings &s = readSettings();
+  int count = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  if (index < 0) {
+    if (count >= STREAM_MAX) {
+      sendJson(409, "{\"ok\":false,\"error\":\"stream list is full\"}");
+      return;
+    }
+    index = count++;
+  } else if (index >= count) {
+    sendJson(404, "{\"ok\":false,\"error\":\"stream not found\"}");
     return;
   }
-  bool sd = Config::save(s);
-  gSettingsCacheVer = 0xFFFFFFFFu;
-  if (apply_) apply_(readSettings());
-  sendJson(200, String("{\"ok\":true,\"sd\":") + (sd ? "true" : "false") + "}");
+  StreamSrc &x = s.streams[index];
+  String name = doc["name"] | "camera";
+  String url = doc["url"].as<String>();
+  String user = doc["user"] | "";
+  bool passPresent = doc["pass"].is<const char *>();
+  String pass = passPresent ? String(doc["pass"].as<const char *>()) : String();
+  bool keepPassword = !passPresent || doc["keepPassword"].as<bool>();
+  if (!url.length() || url.length() >= sizeof(x.url) || name.length() >= sizeof(x.name) ||
+      user.length() >= sizeof(x.user) || pass.length() >= sizeof(x.pass)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"invalid stream fields\"}");
+    return;
+  }
+  snprintf(x.name, sizeof(x.name), "%s", name.c_str());
+  snprintf(x.url, sizeof(x.url), "%s", url.c_str());
+  snprintf(x.user, sizeof(x.user), "%s", user.c_str());
+  if (!keepPassword) snprintf(x.pass, sizeof(x.pass), "%s", pass.c_str());
+  s.streamCount = (uint8_t)count;
+  if (!persistSettings()) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
+  if (apply_) apply_(s);
+  sendJson(200, "{\"ok\":true,\"index\":" + String(index) + "}");
 }
 
+static void handleApiStreamsDelete() {
+  NetActivity::wifi();
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || doc.overflowed() || !doc["index"].is<int>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  int index = doc["index"].as<int>();
+  Settings &s = readSettings();
+  int count = s.streamCount > STREAM_MAX ? STREAM_MAX : s.streamCount;
+  if (index < 0 || index >= count) {
+    sendJson(404, "{\"ok\":false,\"error\":\"stream not found\"}");
+    return;
+  }
+  memmove(&s.streams[index], &s.streams[index + 1], (count - index - 1) * sizeof(StreamSrc));
+  s.streamCount = (uint8_t)(count - 1);
+  if (!persistSettings()) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
+  if (apply_) apply_(s);
+  sendJson(200, "{\"ok\":true}");
+}
+
+// ---- news sources ------------------------------------------------------------------------
+static void handleApiNewsSourcesGet() {
+  NetActivity::wifi();
+  const Settings &s = readSettings();
+  JsonDocument doc;
+  JsonArray arr = doc["feeds"].to<JsonArray>();
+  int count = s.feedCount > FEED_MAX ? FEED_MAX : s.feedCount;
+  for (int i = 0; i < count; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["name"] = s.feeds[i].name;
+    o["url"] = s.feeds[i].url;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiNewsSourcesPost() {
+  NetActivity::wifi();
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || doc.overflowed() || !doc["feeds"].is<JsonArray>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  Settings &s = readSettings();
+  // First pass: validate every entry. The live settings object is only touched when the
+  // whole list is good, so a bad entry cannot leave half a list in RAM.
+  char names[FEED_MAX][sizeof(s.feeds[0].name)];
+  char urls[FEED_MAX][sizeof(s.feeds[0].url)];
+  uint8_t count = 0;
+  for (JsonObject e : doc["feeds"].as<JsonArray>()) {
+    if (count >= FEED_MAX) break;
+    String url = e["url"] | "";
+    String name = e["name"] | "news";
+    if (!url.length() || url.length() >= sizeof(urls[0]) || name.length() >= sizeof(names[0])) {
+      sendJson(400, "{\"ok\":false,\"error\":\"invalid feed fields\"}");
+      return;
+    }
+    snprintf(names[count], sizeof(names[count]), "%s", name.c_str());
+    snprintf(urls[count], sizeof(urls[count]), "%s", url.c_str());
+    count++;
+  }
+  for (int i = 0; i < count; i++) {
+    snprintf(s.feeds[i].name, sizeof(s.feeds[i].name), "%s", names[i]);
+    snprintf(s.feeds[i].url, sizeof(s.feeds[i].url), "%s", urls[i]);
+  }
+  s.feedCount = count;
+  if (!persistSettings()) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
+  if (apply_) apply_(s);
+  sendJson(200, "{\"ok\":true,\"count\":" + String(count) + "}");
+}
 
 // POST /api/stream/play?i=N: opens the Camera page on the glass and starts that stream.
 // The web page is the manager; the picture belongs to the robot.
@@ -752,6 +859,8 @@ static void handleApiNews() {
   }
   JsonDocument doc;
   doc["ok"] = true;
+  // The fetch task writes the list from the other core: the lock keeps the two apart.
+  newsScreen.lockState();
   doc["loading"] = newsScreen.loading();
   doc["count"] = newsScreen.itemCount();
   doc["error"] = newsScreen.error();
@@ -761,6 +870,8 @@ static void handleApiNews() {
     o["t"] = newsScreen.itemTitle(i);
     o["s"] = newsScreen.itemSource(i);
   }
+  newsScreen.unlockState();
+  Serial.printf("news api: count=%d items=%p\n", newsScreen.itemCount(), (void *)&newsScreen);
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -827,23 +938,82 @@ static void handleApiWifiScan() {
   sendJson(200, out);
 }
 
-// Saves a network (the password is sent by the page, never stored in the clear on the
-// glass) and connects to it.
+// Adds or edits a saved network without interrupting the current link.
+static void handleApiWifiSave() {
+  NetActivity::wifi();
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || doc.overflowed() || !doc["ssid"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  String ssid = doc["ssid"].as<String>();
+  String oldSsid = doc["oldSsid"].is<const char *>() ? String(doc["oldSsid"].as<const char *>()) : String();
+  bool passPresent = doc["pass"].is<const char *>();
+  String pass = passPresent ? String(doc["pass"].as<const char *>()) : String();
+  bool keepPassword = !passPresent || doc["keepPassword"].as<bool>();
+  if (!ssid.length() || ssid.length() >= sizeof(SavedNet{}.ssid) ||
+      pass.length() >= sizeof(SavedNet{}.pass)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"invalid ssid or password\"}");
+    return;
+  }
+  bool created = Net::savedIndex(ssid.c_str()) < 0;
+  // A rename is an update, not a new network: the old SSID is the one that existed.
+  if (created && oldSsid.length()) created = Net::savedIndex(oldSsid.c_str()) < 0;
+  NetworkSaveResult result = Net::saveNetwork(ssid.c_str(), pass.c_str(), keepPassword,
+                                               oldSsid.length() ? oldSsid.c_str() : nullptr);
+  if (result == NetworkSaveResult::Invalid) {
+    sendJson(400, "{\"ok\":false,\"error\":\"invalid ssid or password\"}");
+    return;
+  }
+  if (result == NetworkSaveResult::Full) {
+    sendJson(409, "{\"ok\":false,\"error\":\"saved network list is full\"}");
+    return;
+  }
+  if (result == NetworkSaveResult::StorageFailed) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
+  // The SSID is user data: it can contain quotes or backslashes, so it goes through
+  // ArduinoJson instead of being pasted into the JSON by hand.
+  JsonDocument out;
+  out["ok"] = true;
+  out["created"] = created;
+  out["ssid"] = ssid;
+  String json;
+  serializeJson(out, json);
+  sendJson(200, json);
+}
+
+// Saves a network and starts connecting to it.
 static void handleApiWifiConnect() {
   NetActivity::wifi();
   String body = server->arg("plain");
   JsonDocument doc;
-  if (deserializeJson(doc, body) || !doc["ssid"].is<const char *>()) {
+  if (deserializeJson(doc, body) || doc.overflowed() || !doc["ssid"].is<const char *>()) {
     sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
     return;
   }
   String ssid = doc["ssid"].as<String>();
   String pass = doc["pass"] | "";
-  if (!ssid.length()) {
-    sendJson(400, "{\"ok\":false,\"error\":\"ssid required\"}");
+  if (!ssid.length() || ssid.length() >= sizeof(SavedNet{}.ssid) ||
+      pass.length() >= sizeof(SavedNet{}.pass)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"invalid ssid or password\"}");
     return;
   }
-  Net::setCredentials(ssid.c_str(), pass.c_str());
+  NetworkSaveResult result = Net::setCredentials(ssid.c_str(), pass.c_str());
+  if (result == NetworkSaveResult::Invalid) {
+    sendJson(400, "{\"ok\":false,\"error\":\"invalid ssid or password\"}");
+    return;
+  }
+  if (result == NetworkSaveResult::Full) {
+    sendJson(409, "{\"ok\":false,\"error\":\"saved network list is full\"}");
+    return;
+  }
+  if (result == NetworkSaveResult::StorageFailed) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
   sendJson(200, "{\"ok\":true}");
 }
 
@@ -852,23 +1022,60 @@ static void handleApiWifiSaved() {
   JsonDocument doc;
   JsonArray arr = doc["list"].to<JsonArray>();
   int n = Net::savedCount();
+  const char *current = Net::ssid();
   for (int i = 0; i < n; i++) {
     const NetSaved *e = Net::savedAt(i);
     if (!e) continue;
     JsonObject o = arr.add<JsonObject>();
     o["ssid"] = e->ssid;
-    o["active"] = (i == 0 && Net::connected());
+    o["active"] = current[0] && !strcmp(current, e->ssid);
+    o["connected"] = Net::connected();
+    o["hasPassword"] = e->pass[0] != 0;
   }
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
 }
 
+// Deletes by stable SSID. The old index form is accepted for compatibility, but the UI
+// always sends the SSID.
 static void handleApiWifiForget() {
   NetActivity::wifi();
-  int i = server->arg("i").toInt();
-  Net::forgetSaved(i);
-  sendJson(200, "{\"ok\":true}");
+  String ssid = server->arg("ssid");
+  if (!ssid.length() && server->hasArg("i")) {
+    int i = server->arg("i").toInt();
+    const NetSaved *e = Net::savedAt(i);
+    if (e) ssid = e->ssid;
+  }
+  if (!ssid.length()) {
+    String body = server->arg("plain");
+    JsonDocument doc;
+    if (!deserializeJson(doc, body) && doc["ssid"].is<const char *>()) ssid = doc["ssid"].as<String>();
+  }
+  if (!ssid.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"ssid required\"}");
+    return;
+  }
+  NetworkForgetResult result = Net::forgetSaved(ssid.c_str());
+  if (result == NetworkForgetResult::NotFound) {
+    sendJson(404, "{\"ok\":false,\"error\":\"network not found\"}");
+    return;
+  }
+  if (result == NetworkForgetResult::Invalid) {
+    sendJson(400, "{\"ok\":false,\"error\":\"invalid ssid\"}");
+    return;
+  }
+  if (result == NetworkForgetResult::StorageFailed) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
+  JsonDocument out;
+  out["ok"] = true;
+  out["removed"] = true;
+  out["ssid"] = ssid;
+  String json;
+  serializeJson(out, json);
+  sendJson(200, json);
 }
 
 // ---- the glass, remotely: screenshot and input ---------------------------------------
@@ -1086,21 +1293,29 @@ static void handleApiBle() {
   sendJson(200, out);
 }
 
-// Turns the BLE stack on/off. The stack costs internal RAM: it is off at boot and the
-// user decides when to pay for it (the setting persists in NVS).
+// Turns the BLE stack on/off. The stack costs ~64 KB of internal RAM and it cannot share
+// the heap with the web server (that pairing left 1 KB free and the device aborted), so
+// turning it on means a restart in BLE mode: the radio starts first and the web stays
+// off until BLE is off again (from the glass or from the serial console).
 static void handleApiBleToggle() {
   NetActivity::wifi();
-  Settings s = readSettings();
+  Settings &s = readSettings();
   s.bleEnabled = !s.bleEnabled;
-  Config::save(s);
-  gSettingsCacheVer = 0xFFFFFFFFu;
+  if (!persistSettings()) {
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
   if (s.bleEnabled) {
-    if (Ble::begin()) {
-      Ble::startAdvertising();
-      sendJson(200, "{\"ok\":true,\"on\":true}");
-    } else {
-      sendJson(500, "{\"ok\":false,\"error\":\"no memory for the BLE stack\"}");
-    }
+    JsonDocument out;
+    out["ok"] = true;
+    out["on"] = true;
+    out["rebooting"] = true;
+    out["note"] = "BLE mode: the web server is off until BLE is turned off";
+    String json;
+    serializeJson(out, json);
+    sendJson(200, json);
+    delay(250);
+    ESP.restart();
   } else {
     Ble::end();
     sendJson(200, "{\"ok\":true,\"on\":false}");
@@ -1581,7 +1796,7 @@ static void handleFsRename() {
 }
 
 static String settingsJson() {
-  Settings s = readSettings();
+  const Settings &s = readSettings();
   JsonDocument doc;
   doc["volume"] = s.volume;
   doc["brightness"] = s.brightness;
@@ -1616,10 +1831,30 @@ static void handleApiSettingsGet() {
 }
 
 static void handleApiSettingsPost() {
-  // The settings form posts here. It MUST go through the same path as /api/config:
-  // writeNvs() only knew the old scalar keys, so the power, status bar and eco fields
-  // were dropped (the web said "saved" and nothing changed, not even after a reboot).
-  handleApiConfigPost();
+  // Only the scalar settings belong to this endpoint. Networks, feeds and streams have
+  // their own typed actions, so a stale settings form cannot overwrite them.
+  String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || doc.overflowed() || !doc.is<JsonObject>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    return;
+  }
+  Settings &s = readSettings();
+  if (!Config::fromJson(doc.as<JsonObject>(), s, false)) {
+    // The document was refused: put the stored values back into RAM.
+    settings.load();
+    sendJson(400, "{\"ok\":false,\"error\":\"bad document\"}");
+    return;
+  }
+  Config::SaveResult stored = Config::save(s);
+  if (!stored.ok()) {
+    settings.load();
+    sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
+    return;
+  }
+  if (apply_) apply_(s);
+  sendJson(200, String("{\"ok\":true,\"flash\":") + (stored.flash ? "true" : "false") +
+                  ",\"sd\":" + (stored.sd ? "true" : "false") + "}");
 }
 
 // Fast path for the levels only (face volume, brightness, MP3 volume): the values are
@@ -1634,7 +1869,7 @@ static void handleApiLevels() {
     return;
   }
   bool any = false;
-  Settings s = readSettings();
+  Settings &s = readSettings();
   if (doc["volume"].is<int>()) {
     s.volume = (uint8_t)constrain(doc["volume"].as<int>(), 0, 100);
     any = true;
@@ -1655,7 +1890,6 @@ static void handleApiLevels() {
   // take a few ms and must not delay the volume the user is dragging.
   if (levelsApply_) levelsApply_(s);
   Config::save(s);
-  gSettingsCacheVer = 0xFFFFFFFFu;  // NVS and the SD changed: the cache re-reads
   sendJson(200, "{\"ok\":true}");
 }
 
@@ -2354,10 +2588,10 @@ static bool musicPlay(const String &path, int vol) {
   gMusicTitle[0] = 0;
   // The MP3 volume is its own: it is stored (so the web page and the glass agree)
   // and it never touches the face volume.
-  Settings cfg = readSettings();
+  Settings &cfg = readSettings();
   if (vol >= 0) {
     cfg.mp3Volume = (uint8_t)constrain(vol, 0, 100);
-    cfg.save();
+    Config::save(cfg);
   }
   if (codec_) codec_->setVolume(cfg.mp3Volume);
   // The album art is extracted inside the music task, not here: reading a
@@ -3839,6 +4073,11 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/config", HTTP_POST, handleApiConfigPost);
   server->on("/api/net", handleApiNet);
   server->on("/api/news", handleApiNews);
+  server->on("/api/news/sources", HTTP_GET, handleApiNewsSourcesGet);
+  server->on("/api/news/sources", HTTP_POST, handleApiNewsSourcesPost);
+  server->on("/api/streams", HTTP_GET, handleApiStreamsGet);
+  server->on("/api/streams/save", HTTP_POST, handleApiStreamsSave);
+  server->on("/api/streams/delete", HTTP_POST, handleApiStreamsDelete);
   server->on("/api/stream/play", handleApiStreamPlay);
   server->on("/api/net/retry", HTTP_POST, handleApiNetRetry);
   server->on("/api/net/retry", HTTP_GET, handleApiNetRetry);
@@ -3847,9 +4086,9 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   // Wi-Fi: the scan and the saved list (the connectivity page).
   server->on("/api/wifi/scan", handleApiWifiScan);
   server->on("/api/wifi/connect", HTTP_POST, handleApiWifiConnect);
+  server->on("/api/wifi/save", HTTP_POST, handleApiWifiSave);
   server->on("/api/wifi/saved", handleApiWifiSaved);
   server->on("/api/wifi/forget", HTTP_POST, handleApiWifiForget);
-  server->on("/api/wifi/forget", HTTP_GET, handleApiWifiForget);
   // BLE: the stack on/off (the page's switch).
   server->on("/api/ble/toggle", HTTP_POST, handleApiBleToggle);
   server->on("/api/ble/toggle", HTTP_GET, handleApiBleToggle);
@@ -4087,9 +4326,9 @@ bool WebService::chatOk() { return gChat.ok; }
 const char *WebService::chatReply() { return gChat.text; }
 void WebService::setMusicVolume(uint8_t v) {
   if (v > 100) v = 100;
-  Settings s = readSettings();
+  Settings &s = readSettings();
   s.mp3Volume = v;
-  s.save();
+  Config::save(s);
   if (gMusicPlaying && codec_) codec_->setVolume(v);
   Serial.printf("music: volume %u\n", (unsigned)v);
 }
@@ -4299,7 +4538,6 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-conn" onclick="showTab('conn')">Connettività</button>
   <button id="tab-news" onclick="showTab('news')">News</button>
   <button id="tab-streams" onclick="showTab('streams')">Stream</button>
-  <button id="tab-config" onclick="showTab('config')">Config</button>
 </nav>
 
 <section id="settings" hidden>
@@ -4337,7 +4575,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
     <div class="row"><span>Microfono sempre in home</span><label class="switch"><input id="micAlways" type="checkbox"><span class="slider"></span></label></div>
 
     <div style="margin-top:14px"><button onclick="save()">Save settings</button></div>
-    <p class="muted">Changes are applied immediately and persist in /config.json.</p>
+    <p class="muted">Le modifiche sono applicate subito e salvate nel formato binario interno del device.</p>
   </div>
 </section>
 
@@ -4351,6 +4589,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <input id="stUrl" type="text" placeholder="URL (http://host/stream.mjpg)" style="flex:2;min-width:230px">
       <input id="stUser" type="text" placeholder="utente (opz.)" style="flex:1;min-width:110px">
       <input id="stPass" type="password" placeholder="password (opz.)" style="flex:1;min-width:110px">
+      <label class="muted"><input id="stKeepPass" type="checkbox"> Mantieni password</label>
     </div>
     <div class="row" style="margin-top:8px"><button onclick="streamSave()">Salva voce</button><button onclick="streamReset()">Nuova</button><span id="streamMsg" class="muted"></span></div>
     <p class="muted">Play avvia lo stream <b>sul vetro della device</b> (pagina Camera): aggiungi, modifica, cancella qui; sul device trovi solo l'elenco da far partire.</p>
@@ -4508,21 +4747,8 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <button onclick="newsPreview()">Anteprima titoli</button>
       <span id="newsMsg" class="muted"></span>
     </div>
-    <p class="muted">Le sorgenti finiscono in <code>feeds</code> dentro <code>/config.json</code>: le stesse che mostra la pagina News sul vetro.</p>
+    <p class="muted">Le sorgenti sono salvate dal device e sono le stesse che mostra la pagina News sul vetro.</p>
     <pre id="newsPreview" class="muted" style="white-space:pre-wrap;margin:10px 0 0;max-height:280px;overflow:auto"></pre>
-  </div>
-</section>
-
-<section id="config" hidden>
-  <div class="card">
-    <div class="row"><b>config.json</b><span class="muted">il file unico dei settaggi: volumi, reti Wi-Fi e sorgenti news</span></div>
-    <textarea id="cfgText" spellcheck="false" style="width:100%;height:380px;margin-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.35;background:#0f131a;color:#e8edf5;border:1px solid #232a36;border-radius:10px;padding:10px"></textarea>
-    <div class="row" style="margin-top:8px">
-      <button onclick="cfgLoad()">Ricarica dal device</button>
-      <button onclick="cfgSave()">Salva e applica</button>
-      <span id="cfgMsg" class="muted"></span>
-    </div>
-    <p class="muted">Salvando: il file viene riscritto sulla SD, la cache NVS aggiornata e la configurazione <b>riapplicata subito</b> (volume, luminosità, voce, reti Wi-Fi con riconnessione, sorgenti news).</p>
   </div>
 </section>
 
@@ -4588,7 +4814,19 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <span id="wifiCount" class="muted"></span>
     </div>
     <div id="wifiList" class="list"></div>
-    <p class="muted">Tocca una rete per salvarla (la password viene chiesta). Le reti salvate restano anche senza SD: la prima e' quella attiva.</p>
+    <h2 style="margin-top:18px">Aggiungi o modifica una rete salvata</h2>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <input id="wifiSsid" type="text" placeholder="SSID" style="flex:1;min-width:150px">
+      <input id="wifiPass" type="password" placeholder="password" style="flex:1;min-width:130px">
+      <label class="muted"><input id="wifiKeepPass" type="checkbox"> Mantieni password</label>
+    </div>
+    <div class="row" style="gap:8px;margin-top:8px">
+      <button onclick="wifiSave(false)">Salva</button>
+      <button onclick="wifiSave(true)">Salva e connetti</button>
+      <button onclick="wifiEditReset()">Nuova</button>
+      <span id="wifiMsg" class="muted"></span>
+    </div>
+    <p class="muted">Le password restano nel device. Le reti salvate sono persistenti anche senza SD; quella in uso è indicata nella lista.</p>
     <div id="savedList" class="list"></div>
   </div>
 
@@ -4626,15 +4864,14 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams','config'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams','config'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='conn') loadConn();
   if(t==='tools') loadList();
   if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
   if(t==='chat') chatRefresh();
   if(t==='news'){ newsLoad(); newsPreview(); }
   if(t==='streams'){ streamsLoad(); }
-  if(t==='config') cfgLoad();
   if(t==='stats'){ loadStats(); if(!window._st) window._st=setInterval(loadStats,5000); }
   else { if(window._st){ clearInterval(window._st); window._st=null; } }
   if(t==='files') loadFs(window._fsPath||'/voki');
@@ -4642,87 +4879,68 @@ function showTab(t){
   if(t==='assistant') loadAssistant();
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
-// ---- config editor ------------------------------------------------------------------
-async function cfgLoad(){
-  try{
-    const t=await (await fetch('/api/config',{cache:'no-store'})).text();
-    document.getElementById('cfgText').value=t;
-    document.getElementById('cfgMsg').textContent='caricato dal device';
-  }catch(e){ document.getElementById('cfgMsg').textContent='errore di rete'; }
-}
-async function cfgSave(){
-  const el=document.getElementById('cfgText'), msg=document.getElementById('cfgMsg');
-  let doc;
-  try{ doc=JSON.parse(el.value); }catch(e){ msg.textContent='JSON non valido: '+e.message; return; }
-  msg.textContent='salvo...';
-  try{
-    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(doc)});
-    const d=await r.json();
-    msg.textContent=d.ok?('salvato e applicato'+(d.sd===false?' (solo NVS: SD non scrivibile)':'')):'errore';
-    if(d.ok){ await load(); await newsLoad(); }
-  }catch(e){ msg.textContent='errore di rete'; }
-}
 // ---- the camera streams --------------------------------------------------------------
-var stEdit=-1;
+var stEdit=-1, stList=[];
 async function streamsLoad(){
   const el=document.getElementById('streamList'); if(!el) return;
   try{
-    const d=await (await fetch('/api/config',{cache:'no-store'})).json();
-    const list=d.streams||[];
-    document.getElementById('streamCount').textContent=list.length+' salvati';
-    if(!list.length){ el.innerHTML='<p class="muted">nessuno stream: aggiungine uno qui sotto</p>'; return; }
-    el.innerHTML=list.map(function(x,i){
-      const host=(x.url||'').replace(/^https?:\/\//,'').split('/')[0];
-      return '<div class="item" style="display:flex;gap:8px;align-items:center;padding:6px 8px">'+
-        '<span style="flex:1;min-width:0"><b>'+x.name+'</b> <span class="muted">'+host+'</span></span>'+
-        '<span class="btns"><button onclick="streamPlay('+i+')">Play</button>'+
-        '<button onclick="streamEdit('+i+')">Modifica</button>'+
-        '<button class="del" onclick="streamDel('+i+')">Elimina</button></span></div>';
-    }).join('');
+    const d=await (await fetch('/api/streams',{cache:'no-store'})).json();
+    stList=d.streams||[];
+    document.getElementById('streamCount').textContent=stList.length+' salvati';
+    el.innerHTML='';
+    if(!stList.length){ const p=document.createElement('p'); p.className='muted'; p.textContent='nessuno stream: aggiungine uno qui sotto'; el.appendChild(p); return; }
+    stList.forEach(function(x,i){
+      const row=document.createElement('div'); row.className='item'; row.style.display='flex'; row.style.gap='8px'; row.style.alignItems='center'; row.style.padding='6px 8px';
+      const label=document.createElement('span'); label.style.flex='1'; label.style.minWidth='0';
+      const name=document.createElement('b'); name.textContent=x.name||'camera'; label.appendChild(name);
+      const host=document.createElement('span'); host.className='muted'; host.textContent=' '+(x.url||'').replace(/^https?:\/\//,'').split('/')[0]; label.appendChild(host);
+      const btns=document.createElement('span'); btns.className='btns';
+      const play=document.createElement('button'); play.textContent='Play'; play.onclick=function(){streamPlay(i);};
+      const edit=document.createElement('button'); edit.textContent='Modifica'; edit.onclick=function(){streamEdit(i);};
+      const del=document.createElement('button'); del.className='del'; del.textContent='Elimina'; del.onclick=function(){streamDel(i);};
+      btns.appendChild(play); btns.appendChild(edit); btns.appendChild(del);
+      row.appendChild(label); row.appendChild(btns); el.appendChild(row);
+    });
   }catch(e){ el.innerHTML='<p class="muted">errore di rete</p>'; }
 }
 async function streamEdit(i){
-  const d=await (await fetch('/api/config',{cache:'no-store'})).json();
-  const x=(d.streams||[])[i]; if(!x) return;
+  const x=stList[i]; if(!x) return;
   stEdit=i;
   document.getElementById('stName').value=x.name||'';
   document.getElementById('stUrl').value=x.url||'';
   document.getElementById('stUser').value=x.user||'';
-  document.getElementById('stPass').value=x.pass||'';
+  document.getElementById('stPass').value='';
+  document.getElementById('stKeepPass').checked=!!x.hasPassword;
   document.getElementById('streamFormTitle').textContent='Modifica stream';
 }
 function streamReset(){
   stEdit=-1;
   ['stName','stUrl','stUser','stPass'].forEach(function(id){ const e=document.getElementById(id); if(e) e.value=''; });
+  const keep=document.getElementById('stKeepPass'); if(keep) keep.checked=false;
   document.getElementById('streamFormTitle').textContent='Nuovo stream';
 }
 async function streamSave(){
   const msg=document.getElementById('streamMsg');
   const name=document.getElementById('stName').value.trim();
   const url=document.getElementById('stUrl').value.trim();
+  const pass=document.getElementById('stPass').value;
+  const keep=document.getElementById('stKeepPass').checked;
   if(!url){ msg.textContent='serve un URL'; return; }
   msg.textContent='salvo...';
   try{
-    const d=await (await fetch('/api/config',{cache:'no-store'})).json();
-    const list=d.streams||[];
-    const rec={name:name||'camera', url:url, user:document.getElementById('stUser').value.trim(), pass:document.getElementById('stPass').value};
-    if(stEdit>=0 && stEdit<list.length) list[stEdit]=rec;
-    else if(list.length<4) list.push(rec);
-    else { msg.textContent='massimo 4 stream'; return; }
-    d.streams=list;
-    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+    const r=await fetch('/api/streams/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:stEdit,name:name||'camera',url:url,user:document.getElementById('stUser').value.trim(),pass:pass,keepPassword:keep})});
     const j=await r.json();
-    msg.textContent=j.ok?'salvato':'errore';
+    msg.textContent=j.ok?'salvato':('errore: '+(j.error||'?'));
     if(j.ok){ streamReset(); streamsLoad(); }
   }catch(e){ msg.textContent='errore di rete'; }
 }
 async function streamDel(i){
   if(!confirm('Eliminare questo stream?')) return;
-  const d=await (await fetch('/api/config',{cache:'no-store'})).json();
-  const list=d.streams||[]; list.splice(i,1); d.streams=list;
-  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
-  const j=await r.json();
-  if(j.ok) streamsLoad();
+  try{
+    const r=await fetch('/api/streams/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:i})});
+    const j=await r.json();
+    if(j.ok){ if(stEdit===i) streamReset(); streamsLoad(); }
+  }catch(e){}
 }
 async function streamPlay(i){
   try{ await (await fetch('/api/stream/play?i='+i,{method:'POST'})).json(); flash(); }catch(e){}
@@ -4731,7 +4949,7 @@ async function streamPlay(i){
 // ---- news sources -------------------------------------------------------------------
 async function newsLoad(){
   try{
-    const d=await (await fetch('/api/config',{cache:'no-store'})).json();
+    const d=await (await fetch('/api/news/sources',{cache:'no-store'})).json();
     const lines=(d.feeds||[]).map(f=>(f.name||'')+' | '+(f.url||'')).join('\n');
     document.getElementById('newsText').value=lines;
   }catch(e){}
@@ -4742,12 +4960,10 @@ async function newsSave(){
   const feeds=lines.map(l=>{ const i=l.indexOf('|'); return i<0?{name:l,url:''}:{name:l.slice(0,i).trim(),url:l.slice(i+1).trim()}; }).filter(f=>f.url);
   msg.textContent='salvo...';
   try{
-    const cur=await (await fetch('/api/config',{cache:'no-store'})).json();
-    cur.feeds=feeds;
-    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cur)});
+    const r=await fetch('/api/news/sources',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({feeds:feeds})});
     const d=await r.json();
-    msg.textContent=d.ok?('salvato: '+feeds.length+' sorgenti'):'errore';
-    if(d.ok){ cfgLoad(); newsPreview(); }
+    msg.textContent=d.ok?('salvato: '+feeds.length+' sorgenti'):('errore: '+(d.error||'?'));
+    if(d.ok){ newsPreview(); }
   }catch(e){ msg.textContent='errore di rete'; }
 }
 async function newsPreview(){
@@ -5135,6 +5351,49 @@ async function loadConn(){
   document.getElementById('wifiCount').textContent=(s.ssid?('ssid '+(s.ssid||'-')+'  '+(s.ip||'no ip')+'  '+(s.rssi||0)+' dBm'):'nessuna rete configurata');
   loadSaved();
 }
+let wifiEditOld='';
+function wifiEditReset(){
+  wifiEditOld='';
+  ['wifiSsid','wifiPass'].forEach(function(id){ const e=document.getElementById(id); if(e) e.value=''; });
+  const keep=document.getElementById('wifiKeepPass'); if(keep) keep.checked=false;
+  const msg=document.getElementById('wifiMsg'); if(msg) msg.textContent='';
+}
+function wifiPick(ssid,open){
+  wifiEditOld='';
+  document.getElementById('wifiSsid').value=ssid||'';
+  document.getElementById('wifiPass').value='';
+  document.getElementById('wifiKeepPass').checked=false;
+  const msg=document.getElementById('wifiMsg');
+  if(open) wifiSave(true); else if(msg) msg.textContent='Inserisci la password e premi Salva e connetti';
+}
+function wifiEdit(ssid,hasPassword){
+  wifiEditOld=ssid||'';
+  document.getElementById('wifiSsid').value=ssid||'';
+  document.getElementById('wifiPass').value='';
+  document.getElementById('wifiKeepPass').checked=!!hasPassword;
+  const msg=document.getElementById('wifiMsg'); if(msg) msg.textContent='Modifica: '+ssid;
+}
+async function wifiSave(connect){
+  const msg=document.getElementById('wifiMsg');
+  const ssid=document.getElementById('wifiSsid').value.trim();
+  const pass=document.getElementById('wifiPass').value;
+  const keep=document.getElementById('wifiKeepPass').checked;
+  if(!ssid){ if(msg) msg.textContent='serve un SSID'; return; }
+  msg.textContent='salvo...';
+  try{
+    const body={ssid:ssid,oldSsid:wifiEditOld,pass:pass,keepPassword:keep};
+    let r;
+    if(connect && !(keep && !pass)){
+      r=await fetch('/api/wifi/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid,pass:pass})});
+    }else{
+      r=await fetch('/api/wifi/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    }
+    const j=await r.json();
+    if(!j.ok){ msg.textContent='errore: '+(j.error||'?'); return; }
+    wifiEditReset(); msg.textContent=connect?'salvata e connessione avviata':'salvata';
+    loadConn();
+  }catch(e){ msg.textContent='errore di rete'; }
+}
 async function wifiScan(){
   const el=document.getElementById('wifiList'); el.innerHTML='<p class="muted">scansione...</p>';
   await fetch('/api/wifi/scan',{method:'POST'});
@@ -5145,25 +5404,46 @@ async function wifiScan(){
     if(r.done||tries>25){
       clearInterval(iv);
       const list=r.nets||[];
-      el.innerHTML=list.length?list.map(n=>'<div class="row" style="cursor:pointer" onclick="wifiPick('+JSON.stringify(n.ssid)+','+(n.open?'true':'false')+')"><span>'+n.ssid+'</span><span>'+(n.rssi||0)+' dBm'+(n.open?'':' 🔒')+'</span></div>').join(''):'<p class="muted">nessuna rete trovata</p>';
+      el.innerHTML='';
+      if(!list.length){ const p=document.createElement('p'); p.className='muted'; p.textContent='nessuna rete trovata'; el.appendChild(p); return; }
+      list.forEach(function(n){
+        const row=document.createElement('div'); row.className='row'; row.style.cursor='pointer';
+        const name=document.createElement('span'); name.textContent=n.ssid||'';
+        const signal=document.createElement('span'); signal.textContent=(n.rssi||0)+' dBm'+(n.open?'':' 🔒');
+        row.appendChild(name); row.appendChild(signal);
+        row.onclick=function(){wifiPick(n.ssid||'',!!n.open);};
+        el.appendChild(row);
+      });
     } else el.innerHTML='<p class="muted">scansione... ('+tries+')</p>';
   },1000);
-}
-async function wifiPick(ssid,open){
-  let pass='';
-  if(!open) pass=prompt('Password per '+ssid)||'';
-  if(!open && !pass) return;
-  const r=await (await fetch('/api/wifi/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid,pass:pass})})).json();
-  alert(r.ok?('Salvata '+ssid+': connetto...'):('Errore: '+(r.error||'?')));
-  loadConn();
 }
 async function loadSaved(){
   const r=await (await fetch('/api/wifi/saved')).json();
   const el=document.getElementById('savedList');
   const list=r.list||[];
-  el.innerHTML='<label>Reti salvate</label>'+(list.length?list.map((n,i)=>row((n.ssid||'?')+(n.active?' (in uso)':''),'<button class="del" onclick="wifiForget('+i+')">dimentica</button>')).join(''):'<p class="muted">nessuna rete salvata</p>');
+  el.innerHTML='';
+  const title=document.createElement('label'); title.textContent='Reti salvate'; el.appendChild(title);
+  if(!list.length){ const p=document.createElement('p'); p.className='muted'; p.textContent='nessuna rete salvata'; el.appendChild(p); return; }
+  list.forEach(function(n){
+    const row=document.createElement('div'); row.className='row';
+    const name=document.createElement('span'); name.textContent=(n.ssid||'?')+(n.active?' (in uso)':'')+(n.hasPassword?'':' (aperta)');
+    const btns=document.createElement('span');
+    const edit=document.createElement('button'); edit.textContent='Modifica'; edit.onclick=function(){wifiEdit(n.ssid||'',!!n.hasPassword);};
+    const del=document.createElement('button'); del.className='del'; del.textContent='Elimina'; del.onclick=function(){wifiForget(n.ssid||'');};
+    btns.appendChild(edit); btns.appendChild(del); row.appendChild(name); row.appendChild(btns); el.appendChild(row);
+  });
 }
-async function wifiForget(i){ await fetch('/api/wifi/forget?i='+i,{method:'POST'}); loadConn(); }
+async function wifiForget(ssid){
+  if(!ssid || !confirm('Eliminare la rete salvata '+ssid+'?')) return;
+  const msg=document.getElementById('wifiMsg');
+  try{
+    const r=await fetch('/api/wifi/forget?ssid='+encodeURIComponent(ssid),{method:'POST'});
+    const j=await r.json();
+    if(!j.ok){ if(msg) msg.textContent='errore: '+(j.error||'?'); return; }
+    if(wifiEditOld===ssid) wifiEditReset();
+    loadConn();
+  }catch(e){ if(msg) msg.textContent='errore di rete'; }
+}
 async function bleToggle(){
   const r=await (await fetch('/api/ble/toggle',{method:'POST'})).json();
   await loadBle();

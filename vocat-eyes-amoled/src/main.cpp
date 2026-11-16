@@ -83,6 +83,7 @@ GalleryScreen galleryScreen;
 static uint32_t gBootMs = 0;       // for the uptime line of the diagnostics screen
 static bool gLcdOk = false;        // the display answered at start
 static bool gFsOk = false;         // LittleFS mounted
+static bool gRebootRequested = false;  // a restart asked by a setting (BLE mode)
 
 // Defined below, used by the serial console.
 static void closeAllApps();
@@ -220,19 +221,23 @@ static void runCommand(char *line) {
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                   (unsigned)Ble::heapBeforeInit(), (unsigned)Ble::heapAfterInit());
   } else if (!strcmp(line, "ble on")) {
-    if (Ble::begin()) {
+    // The stack cannot start next to the web server (the heap was down to 1 KB and the
+    // device aborted). The flag is saved and the device restarts in BLE mode: the radio
+    // starts first, the web stays off.
+    if (Ble::started()) {
       Ble::startAdvertising();
-      settings.bleEnabled = true;  // it comes back at the next boot
-      settings.save();
       Serial.println("ble: on");
     } else {
-      Serial.println("ble: no memory for the stack");
+      settings.bleEnabled = true;  // it comes back at the next boot
+      settings.save();
+      Serial.println("ble: on, rebooting into BLE mode");
+      gRebootRequested = true;
     }
   } else if (!strcmp(line, "ble off")) {
     Ble::end();
     settings.bleEnabled = false;  // and it does not come back
     settings.save();
-    Serial.println("ble: off");
+    Serial.println("ble: off (the web server comes back)");
   } else if (!strcmp(line, "ble scan")) {
     if (!Ble::started()) {
       Serial.println("ble: off");
@@ -557,10 +562,17 @@ static void applySetting(SettingsScreen::Item item) {
       Serial.printf("settings: csv %s\n", settings.csvLog ? "on" : "off");
       break;
     case SettingsScreen::BLE:
-      // The stack is up or down right now: begin() checks the internal heap and can
-      // refuse (it says so on the serial). The NVS value is already saved.
+      // The BLE stack costs ~64 KB of internal RAM and it cannot share the heap with the
+      // web server: that pairing left 1 KB free and the device aborted. Turning BLE on
+      // therefore means a reboot in BLE mode (the web stays off until BLE is off again).
       if (settings.bleEnabled) {
-        if (Ble::begin()) Ble::startAdvertising();
+        if (Ble::started()) {
+          Ble::startAdvertising();
+        } else {
+          settings.save();  // the flag must survive the restart
+          Serial.println("settings: ble on, rebooting into BLE mode");
+          gRebootRequested = true;
+        }
       } else {
         Ble::end();
       }
@@ -578,9 +590,10 @@ static void musicVolume(int delta) {
   player.chirp(CH_BLIP);  // to hear the new level
 }
 
-// Apply settings coming from the web UI (Settings are already in NVS at this point).
+// Apply settings coming from the web UI (the web works on the live object, so this is
+// usually the same object: the copy is skipped).
 static void applyWebSettings(const Settings &s) {
-  settings = s;
+  if (&s != &settings) settings = s;
   applySetting(SettingsScreen::VOLUME);
   applySetting(SettingsScreen::VOICE);
   applySetting(SettingsScreen::WAKE);
@@ -1231,6 +1244,14 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
 }
 
 void loop() {
+  // A setting asked for a restart (BLE mode): do it at the top of the loop, so the
+  // reboot happens even when an app is open and the frame returns early.
+  if (gRebootRequested) {
+    gRebootRequested = false;
+    Serial.println("rebooting...");
+    delay(100);
+    ESP.restart();
+  }
   // Feed Listener's per-frame level/floor/direction into Sensors state.
   sensors.injectAudioLevel(listener.level(), listener.floor(), listener.direction(), millis());
   readSerial();
@@ -1240,15 +1261,26 @@ void loop() {
   Net::poll(millis());
   // Start the resident web service once the link is up (one-shot).
   static bool webServiceStarted = false;
+  static bool webSkippedLogged = false;
   if (!webServiceStarted && Net::connected()) {
-    Serial.printf("heap: %u before web\n", (unsigned)ESP.getFreeHeap());
-    WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen,
-                      &listener, appJson);
-    // The app control: the web can open/close any app, but the shell stays the owner of
-    // the lifecycle (it is the one that knows what "close" releases).
-    WebService::setAppControl((WebService::AppOpenFn)(openApp), (WebService::AppCloseFn)(closeAllApps));
-    webServiceStarted = true;
-    Serial.printf("heap: %u after web\n", (unsigned)ESP.getFreeHeap());
+    if (settings.bleEnabled) {
+      // BLE mode: the radio and the web server do not fit in the internal heap together
+      // (that pairing left 1 KB free and the device aborted). The web waits: turning BLE
+      // off from the glass brings it back on the next frame.
+      if (!webSkippedLogged) {
+        Serial.println("web: off (BLE mode: the radio and the web server do not fit together)");
+        webSkippedLogged = true;
+      }
+    } else {
+      Serial.printf("heap: %u before web\n", (unsigned)ESP.getFreeHeap());
+      WebService::begin(&sensors, applyWebSettings, &gemini, &codec, &player, applyLevels, applyScreen,
+                        &listener, appJson);
+      // The app control: the web can open/close any app, but the shell stays the owner of
+      // the lifecycle (it is the one that knows what "close" releases).
+      WebService::setAppControl((WebService::AppOpenFn)(openApp), (WebService::AppCloseFn)(closeAllApps));
+      webServiceStarted = true;
+      Serial.printf("heap: %u after web\n", (unsigned)ESP.getFreeHeap());
+    }
   }
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web
   // server itself is served once per frame, after the device work, below.

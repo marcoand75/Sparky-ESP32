@@ -50,8 +50,10 @@ class GalleryScreen {
   void clampPan();
   int fitScale();
 
-  char names_[MAXF][40];
-  char paths_[MAXF][96];
+  // The name/path tables (8.7 KB) live in PSRAM: the gallery is opened once in a while
+  // and the internal DRAM is needed by the TLS handshake and by the BLE controller.
+  char (*names_)[40] = nullptr;
+  char (*paths_)[96] = nullptr;
   char fail_[24] = {0};  // why the photo could not be shown
   int count_ = 0;
   int index_ = 0;

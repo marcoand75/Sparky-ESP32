@@ -58,7 +58,8 @@ BOOT=0
 - 16 kHz mono microphone → 24 kHz stereo speaker
 - Wake word: **"Hi ESP"** (ESP-SR WakeNet 9)
 - Half-duplex: mic muted while speaking
-- Automatic Wi-Fi management with NVS credentials
+- Automatic Wi-Fi management: the credentials are part of the configuration (see
+  [Configuration storage](#configuration-storage)), not of a private NVS key
 - On-screen Wi-Fi setup with virtual keyboard
 
 ### 🤖 Autonomous Behavior
@@ -160,23 +161,48 @@ Get API key from: https://aistudio.google.com/apikey
 
 ## Partition Scheme
 
-The firmware uses a custom partition table (`partitions.csv`):
+The firmware uses a custom partition table (`partitions.csv`, 16 MB flash):
 ```
-nvs,      data, nvs,     0x9000,  0x4000,
-otadata,  data, ota,     0xd000,  0x2000,
-app0,     app,  ota_0,   0xf000,  0x1E0000,
-app1,     app,  ota_1,   0x1EF000,0x1E0000,
-spiffs,   data, spiffs,  0x3CF000,0x40000,
-esp_sr,   data, 0x40,    0x40F000,0x100000,  # ESP-SR wake word model
-coredump, data, coredump,0x50F000,0x10000,
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xE000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x600000,
+spiffs,   data, spiffs,  0x610000, 0x600000,   # LittleFS: internal flash filesystem
+model,    data, spiffs,  0xC10000, 0x3E0000,   # ESP-SR models (wake word)
+coredump, data, coredump,0xFF0000, 0x10000,
 ```
 
-**Important**: The `esp_sr` partition (1 MB) holds the WakeNet 9 model for "Hi ESP" detection.
+**Important**: The `model` partition (4 MB) holds the WakeNet 9 model for "Hi ESP" detection.
+The `spiffs` partition is mounted as LittleFS and hosts the configuration file.
+
+### Configuration storage
+
+Everything the robot remembers (volume, brightness, voice, Wi-Fi networks with their
+passwords, news sources, camera streams, switches) lives in ONE versioned binary blob:
+
+```
+"VCFG" | version u16 | reserved u16 | payload length u32 | payload CRC32 | revision u32 | payload
+```
+
+* **Canonical copy**: `/config.bin` on the internal flash (LittleFS). It is always there,
+  even with no SD card, and it has no size limit (the LittleFS partition is 6 MB).
+* **Mirror/export**: the same bytes in `/config.bin` on the SD card, so the configuration can
+  be inspected or copied with a card reader.
+* **Revision**: both copies carry it and the boot loads the highest one. If one of the two
+  writes of a save fails (for example the SD card is slow), the other copy wins and is
+  rewritten: a partial save can never roll the configuration back.
+* **Atomic writes**: `<name>.tmp` + rename. A power loss between the two steps leaves the
+  previous configuration in place, and the loader also tries the `.tmp` file.
+* **Migrations (read once)**: the old `/config.json`, and the NVS blob of the firmware that
+  stored the configuration in the NVS (it could not be rewritten reliably: a 4.3 KB blob
+  needs two 4 KB NVS pages, and the 20 KB NVS partition ran out of unfragmented space).
+* The web UI writes only typed actions (`/api/settings`, `/api/wifi/*`, `/api/streams/*`,
+  `/api/news/sources`): the whole-document `POST /api/config` is disabled on purpose, so a
+  stale browser tab cannot overwrite newer changes.
 
 ### Flashing ESP-SR Partition (first time only)
 ```bash
 # Using esptool.py
-esptool.py --chip esp32s3 --port COMx write_flash 0x40F000 wake_net9.bin
+esptool.py --chip esp32s3 --port COMx write_flash 0xC10000 wake_net9.bin
 
 # Or use Arduino CLI with custom partition CSV
 arduino-cli upload --fqbn waveshare:esp32-s3:esp32s3_touch_amoled_18_v2 \

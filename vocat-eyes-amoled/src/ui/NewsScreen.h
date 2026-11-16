@@ -1,18 +1,23 @@
-// The news page: the headlines of the configured feeds ("feeds" in /config.json).
+// The news page: the headlines of the configured feeds.
 //
 // WHY THIS EXISTS
 // The robot is a small always-on screen: a few headlines, refreshed when you open the
 // page and every quarter of an hour, are useful without a browser. The sources are
-// settings like everything else, so the user adds one by editing the same single file
-// (no rebuild): "feeds": [{"name":"Hacker News","url":"https://hnrss.org/frontpage"}].
+// settings like everything else, so the user adds one from the web page (the "News"
+// tab) or with the API: no rebuild and no file to edit by hand.
 //
-// The fetch runs in its own short-lived task: a TLS handshake on the loop task (8 KB)
+// The fetch runs in its own short-lived task: a TLS handshake on the loop task (16 KB)
 // would be too close to the stack limit, and the page must not freeze the glass for the
-// seconds an HTTPS GET takes.
+// seconds an HTTPS GET takes. The response body and the item list live in PSRAM: the
+// internal DRAM is the scarce resource on this board (the TLS handshake needs a ~40 KB
+// contiguous block) and an Arduino String of 24 KB would land right in the middle of it.
 #ifndef UI_NEWSSCREEN_H
 #define UI_NEWSSCREEN_H
 
 #include <stdint.h>
+
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 #include "../brain/Sensors.h"
 #include "../core/Canvas.h"
@@ -26,7 +31,7 @@ class NewsScreen {
     char src[12];
   };
 
-  void begin(const Settings *cfg) { cfg_ = cfg; }
+  void begin(const Settings *cfg);
   void open();
   void invalidate() { drawn_ = false; }
   void close();
@@ -39,7 +44,11 @@ class NewsScreen {
   void move(int d);
   void requestRefresh();
 
-  // The web (/api/news) and the serial console.
+  // The web (/api/news) and the serial console. The fetch task writes the list from
+  // another core: the readers must hold the lock while they read it (without it the
+  // page could see "loading: false" together with an empty error).
+  void lockState() const;
+  void unlockState() const;
   int itemCount() const { return count_; }
   const char *itemTitle(int i) const { return (i >= 0 && i < count_) ? items_[i].title : ""; }
   const char *itemSource(int i) const { return (i >= 0 && i < count_) ? items_[i].src : ""; }
@@ -53,7 +62,8 @@ class NewsScreen {
   int rowAt(float y) const;
 
   const Settings *cfg_ = nullptr;
-  Item items_[MAX_ITEMS];
+  Item *items_ = nullptr;  // PSRAM
+  mutable SemaphoreHandle_t mtx_ = nullptr;
   int count_ = 0;
   int cursor_ = 0;
   int scroll_ = 0;

@@ -38,9 +38,24 @@ struct NetAp {
   bool open;
 };
 
-// One entry of the saved list: the SSID and its password, in plain text in /config.json
-// (they are the credentials of the robot, and the user asked for a list he can edit).
+// One entry of the saved list: the SSID and its password. The password stays on the
+// device and is never returned by the web API.
 typedef SavedNet NetSaved;
+
+enum class NetworkSaveResult : uint8_t {
+  Created,
+  Updated,
+  Invalid,
+  Full,
+  StorageFailed,
+};
+
+enum class NetworkForgetResult : uint8_t {
+  Removed,
+  NotFound,
+  Invalid,
+  StorageFailed,
+};
 
 namespace Net {
 
@@ -54,7 +69,7 @@ void poll(uint32_t nowMs);
 
 // New credentials (the Wi-Fi setup on the glass, or the web): saved, and the machine
 // restarts from SCANNING right away.
-void setCredentials(const char *ssid, const char *pass);
+NetworkSaveResult setCredentials(const char *ssid, const char *pass);
 // After a FAILED: clears the failure and tries again now (the user asked for it).
 void retry();
 // The configuration was edited (web config editor): adopt the new network list and the
@@ -80,13 +95,14 @@ bool scanDone();                           // the last scan is complete (the pag
 bool scanBusy();                           // a scan is running (the radio is busy)
 
 // ---- the saved list (the connectivity page) ----------------------------------------
-// A network the user can select from the scan, with its password. The active one is
-// always entry 0: the page shows it as "in use" without a second concept to keep in
-// sync.
-void saveNetwork(const char *ssid, const char *pass);
+// The list order is stable. "wifiLast" carries the preferred network, while "active"
+// in the web API means the SSID currently used by the state machine.
+NetworkSaveResult saveNetwork(const char *ssid, const char *pass, bool keepPassword = false,
+                              const char *oldSsid = nullptr);
 int savedCount();
 const NetSaved *savedAt(int i);
-void forgetSaved(int i);
+int savedIndex(const char *ssid);
+NetworkForgetResult forgetSaved(const char *ssid);
 
 }  // namespace Net
 

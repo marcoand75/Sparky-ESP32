@@ -97,19 +97,19 @@ const char *reasonText(uint8_t r) {
 // ---- lifecycle ----------------------------------------------------------------------
 // The list and "the last one that worked" are part of the settings: they are written to
 // /config.json (the same file as the volume), not to a private NVS key any more.
-static void saveList() {
-  if (!S.cfg) return;
+static Config::SaveResult saveList() {
+  if (!S.cfg) return {};
   S.cfg->networkCount = S.savedN;
   for (int i = 0; i < S.savedN; i++) S.cfg->networks[i] = S.saved[i];
-  Config::save(*S.cfg);
-  Serial.printf("net: list saved (%u networks in %s)\n", (unsigned)S.savedN, Config::path());
+  Config::SaveResult result = Config::save(*S.cfg);
+  Serial.printf("net: list saved (%u networks, flash=%s, SD=%s)\n", (unsigned)S.savedN,
+                result.flash ? "yes" : "no", result.sd ? "yes" : "no");
+  return result;
 }
 
 static void rememberLast(const char *ssid) {
   if (!S.cfg || !ssid || !ssid[0]) return;
-  if (!strcmp(S.cfg->wifiLast, ssid)) return;
   snprintf(S.cfg->wifiLast, sizeof(S.cfg->wifiLast), "%s", ssid);
-  Config::save(*S.cfg);
 }
 
 static void useCandidate(uint8_t i) {
@@ -193,47 +193,105 @@ const NetSaved *savedAt(int i) {
   return &S.saved[i];
 }
 
-void forgetSaved(int i) {
-  if (i < 0 || i >= S.savedN) return;
-  memmove(&S.saved[i], &S.saved[i + 1], (S.savedN - i - 1) * sizeof(SavedNet));
+int savedIndex(const char *ssid) {
+  if (!ssid || !ssid[0]) return -1;
+  for (int i = 0; i < S.savedN; i++)
+    if (!strcmp(S.saved[i].ssid, ssid)) return i;
+  return -1;
+}
+
+NetworkForgetResult forgetSaved(const char *ssid) {
+  if (!ssid || !ssid[0]) return NetworkForgetResult::Invalid;
+  int index = savedIndex(ssid);
+  if (index < 0) return NetworkForgetResult::NotFound;
+
+  bool wasCurrent = !strcmp(S.ssid, ssid);
+  bool wasLast = S.cfg && !strcmp(S.cfg->wifiLast, ssid);
+  memmove(&S.saved[index], &S.saved[index + 1], (S.savedN - index - 1) * sizeof(SavedNet));
   S.savedN--;
-  saveList();
-  Serial.printf("net: forgot entry %d (%u left)\n", i, (unsigned)S.savedN);
-}
+  if (S.cand > index) S.cand--;
+  if (wasLast && S.cfg) S.cfg->wifiLast[0] = 0;
 
-void saveNetwork(const char *ssid, const char *pass) {
-  if (!ssid || !ssid[0]) return;
-  int slot = -1;
-  for (int i = 0; i < S.savedN; i++)
-    if (!strcmp(S.saved[i].ssid, ssid)) {
-      slot = i;  // already known: update the password
-      break;
+  Config::SaveResult stored = saveList();
+  if (wasCurrent) {
+    S.ssid[0] = 0;
+    S.pass[0] = 0;
+    S.cand = 0;
+    stopRadio();
+    S.attempts = 0;
+    S.settle = false;
+    S.started = false;
+    S.nextTryMs = 0;
+    if (S.savedN) {
+      useCandidate(0);
+      setState(NetState::SCANNING, millis());
+    } else {
+      setState(NetState::IDLE, millis());
     }
-  if (slot < 0) {
-    if (S.savedN >= NET_MAX) {
-      // Full: replace the oldest (the list is short and the user manages it).
-      slot = 0;
-      memmove(&S.saved[0], &S.saved[1], (NET_MAX - 1) * sizeof(SavedNet));
-      S.savedN = NET_MAX - 1;
-    }
-    slot = S.savedN++;
+  } else if (S.savedN && S.cand >= S.savedN) {
+    S.cand = S.savedN - 1;
+    useCandidate(S.cand);
   }
-  snprintf(S.saved[slot].ssid, sizeof(S.saved[slot].ssid), "%.32s", ssid);
-  snprintf(S.saved[slot].pass, sizeof(S.saved[slot].pass), "%.64s", pass ? pass : "");
-  saveList();
-  Serial.printf("net: saved '%s' (%u in the list)\n", ssid, (unsigned)S.savedN);
+  Serial.printf("net: forgot '%s' (%u left, flash=%s, SD=%s)\n", ssid, (unsigned)S.savedN,
+                stored.flash ? "yes" : "no", stored.sd ? "yes" : "no");
+  return stored.ok() ? NetworkForgetResult::Removed : NetworkForgetResult::StorageFailed;
 }
 
-void setCredentials(const char *ssid, const char *pass) {
-  // The network the user just chose goes to the front of the list (it is added if it was
-  // not there) and becomes the "last used": the next boot starts from it.
-  saveNetwork(ssid, pass);
-  for (int i = 0; i < S.savedN; i++)
-    if (!strcmp(S.saved[i].ssid, ssid)) {
-      useCandidate((uint8_t)i);
-      break;
-    }
+static NetworkSaveResult upsertNetwork(const char *ssid, const char *pass, bool keepPassword,
+                                       const char *oldSsid = nullptr) {
+  if (!ssid || !ssid[0] || strlen(ssid) >= sizeof(S.saved[0].ssid) ||
+      (pass && strlen(pass) >= sizeof(S.saved[0].pass)))
+    return NetworkSaveResult::Invalid;
+
+  int slot = savedIndex(ssid);
+  bool created = slot < 0;
+  if (oldSsid && oldSsid[0] && strcmp(oldSsid, ssid)) {
+    int oldSlot = savedIndex(oldSsid);
+    // A rename cannot silently merge two different saved entries.
+    if (oldSlot >= 0 && slot >= 0 && slot != oldSlot) return NetworkSaveResult::Invalid;
+    if (created && oldSlot >= 0) slot = oldSlot;
+  }
+  if (slot < 0) {
+    if (S.savedN >= NET_MAX) return NetworkSaveResult::Full;
+    slot = S.savedN++;
+    created = true;
+  }
+  const bool renamed = oldSsid && oldSsid[0] && strcmp(oldSsid, ssid) && !strcmp(S.saved[slot].ssid, oldSsid);
+  snprintf(S.saved[slot].ssid, sizeof(S.saved[slot].ssid), "%s", ssid);
+  if (!keepPassword || created)
+    snprintf(S.saved[slot].pass, sizeof(S.saved[slot].pass), "%s", pass ? pass : "");
+  // If this is the current candidate, the live credentials must follow the saved copy.
+  if (!strcmp(S.ssid, ssid) || (renamed && !strcmp(S.ssid, oldSsid))) {
+    snprintf(S.ssid, sizeof(S.ssid), "%s", ssid);
+    snprintf(S.pass, sizeof(S.pass), "%s", S.saved[slot].pass);
+  }
+  if (S.cfg && oldSsid && oldSsid[0] && !strcmp(S.cfg->wifiLast, oldSsid))
+    snprintf(S.cfg->wifiLast, sizeof(S.cfg->wifiLast), "%s", ssid);
+  return created ? NetworkSaveResult::Created : NetworkSaveResult::Updated;
+}
+
+NetworkSaveResult saveNetwork(const char *ssid, const char *pass, bool keepPassword,
+                              const char *oldSsid) {
+  NetworkSaveResult changed = upsertNetwork(ssid, pass, keepPassword, oldSsid);
+  if (changed == NetworkSaveResult::Invalid || changed == NetworkSaveResult::Full) return changed;
+  Config::SaveResult stored = saveList();
+  Serial.printf("net: saved '%s' (%u in the list, flash=%s, SD=%s)\n", ssid, (unsigned)S.savedN,
+                stored.flash ? "yes" : "no", stored.sd ? "yes" : "no");
+  return stored.ok() ? changed : NetworkSaveResult::StorageFailed;
+}
+
+NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
+  // The network the user just chose becomes the "last used": the next boot starts from it.
+  // The list order stays stable; wifiLast carries the recency.
+  NetworkSaveResult changed = upsertNetwork(ssid, pass, false);
+  if (changed == NetworkSaveResult::Invalid || changed == NetworkSaveResult::Full) {
+    Serial.printf("net: cannot save '%s'\n", ssid ? ssid : "");
+    return changed;
+  }
   rememberLast(ssid);
+  Config::SaveResult stored = saveList();
+  int index = savedIndex(ssid);
+  if (index >= 0) useCandidate((uint8_t)index);
   // A new network: start over, from the scan, right away.
   S.attempts = 0;
   S.settle = false;
@@ -241,6 +299,7 @@ void setCredentials(const char *ssid, const char *pass) {
   S.nextTryMs = 0;
   setState(NetState::SCANNING, millis());
   Serial.printf("net: joining '%s'\n", S.ssid);
+  return stored.ok() ? changed : NetworkSaveResult::StorageFailed;
 }
 
 void retry() {

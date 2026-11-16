@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <SD_MMC.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../../Config.h"
@@ -37,12 +38,25 @@ bool isPhoto(const char *n) {
   return false;
 }
 
+// A table that belongs to the gallery: PSRAM first, internal RAM only if PSRAM is full.
+void *allocTable(size_t bytes) {
+#ifndef EMULATOR
+  void *p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (p) return p;
+#endif
+  return malloc(bytes);
+}
+
 }  // namespace
 
 void GalleryScreen::begin() {
   // No scan here: walking the SD at boot costs hundreds of milliseconds on the one-bit
   // bus and is not needed to show the face. open() scans on the first visit (it checks
   // count_ == 0), so the gallery is ready when the user asks for it.
+  // The tables are allocated here (in PSRAM): 8.7 KB of internal DRAM is too much to
+  // keep for a list that is read only when the gallery is open.
+  if (!names_) names_ = (char (*)[40])allocTable(sizeof(char) * MAXF * 40);
+  if (!paths_) paths_ = (char (*)[96])allocTable(sizeof(char) * MAXF * 96);
 }
 
 void GalleryScreen::release() {
@@ -66,6 +80,7 @@ void GalleryScreen::release() {
 }
 
 void GalleryScreen::scan() {
+  if (!names_ || !paths_) begin();  // the tables are normally allocated at boot
   count_ = 0;
   // Only the photo folders: scanning the root would walk the whole music library
   // and the SD keeps a limited number of open file descriptors.

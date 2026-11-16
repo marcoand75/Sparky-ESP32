@@ -186,8 +186,11 @@ class Canvas {
 
   static const int MAX_EDGES = 720;
   static const int MAX_ACTIVE = 96;
-  Edge edges_[MAX_EDGES];
-  uint16_t order_[MAX_EDGES];
+  // The edge table (13 KB) and its sort order live in PSRAM: the internal DRAM is the
+  // scarce resource on this board (the TLS handshake needs a 40 KB contiguous block) and
+  // the rasterizer only walks them a few times per frame.
+  Edge *edges_ = nullptr;
+  uint16_t *order_ = nullptr;
   uint16_t active_[MAX_ACTIVE];
   int edgeCount_ = 0;
   int16_t delta_[SCREEN_W + 2];
