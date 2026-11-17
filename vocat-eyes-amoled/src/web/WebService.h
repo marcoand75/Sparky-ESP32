@@ -103,22 +103,28 @@ void setMusicVolume(uint8_t v);
 uint8_t musicVolume();
 // Title of the loaded song (ID3 TIT2) or "" (the caller falls back to the file name).
 const char *musicTitle();
-// ---- the local voice loop (the right touch button) ------------------------------
-// The same three steps as the chat page, callable from the firmware: record + STT,
-// chat with the assistant, then speak the answer. The firmware polls the state.
-void voiceSttStart();                // 4 s of the microphone -> /transcribe
+// ---- the voice (the push-to-talk on the right touch button) ------------------------
+// One unified call: /v1/voice/chat transcribes what was recorded, asks the assistant
+// and speaks the answer, and it gives back both texts and the audio. The firmware
+// polls the state.
 void voiceRecordStart();            // push-to-talk: start recording (the button down)
-void voiceRecordStop();             // release: transcribe what was held, then ask and speak
+void voiceRecordStop();             // release: send what was held and speak the answer
 void voiceTtsStart(const String &text);  // /generate -> /audio -> the player
 void chatAsk(const String &text);    // the LM Studio (or Gemini) turn
 bool assistantIsGemini();           // the active assistant is Gemini (audio in / audio out)
 bool voiceBusy();
 bool voiceRecording();              // the push-to-talk is recording
 bool voiceOk();
-const char *voiceHeard();            // the last transcription
+const char *voiceHeard();           // what the server heard
+const char *voiceError();           // the error of the last voice job ("")
+bool voicePlaying();                // 1 = the audio of the answer has just started
+uint32_t voiceAudioMs();            // how long the answer lasts (ms), 0 without audio
+uint32_t voiceAudioStartMs();       // when the audio of the answer started (millis)
+void voiceAnswerDone();             // the answer has been read (or cancelled)
+void voiceAbort();                  // stop the answer now: the stream ends, the audio stops
 bool chatBusy();
 bool chatOk();
-const char *chatReply();
+const char *chatReply();            // the answer of the assistant
 // ---- photos ------------------------------------------------------------------------
 // Ask the glass to open the gallery on one picture, full screen (POST /api/photos/show).
 void showPhoto(const String &path);

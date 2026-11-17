@@ -105,9 +105,25 @@ non è ottenibile.
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
 | – | OTA (oggi solo USB) | aperto |
 
+### Risolti il 2026-11-17 (voce e sync del pallone)
+
+- **Rate del TTS non allineato**: il server (Supertonic) lavora a 44.1 kHz ma dichiarava 24 kHz
+  e il firmware assumeva 24 kHz → voce stirata di 1,84× e pallone fuori tempo. Ora il server
+  ricampiona **sempre a 24 kHz** (contratto invariato) e il firmware **legge il rate
+  nell'header WAV** (`fmt `) campionando con `Player::pushPcm(src, n, srcRate)` (ricampionatore
+  generico, fase Q16 persistente). Se un giorno un server rispondesse a 44.1 kHz, la voce
+  resterebbe giusta e `durationMs` conterebbe i millisecondi veri.
+- **Le preferenze della dashboard erano solo in localStorage**: voce, lingua, velocità e
+  max-token ora stanno sul server (`GET/PUT /api/defaults`, salvati in `appsettings.json`) e
+  valgono per il dispositivo e per le API; l'elenco delle voci viene da `GET /api/tts/info`
+  (10 voci reali, non i nomi Kokoro).
+- **Il modello LLM scelto nel web si perdeva al riavvio**: `POST /api/llm/select` scrive
+  `Models:Llm:FileName` in `appsettings.json`.
+
 ## 8.5 Le misure di riferimento (2026-11-15)
 
 - Build: **RAM 47,6% (156.080 B)**, **Flash 37,7% (2.370.290 B)**.
+- Build con il lavoro sulla voce (2026-11-17): **RAM 29,8% (97.632 B)**, **Flash 39,4% (2.475.918 B)**.
 - Boot: **5/5** puliti (e 3/3, 8/8 nei giri precedenti).
 - Heap a riposo: **77–88 KB liberi, 35–45 KB nel blocco più grande** (PSRAM 5,2 MB).
 - Frame: faccia 22–24 fps, launcher 24, galleria 30, player fermo 22, player in riproduzione

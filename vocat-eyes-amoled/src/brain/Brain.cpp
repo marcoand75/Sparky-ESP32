@@ -193,6 +193,16 @@ void Brain::setPlaybackHold(bool on) {
   }
 }
 
+// The answer of the assistant is on the glass: the balloon goes and the face rests.
+void Brain::cancelSay() {
+  if (act_ != SHOW) return;
+  face_->stopShow();
+  // The finger that stopped the answer is still on the glass: the touch must not
+  // start another animation right away, the face goes back to resting.
+  touchIgnoreUntil_ = now_ + 1200;
+  goRest("the answer was cancelled");
+}
+
 void Brain::forceAct(int act) {
   if (act < 0 || act >= Acts::count()) return;
   if (act_ == INFO) face_->setCurtain(false);
@@ -292,7 +302,7 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
 
   // ---- and turn to whoever talks (the microphones say from which side)
   if ((s.voice || s.wakeWord) && s.soundDirValid && !s.touching && act_ != SLEEPING && act_ != INFO &&
-      !face_->showing()) {
+      !face_->showing() && !voiceBusy_) {
     // + = the robot's right, which is the left of the glass seen from the front
     float x = -s.soundDir / 60.0f;
     if (x > 1.0f) x = 1.0f;
@@ -392,7 +402,9 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
   }
 
   // ---- AWAKE / REACTING / SHOW: events first ---------------------------------------
-  if (s.sound) {
+  // While the robot is speaking its own answer it must not startle at the sound of
+  // its voice: the reaction would take the speech balloon away.
+  if (s.sound && !voiceBusy_) {
     annoy_ = fminf(1.2f, annoy_ + 0.35f);
     uint8_t e = EX_SURPRISED;
     if (annoy_ >= 1.0f) e = EX_FURIOUS;
@@ -435,7 +447,7 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
 
   // ---- Audio-reactive behaviors --------------------------------------------------
   // React only when outside a cooldown window, one event per cooldown period.
-  if (audioEnabled_ && act_ != SHOW && act_ != REACTING && act_ != INFO &&
+  if (audioEnabled_ && act_ != SHOW && act_ != REACTING && act_ != INFO && !voiceBusy_ &&
       (int32_t)(nowMs - audioReactAt_) >= 0) {
     float level = s.audioLevel;
     float floor = s.audioFloor > 0.001f ? s.audioFloor : 0.005f;
@@ -459,7 +471,7 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
     }
   }
 
-  if (s.gesture != G_NONE && act_ != SHOW) {
+  if (s.gesture != G_NONE && act_ != SHOW && (int32_t)(nowMs - touchIgnoreUntil_) >= 0) {
     if (aloneBefore > T_LONELY_MS && s.gesture != G_HOLD) {
       social_ = 1.0f;
       updateMood();

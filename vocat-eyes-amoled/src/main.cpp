@@ -90,10 +90,14 @@ static void closeAllApps();
 static void openApp(AppId id);
 static uint32_t nextFrame = 0;
 
-// The local voice loop (0 idle, 1 stt, 2 chat, 3 tts): the right button starts it,
-// the state machine in the loop advances it.
-static uint8_t lv = 0;
-static uint32_t lvT0 = 0;
+// The push-to-talk on the bottom-right glass button: the phases of the button.
+// PTT_REC = recording (the mic icon is lit), PTT_WAIT = the server is working
+// (the balloon says "elaborazione..."), PTT_ANSWER = the answer is playing and the
+// balloon writes it on the glass, PTT_IDLE = nothing to do.
+enum PttPhase : uint8_t { PTT_IDLE, PTT_REC, PTT_WAIT, PTT_ANSWER };
+static PttPhase gPttPhase = PTT_IDLE;
+static uint32_t gPttT0 = 0;
+static bool gPttWasTouching = false;  // the touch state when the answer started
 static uint32_t infoSince = 0;
 static bool wasInfo = false;
 static float light = 0.0f;  // backlight, smoothed
@@ -254,20 +258,15 @@ static void runCommand(char *line) {
     musicScreen.toggle();  // play / pause
   } else if (!strcmp(line, "mcover")) {
     musicScreen.toggleCover();  // the cover full screen with the spectrogram
-  } else if (!strcmp(line, "lv")) {
-    // The local voice loop, without the button: record -> STT -> chat -> TTS.
-    if (lv == 0) {
-      brain.say("ascolto...");
-      WebService::voiceSttStart();
-      lv = 1;
-      lvT0 = millis();
-    }
   } else if (!strcmp(line, "ptt")) {
-    // Push-to-talk simulation: 3 s of record, then the chain.
+    // Push-to-talk simulation: 3 s of record, then the same chain as the button
+    // (the loop takes it from here and shows the answer in the balloon).
     WebService::voiceRecordStart();
     delay(3000);
     WebService::voiceRecordStop();
-    brain.say("un attimo...");
+    gPttPhase = PTT_WAIT;
+    gPttT0 = millis();
+    brain.say("Elaborazione....");
   } else if (!strcmp(line, "mnext")) {
     musicScreen.next();
   } else if (!strcmp(line, "csv")) {
@@ -450,7 +449,8 @@ static void runCommand(char *line) {
 }
 
 static void readSerial() {
-  static char line[40];
+  // Long enough for a whole speech balloon (Acts::SAY_TEXT_MAX = 96 characters).
+  static char line[128];
   static uint8_t len = 0;
   while (Serial.available() > 0) {
     char ch = (char)Serial.read();
@@ -950,6 +950,47 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, int mode 
   }
 }
 
+// The text of the speech balloon: the act copies at most Acts::SAY_TEXT_MAX
+// characters (and lays them out on pages of two or three rows), while the font has no
+// line break, so the newlines and the control characters become spaces.
+// When the answer has an audio, the letters follow the voice: the speed comes from
+// the real length of the audio, so the text is read at the same rhythm.
+static void sayBalloon(const char *text) {
+  char buf[Acts::SAY_TEXT_MAX + 1];
+  size_t n = 0;
+  for (const char *p = text; p && *p && n < sizeof(buf) - 1; p++) {
+    unsigned char c = (unsigned char)*p;
+    if (c < 0x20 || c == 0x7F) c = ' ';
+    buf[n++] = (char)c;
+  }
+  buf[n] = 0;
+  Acts::setText(buf);
+  uint32_t audioMs = WebService::voiceAudioMs();
+  uint32_t startMs = WebService::voiceAudioStartMs();
+  Acts::SayLayout L = Acts::sayLayout(nullptr);
+  if (audioMs > 300 && L.chars > 0) {
+    // The letters are written while the audio plays: a bit faster than the voice.
+    float audioSec = (float)audioMs / 1000.0f;
+    // The voice has already been playing since the first sample: the letters start
+    // where it is, not from the beginning (that was the little delay of the text).
+    float sync = 0.0f;
+    if (startMs) {
+      uint32_t elapsed = millis() - startMs;
+      if (elapsed > audioMs) elapsed = audioMs;
+      sync = (float)elapsed / 1000.0f;
+    }
+    float cps = (float)L.chars / fmaxf(0.5f, audioSec - 0.25f);
+    if (cps > 40.0f) cps = 40.0f;
+    if (cps < 4.0f) cps = 4.0f;
+    Acts::setSayTiming(cps, audioSec + 0.2f, 0.05f);
+    Acts::setSaySync(sync);
+  } else {
+    Acts::setSayTiming(0.0f, -1.0f);  // the default speed, the duration from the text
+    Acts::setSaySync(0.0f);
+  }
+  brain.say(buf);
+}
+
 // -------------------------------------------------------------------------------------
 // What a glass key means when the app under it did not use it. The rule is the one of
 // InputMap, written once: on the face the three thirds are the conversation (left stops
@@ -963,18 +1004,11 @@ static void shellDefaultKey(AppKey key, bool onFace) {
       break;
 
     case InputMap::Meaning::NEXT:
-      if (onFace) {
-        // The right button on the face = the voice loop: record, transcribe, ask,
-        // speak.
-        if (lv == 0) {
-          brain.say("ascolto...");
-          WebService::voiceSttStart();
-          lv = 1;
-          lvT0 = millis();
-        }
-      } else {
+      if (!onFace) {
         talk.start("right button");
       }
+      // On the face the right button is the push-to-talk: it is a hold, not a
+      // click, so it is handled by the PTT phase machine in the loop.
       break;
 
     case InputMap::Meaning::CONFIRM:
@@ -1168,7 +1202,9 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   codec.setVolume(settings.volume);
   wakeWord.setEnabled(settings.wakeWord);  // before begin: off means ESP-SR is never loaded
   if (!audio.begin()) Serial.println("I2S did not start");
-  player.begin(&audio, &codec);
+  // The ring of the player is the only way sound comes out: if the allocation fails,
+  // NOTHING plays (voice, music, chirps) and it must be visible at boot.
+  if (!player.begin(&audio, &codec)) Serial.println("player: ring allocation FAILED (no sound at all)");
   listener.begin(&audio, &sensors);
   wakeWord.begin(&listener);
   gemini.begin(&player, &listener);
@@ -1283,7 +1319,22 @@ void loop() {
     brain.setPlaybackHold(webPlaying);  // headphones act while a clip plays
     wasWebPlaying = webPlaying;
   }
-  listener.setMuted(webPlaying);  // don't let it hear its own clip
+  // The answer of the assistant: the flag lasts until the audio is really over, so
+  // the robot does not hear its own voice and the balloon stays on the glass.
+  static uint32_t voiceAnswerAt = 0;
+  if (WebService::voicePlaying()) {
+    if (!voiceAnswerAt) voiceAnswerAt = millis();
+    // The player is silent for a while after the last sample: the answer is over.
+    if (!player.playing() && (uint32_t)(millis() - voiceAnswerAt) > 800) {
+      WebService::voiceAnswerDone();
+      voiceAnswerAt = 0;
+    }
+  } else {
+    voiceAnswerAt = 0;
+  }
+  bool answerPlaying = WebService::voicePlaying() || gPttPhase == PTT_ANSWER;
+  brain.setVoiceBusy(answerPlaying);                     // no reaction to its own voice
+  listener.setMuted(webPlaying || answerPlaying);        // don't let it hear its own audio
   Metrics::loop(millis());
 
   // A photo opened from the web (POST /api/photos/show): the gallery takes over.
@@ -1405,6 +1456,29 @@ void loop() {
     if (sensors.takeInjected(false, injLong)) {
       if (injLong) pwrLong = true;
       else pwrShort = true;
+    }
+  }
+  // ---- the answer of the assistant: a touch or any button stops it ---------------
+  // It is checked here, before the buttons are used by the page below: the press
+  // that stops the answer is consumed here, so it does not open anything else.
+  if (gPttPhase == PTT_ANSWER) {
+    bool touchNow = s.touching;
+    bool touchEvent = (touchNow && !gPttWasTouching) || s.gesture == G_TAP || s.gesture == G_STROKE ||
+                      s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN;
+    gPttWasTouching = touchNow;
+    bool buttonEvent = bootShort || bootLong || bootVery || pwrShort || pwrLong || pwrVery;
+    if (touchEvent || buttonEvent) {
+      gPttPhase = PTT_IDLE;
+      // The order matters: the stream stops first (no more audio arrives), then the
+      // queue is emptied (what is already there goes away), then the balloon goes.
+      WebService::voiceAbort();
+      player.clear();
+      brain.cancelSay();        // the balloon goes and the face rests
+      Serial.println("voice: the answer was cancelled");
+      bootShort = bootLong = bootVery = pwrShort = pwrLong = pwrVery = false;
+    } else if (!player.playing() && (uint32_t)(now - gPttT0) > 400) {
+      // The answer has been read: the balloon ends by itself (its own duration).
+      gPttPhase = PTT_IDLE;
     }
   }
   if (s.gesture == G_TAP) Metrics::log("touch", "tap", Canvas::toPxX(s.gestureX));
@@ -1581,91 +1655,74 @@ void loop() {
     if (!used) shellDefaultKey(key, !app);
   }
 
-  // The local voice loop: the right button records, Voicebox transcribes, the
-  // assistant answers, Voicebox speaks. The face shows the words (the Say act: a
-  // balloon above the eyes, one letter at a time).
-  if (lv != 0) {
-    bool done = false;
-    if (lv == 1) {
-      if (!WebService::voiceBusy()) {
-        if (WebService::voiceOk() && WebService::voiceHeard()[0]) {
-          brain.say(WebService::voiceHeard());
-          WebService::chatAsk(String(WebService::voiceHeard()));
-          lv = 2;
-        } else {
-          lv = 0;
-        }
-        lvT0 = millis();
-        done = true;
-      }
-    } else if (lv == 2) {
-      if (!WebService::chatBusy()) {
-        if (WebService::chatOk() && WebService::chatReply()[0]) {
-          WebService::voiceTtsStart(String(WebService::chatReply()));
-          lv = 3;
-        } else {
-          lv = 0;
-        }
-        lvT0 = millis();
-        done = true;
-      }
-    } else if (lv == 3) {
-      if (!WebService::voiceBusy()) {
-        if (WebService::voiceOk()) brain.say(WebService::chatReply());
-        lv = 0;
-        done = true;
-      }
-    }
-    if (!done && (uint32_t)(millis() - lvT0) > 120000UL) lv = 0;
-  }
-
   // The push-to-talk on the bottom-right glass button (the face): hold to record,
-  // release to send. One chain: transcribe, ask, speak.
-  static bool ptt = false;
+  // release to send. ONE call: /v1/voice/chat does the transcription, the answer
+  // and the voice, and it gives back the two texts and the audio. The phases:
+  // recording (the microphone icon is lit) -> "elaborazione..." while the server
+  // works -> the answer in the balloon, with the audio already playing.
   {
-    bool right = (btn == BTN_RIGHT);
-    if (right && !ptt && !app) {
-      ptt = true;
-      // One chain for both assistants: record -> STT -> chat (Gemini or LM Studio) ->
-      // TTS -> audio. With Gemini the Live WebSocket would be audio-in/audio-out,
-      // but its TLS needs a 30 KB contiguous block that the fragmented heap has not
-      // got (SSL - Memory allocation failed): the REST + the Voicebox voice is the
-      // path that works.
-      brain.say("ascolto...");
-      WebService::voiceRecordStart();
-    } else if (!right && ptt) {
-      ptt = false;
-      brain.say("un attimo...");
-      WebService::voiceRecordStop();
-    }
-  }
-
-  // The words of the chain: what was heard, then the answer (the Say balloon).
-  {
-    static char sh[120] = {0}, sr[200] = {0};
-    const char *vh = WebService::voiceHeard();
-    if (vh[0] && strcmp(vh, sh)) {
-      snprintf(sh, sizeof(sh), "%s", vh);
-      brain.say(vh);
-    }
-    const char *cr = WebService::chatReply();
-    if (cr[0] && strcmp(cr, sr)) {
-      snprintf(sr, sizeof(sr), "%s", cr);
-      brain.say(cr);
-    }
-    // The phases of the push-to-talk, in the same balloon: recording, transcribing,
-    // thinking, speaking.
-    static uint8_t ph = 0;
-    uint8_t now = 0;
-    if (WebService::voiceRecording()) now = 1;
-    else if (WebService::voiceBusy() && !vh[0]) now = 2;
-    else if (vh[0] && !cr[0]) now = 3;
-    else if (cr[0] && WebService::voiceBusy()) now = 4;
-    if (now != ph) {
-      ph = now;
-      if (now == 2) brain.say("trascrizione...");
-      else if (now == 3) brain.say("elaborazione...");
-      else if (now == 4) brain.say("sintesi...");
+    bool rightHeld = (!app && btn == BTN_RIGHT);
+    if (gPttPhase == PTT_IDLE) {
+      if (rightHeld) {
+        gPttPhase = PTT_REC;
+        gPttT0 = now;
+        brain.say("Ascolto...");
+        WebService::voiceRecordStart();
+      }
+    } else if (gPttPhase == PTT_REC) {
+      if (!rightHeld) {
+        gPttPhase = PTT_WAIT;
+        gPttT0 = now;
+        brain.say("Elaborazione....");
+        WebService::voiceRecordStop();
+      } else if ((uint32_t)(now - gPttT0) > 30000UL) {
+        // 30 s of recording are enough: stop and send what was said.
+        gPttPhase = PTT_WAIT;
+        gPttT0 = now;
+        WebService::voiceRecordStop();
+      }
+    } else if (gPttPhase == PTT_WAIT) {  // the server is working
+      if (WebService::voicePlaying()) {
+        // The audio of the answer has just started: the text goes on the glass now,
+        // in sync with the voice, and it is written while the answer is spoken.
+        gPttPhase = PTT_ANSWER;
+        gPttT0 = now;
+        gPttWasTouching = s.touching;
+        const char *err = WebService::voiceError();
+        const char *reply = WebService::chatReply();
+        if (err[0]) {
+          char msg[110];
+          snprintf(msg, sizeof(msg), "errore: %s", err);
+          sayBalloon(msg);
+        } else if (reply[0]) {
+          sayBalloon(reply);
+        } else {
+          brain.say("nessuna risposta");
+        }
+      } else if (!WebService::voiceBusy()) {
+        // The job is over and there was no audio: an error or a reply without a voice.
+        gPttPhase = PTT_IDLE;
+        const char *err = WebService::voiceError();
+        const char *reply = WebService::chatReply();
+        if (err[0]) {
+          char msg[110];
+          snprintf(msg, sizeof(msg), "errore: %s", err);
+          sayBalloon(msg);
+        } else if (reply[0]) {
+          sayBalloon(reply);
+        } else {
+          brain.say("nessuna risposta");
+        }
+      } else if ((uint32_t)(now - gPttT0) > 120000UL) {
+        gPttPhase = PTT_IDLE;
+        brain.say("timeout");
+      }
+    } else {  // PTT_ANSWER: the answer is playing and the balloon writes it
+      // The touch and the buttons are handled above (before the page uses them).
+      if (!player.playing() && (uint32_t)(now - gPttT0) > 400) {
+        // The answer has been read: the balloon ends by itself (its own duration).
+        gPttPhase = PTT_IDLE;
+      }
     }
   }
 

@@ -58,6 +58,7 @@ void Touch::begin() {
   uint8_t buf[6];
   readBlock(0x01, buf, sizeof(buf));
   last_.down = false;
+  zeroFrames_ = 0;
 }
 
 TouchPoint Touch::read() {
@@ -66,7 +67,10 @@ TouchPoint Touch::read() {
   uint8_t b[6] = {0, 0, 0, 0, 0, 0};
   if (!readBlock(0x01, b, sizeof(b))) {
     misses_++;
-    if (misses_ > 2) last_.down = false;
+    if (misses_ > 2) {
+      last_.down = false;
+      zeroFrames_ = 0;
+    }
     // Keep the coordinates: they are the only record of where the finger was, and the
     // gesture code measures the travel from them on the release frame.
     return last_;
@@ -100,15 +104,26 @@ TouchPoint Touch::read() {
     }
   }
 
-  // The interrupt line is the most reliable "a finger is on the glass" signal.
+  // The interrupt line is the most reliable "a finger is on the glass" signal,
+  // but on this board it can stay low after the lift-off: the release was then
+  // never seen and the push-to-talk kept recording forever. So the empty
+  // readings are counted too: two consecutive ones (about 130 ms at 15 fps)
+  // are accepted as the release, while an INT high releases immediately.
   bool intLow = (digitalRead(PIN_TOUCH_INT) == LOW);
   if (fingers == 0) {
-    if (!intLow) {
+    if (zeroFrames_ < 255) zeroFrames_++;
+    if (!intLow || (last_.down && zeroFrames_ >= 2)) {
       // LIFTED. The controller reports no coordinates once the finger is gone, but the
       // release frame is exactly when the gesture is classified: returning a zeroed point
       // made every tap look like a swipe from (0,0) and no page ever saw G_TAP. Keep the
       // last real position and only clear the "down" flag.
+      if (last_.down && releases_ < 8) {
+        releases_++;
+        Serial.printf("touch: release int=%d zero=%u raw=[%02X %02X %02X %02X %02X %02X]\n",
+                      intLow ? 0 : 1, zeroFrames_, b[0], b[1], b[2], b[3], b[4], b[5]);
+      }
       last_.down = false;
+      zeroFrames_ = 0;
       return last_;
     }
     // INT still low but no coordinate report in these registers (a read between two
@@ -117,6 +132,7 @@ TouchPoint Touch::read() {
     // made the key fire "up" before the real one.
     return last_;
   }
+  zeroFrames_ = 0;
 
   p.down = true;
   p.x = (int16_t)(x + TOUCH_X_OFFSET);

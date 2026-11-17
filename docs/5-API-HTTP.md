@@ -147,9 +147,26 @@ imuEnabled, audioEnabled, csvLog, bleEnabled`.
 | `/api/voice/stt` | POST | trascrizione (avvia la registrazione) |
 | `/api/voice/status` | GET | `busy, ok, error, seq, stt` |
 
-**Il PTT (sulla faccia, tasto destro) usa la catena REST**: record → `/transcribe` → chat
-(Gemini REST `generateContent` o LM Studio) → `/generate` (Voicebox) → `/audio` → play.
-Il **push-to-talk non apre la sessione Live** (non praticabile per la frammentazione TLS).
+**Il PTT (sulla faccia, tasto destro) usa la catena REST**: record → **`POST /v1/voice/chat`**
+(multipart: `file`, `language=auto`, `voice=<id o default>`, `chat_id`) che in **una sola
+chiamata** fa STT + LLM (con la storia) + TTS e restituisce `chatId`, `userText`,
+`assistantText` e `audioBase64` (WAV 24 kHz). Il **push-to-talk non apre la sessione Live**
+(non praticabile per la frammentazione TLS).
+
+**Il rate del WAV non si assume: si legge.** Il server risponde sempre WAV 24 kHz / 16 bit /
+mono, ma il firmware legge `fmt ` nell'header (`playWav` e `streamVoiceBody`) e campiona al
+rate reale: se un server risponde a 44.1 kHz la voce resta alla velocità giusta e il pallone
+dura quanto l'audio. `Player::pushPcm(src, n, srcRate)` è il ricampionatore generico
+(interpolazione lineare, fase Q16 persistente tra i chunk); `push24k` resta la via veloce
+3→2 e `push16k` quella a 16 kHz.
+
+**Cancellazione.** Il tap durante la risposta chiama `voiceAbort()` (interrompe lo stream e
+`playWav`), `player.clear()` (svuota la coda) e `brain.cancelSay()` (chiude il pallone):
+l'audio si ferma subito, non solo il testo.
+
+**Sincronia del pallone.** `sayBalloon()` calcola `cps = caratteri / (audioSec - 0.25)` e
+`sync = (millis() - audioStartMs)/1000` (mai oltre `audioMs`): le lettere seguono la voce
+dall'istante in cui parte il primo campione, non dall'inizio della frase.
 
 ## 5.8 Stream video
 

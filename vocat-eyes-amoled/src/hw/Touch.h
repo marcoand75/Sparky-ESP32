@@ -30,6 +30,8 @@ class Touch {
   uint8_t misses_ = 0;
   bool cst816s_ = false;  // true = CST816S register map, false = CST820
   uint8_t reported_ = 0;  // how many touch events were printed (diagnostics)
+  uint8_t releases_ = 0;  // how many releases were printed (diagnostics)
+  uint8_t zeroFrames_ = 0;  // consecutive readings with no finger on the glass
 };
 
 #endif

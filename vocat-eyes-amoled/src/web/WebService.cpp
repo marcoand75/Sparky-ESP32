@@ -57,6 +57,16 @@ static Sensors *sensors_ = nullptr;
 static GeminiLive *gemini_ = nullptr;
 static Codec *codec_ = nullptr;
 static Player *player_ = nullptr;
+
+// Buffers of the voice chain, shared by its functions (they all run in the voice task:
+// voiceTtsTask, one answer at a time). They are static ON PURPOSE: the task has 20 KB of
+// stack and the streaming already needs a lot of it — an 8 KB buffer on the stack, plus the
+// downmix one, overflowed the canary during a long answer (14 s of audio).
+// The calls of the voice chain (diagnostic, read by /api/diag): how many times the answer's
+// samples were handed to the player, with how many frames, at what rate.
+static uint32_t gPaCalls = 0, gPaFrames = 0, gPaRate = 0, gPaCh = 0, gPaRet = 0;
+static uint8_t gPcmBuf[8192];   // the PCM of the answer, before it is queued
+static int16_t gDownmix[2048];  // the downmix of a stereo answer (mono in, mono out)
 static WebService::SettingsApplyFn apply_ = nullptr;
 static WebService::LevelsApplyFn levelsApply_ = nullptr;
 static WebService::ScreenPowerFn screenApply_ = nullptr;
@@ -2924,6 +2934,20 @@ static void handleAudioDiag() {
   doc["clipPlaying"] = playing_;
   doc["musicPlaying"] = gMusicPlaying;
   doc["queuedSec"] = player_ ? player_->queuedSeconds() : 0;
+  // The state of the player's ring: if pOk is false the ring was never allocated and
+  // NOTHING can play (neither the voice nor the music).
+  doc["pOk"] = player_ ? player_->ok() : false;
+  doc["pCap"] = player_ ? (int)player_->capacity() : 0;
+  doc["pQueued"] = player_ ? (int)player_->queuedSamples() : 0;
+  doc["pPushed"] = player_ ? (int)player_->pushedStat() : 0;
+  doc["pHead"] = player_ ? (int)player_->head() : 0;
+  doc["pTail"] = player_ ? (int)player_->tail() : 0;
+  // The calls of the voice chain: how many, with how many frames, at what rate.
+  doc["paCalls"] = (int)gPaCalls;
+  doc["paFrames"] = (int)gPaFrames;
+  doc["paRate"] = (int)gPaRate;
+  doc["paCh"] = (int)gPaCh;
+  doc["paRet"] = (int)gPaRet;
   doc["i2sWritten"] = AudioIo::writtenFrames();
   doc["i2sTimeouts"] = AudioIo::writeTimeouts();
   doc["i2sReads"] = AudioIo::readFrames();
@@ -3379,12 +3403,18 @@ struct VoiceState {
   char heard[120] = {0};  // the last transcription
   volatile bool stt = false;    // 1 = record and transcribe, 0 = speak
   volatile bool chain = false;  // 1 = the push-to-talk chain (stt -> chat -> tts)
+  volatile bool playing = false;  // 1 = the audio of the answer is on the glass
+  uint32_t audioMs = 0;           // how long the answer lasts (from the WAV header)
+  volatile uint32_t audioStartMs = 0;  // when the first sample of the answer was played
   char json[700] = {0};     // the small JSON answer of /generate (the old server / an error)
   char chatId[48] = {0};    // the voice-chat conversation (the server keeps the history)
 };
 static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
 static Listener *listener_ = nullptr;
+// The answer can be interrupted (a touch on the glass): the flag tells the task that
+// is reading the answer to stop reading it, so no more audio arrives after the stop.
+static volatile bool gVoiceAbort = false;
 
 // The player is wired early (setup) and the MP3 decoder task is created right there, while
 // the heap is still in one piece: see musicTask() for why this cannot wait for the first play.
@@ -3448,7 +3478,7 @@ static void voiceTaskStart() {
   // the conversation — like a telephone ducking the music — and the decoder is recreated on
   // the next play (the stack is sized so that it fits in the fragmented heap too).
   musicReleaseTask();
-  if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 20480, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
+  if (xTaskCreatePinnedToCore(voiceTtsTask, "voice", 24576, nullptr, 1, &gVoiceTask, 1) != pdPASS) {
     gVoiceTask = nullptr;
     Serial.println("voice: task create failed");
   } else {
@@ -3480,6 +3510,36 @@ static void recSink(void *, const int16_t *pcm, size_t n) {
   if (gRecN + n > REC_SAMPLES) n = (size_t)(REC_SAMPLES - gRecN);
   memcpy(gRec + 44 + gRecN * 2, pcm, n * 2);
   gRecN += n;
+}
+
+// The canonical 44-byte WAV header of what was recorded (16 kHz, mono, 16 bit).
+static void writeWavHeader(uint32_t samples) {
+  if (!gRec) return;
+  uint32_t dataLen = samples * 2u;
+  auto w16 = [](uint8_t *p, uint16_t v) {
+    p[0] = v & 0xff;
+    p[1] = v >> 8;
+  };
+  auto w32 = [](uint8_t *p, uint32_t v) {
+    p[0] = v & 0xff;
+    p[1] = (v >> 8) & 0xff;
+    p[2] = (v >> 16) & 0xff;
+    p[3] = (v >> 24) & 0xff;
+  };
+  uint8_t *h = gRec;
+  memcpy(h, "RIFF", 4);
+  w32(h + 4, 36 + dataLen);
+  memcpy(h + 8, "WAVE", 4);
+  memcpy(h + 12, "fmt ", 4);
+  w32(h + 16, 16);
+  w16(h + 20, 1);
+  w16(h + 22, 1);
+  w32(h + 24, 16000);
+  w32(h + 28, 32000);
+  w16(h + 32, 2);
+  w16(h + 34, 16);
+  memcpy(h + 36, "data", 4);
+  w32(h + 40, dataLen);
 }
 
 // A GET on an explicit base URL (the httpGetJson helper works on a base + path).
@@ -3708,14 +3768,23 @@ static uint8_t *b64decode(const char *src, size_t len, size_t *outLen) {
   return out;
 }
 
-// The WAV (44-byte header + PCM 16-bit mono) -> the player: the data chunk is located by
-// walking the chunks, the audio is resampled from 24 kHz to the 16 kHz the speaker wants.
+// The WAV of the answer (PCM 16 bit, mono or stereo, at the rate written in the header) ->
+// the player. The server answers at 24 kHz, but the device reads the rate from the file: if a
+// server ever answers at another rate, the voice is still at the right speed and the balloon
+// still lasts as long as the audio.
 static bool playWav(const uint8_t *b, size_t n) {
-  uint32_t pos = 12, off = 0, len = 0;
+  uint32_t pos = 12, off = 0, len = 0, rate = 0;
+  uint16_t ch = 1;
   while (pos + 8 <= n) {
     uint32_t csz = (uint32_t)b[pos + 4] | ((uint32_t)b[pos + 5] << 8) | ((uint32_t)b[pos + 6] << 16) |
                    ((uint32_t)b[pos + 7] << 24);
-    if (!memcmp(b + pos, "data", 4)) {
+    if (!memcmp(b + pos, "fmt ", 4)) {
+      if (pos + 24 > n) break;
+      ch = (uint16_t)((uint16_t)b[pos + 10] | ((uint16_t)b[pos + 11] << 8));
+      rate = (uint32_t)b[pos + 12] | ((uint32_t)b[pos + 13] << 8) | ((uint32_t)b[pos + 14] << 16) |
+             ((uint32_t)b[pos + 15] << 24);
+      if (ch == 0) ch = 1;
+    } else if (!memcmp(b + pos, "data", 4)) {
       off = pos + 8;
       len = csz;
       break;
@@ -3726,20 +3795,74 @@ static bool playWav(const uint8_t *b, size_t n) {
     snprintf(gVoice.err, sizeof(gVoice.err), "wav senza dati");
     return false;
   }
-  size_t total = (len > n - off) ? (n - off) / 2 : len / 2;
-  Serial.printf("voice: wav %u campioni (%.1f s)\n", (unsigned)total, total / 24000.0f);
+  if (!rate) rate = 24000;  // no header: the rate the server promises
+  size_t total = (len > n - off) ? (n - off) / 2 : len / 2;  // frames (samples per channel)
+  Serial.printf("voice: wav %u frame @ %u Hz ch=%u (%.2f s)\n", (unsigned)total, rate, (unsigned)ch,
+                total / (float)rate);
   if (player_) player_->clear();
   size_t doneS = 0;
-  while (doneS < total) {
+  int16_t *mono = gDownmix;  // static: no stack cost
+  while (doneS < total && !gVoiceAbort) {
     size_t chunk = total - doneS;
-    if (chunk > 4096) chunk = 4096;
-    if (player_) player_->push24k((const int16_t *)(b + off + doneS * 2), chunk);
+    if (chunk > 2048) chunk = 2048;
+    const int16_t *src = (const int16_t *)(b + off + doneS * 2 * ch);
+    const int16_t *pcm = src;
+    if (ch >= 2) {
+      for (size_t i = 0; i < chunk; i++) {
+        int32_t acc = src[i * ch] + src[i * ch + 1];
+        mono[i] = (int16_t)(acc / 2);
+      }
+      pcm = mono;
+    }
+    if (player_) player_->pushPcm(pcm, chunk, (int)rate);
+    if (!gVoice.playing) {
+      gVoice.playing = true;
+      gVoice.audioStartMs = millis();
+    }
     doneS += chunk;
     vTaskDelay(pdMS_TO_TICKS(180));
   }
   return true;
 }
 
+
+// The samples of the answer -> the player, at the rate written in the WAV header. The server
+// sends mono 16 bit; a stereo WAV is downmixed instead of played at double speed. Returns the
+// number of frames queued, so the caller can account for them.
+static size_t pushAnswerPcm(const uint8_t *pcm, size_t nBytes, uint32_t rate, uint16_t ch) {
+  if (!pcm || nBytes < 2) return 0;
+  if (!rate) rate = 24000;
+  if (ch < 1) ch = 1;
+  int16_t *mono = gDownmix;  // static: no stack cost (the voice task is short of it)
+  const int16_t *src = (const int16_t *)pcm;
+  size_t frames = nBytes / 2;
+  if (ch >= 2) {
+    frames /= ch;
+    if (frames > 2048) frames = 2048;
+    for (size_t i = 0; i < frames; i++) {
+      const int16_t *s = src + i * ch;
+      int32_t acc = 0;
+      for (uint16_t c = 0; c < ch; c++) acc += s[c];
+      mono[i] = (int16_t)(acc / ch);
+    }
+    src = mono;
+  }
+  gPaCalls++;
+  gPaFrames += (uint32_t)frames;
+  gPaRate = rate;
+  gPaCh = ch;
+  if (player_) {
+    player_->pushPcm(src, frames, (int)rate);
+    gPaRet = 1;
+  } else {
+    gPaRet = 2;  // no player: the samples are lost
+  }
+  if (!gVoice.playing) {
+    gVoice.playing = true;           // the answer is on the glass: the text can start
+    gVoice.audioStartMs = millis();  // the voice starts now: the letters follow it
+  }
+  return frames;
+}
 
 // The TTS audio is STREAMED, not buffered: a 5 s reply is ~290 KB of WAV (~390 KB as
 // base64, measured on the server), far more than the internal heap. The body is consumed
@@ -3786,10 +3909,11 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
   int bits = 0;
   uint8_t wavHdr[256];
   size_t wavHdrLen = 0;
-  uint32_t dataOff = 0, dataLen = 0;
+  uint32_t dataOff = 0, dataLen = 0, rate = 0;
+  uint16_t wavCh = 1;  // NOT "ch": inside the loop below "ch" is the character being read
   bool pcm = false;
   size_t pushed = 0, total = 0;
-  uint8_t pcmBuf[8192];
+  uint8_t *pcmBuf = gPcmBuf;  // static: see the note next to its declaration
   size_t pcmN = 0;
   uint8_t rbuf[512];
   // The chunked framing ([size]\r\n[data]\r\n...): Kestrel sends the audio this way and the
@@ -3799,14 +3923,14 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
   size_t need = 0, got = 0;
   int chState = 0;  // 0 = size line, 1 = data, 2 = the CR of the data, 3 = the LF of the size
   uint32_t tEnd = millis() + 240000;
-  while (millis() < tEnd && state != 2) {
+  while (millis() < tEnd && state != 2 && !gVoiceAbort) {
     int n = wc->read(rbuf, sizeof(rbuf));
     if (n <= 0) {
       if (!wc->connected()) break;
       delay(2);
       continue;
     }
-    for (int k = 0; k < n; k++) {
+    for (int k = 0; k < n && !gVoiceAbort; k++) {
       char ch = (char)rbuf[k];
       if (chunked) {
         if (chState == 0) {
@@ -3852,8 +3976,12 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
           if (userText) jsonStr(pre, "userText", userText, userTextSize);
           if (asstText) jsonStr(pre, "assistantText", asstText, asstTextSize);
           state = b64 ? 1 : 2;
-        } else if (pre.length() >= 64) {
-          state = 2;  // a small JSON (an error, or the old server's {"id":...})
+        } else if (pre.length() >= 4096) {
+          // Too much JSON before the marker: this is not a voice answer. Stop reading
+          // instead of waiting for the end of a body that could be huge.
+          state = 2;
+          wc->stop();
+          break;
         }
         continue;
       }
@@ -3879,38 +4007,53 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
       if (!pcm) {
         if (wavHdrLen < sizeof(wavHdr)) wavHdr[wavHdrLen++] = byte;
         if (wavHdrLen >= 44) {
+          // The chunks: "fmt " gives the rate and the channels, "data" the samples. The rate
+          // is the one of the file, not the one assumed: the voice must last as long as the
+          // audio, whatever the server sends.
           uint32_t pos = 12;
           dataOff = 0;
           dataLen = 0;
           while (pos + 8 <= wavHdrLen) {
             uint32_t csz = (uint32_t)wavHdr[pos + 4] | ((uint32_t)wavHdr[pos + 5] << 8) |
                            ((uint32_t)wavHdr[pos + 6] << 16) | ((uint32_t)wavHdr[pos + 7] << 24);
-            if (!memcmp(wavHdr + pos, "data", 4)) {
+            if (!memcmp(wavHdr + pos, "fmt ", 4)) {
+              if (pos + 24 <= wavHdrLen) {
+                wavCh = (uint16_t)((uint16_t)wavHdr[pos + 10] | ((uint16_t)wavHdr[pos + 11] << 8));
+                rate = (uint32_t)wavHdr[pos + 12] | ((uint32_t)wavHdr[pos + 13] << 8) |
+                       ((uint32_t)wavHdr[pos + 14] << 16) | ((uint32_t)wavHdr[pos + 15] << 24);
+                if (wavCh < 1) wavCh = 1;
+              }
+            } else if (!memcmp(wavHdr + pos, "data", 4)) {
               dataOff = pos + 8;
               dataLen = csz;
               break;
             }
             pos += 8 + csz + (csz & 1);
           }
-          if (dataOff > 0 && dataOff < wavHdrLen) {
-            pcm = true;
-            size_t have = wavHdrLen - dataOff;
-            if (have > sizeof(pcmBuf)) have = sizeof(pcmBuf);
-            memcpy(pcmBuf, wavHdr + dataOff, have);
-            pcmN = have;
-            if (dataLen) total = dataLen / 2;
-          } else if (wavHdrLen >= sizeof(wavHdr)) {
+            if (dataOff > 0 && dataOff < wavHdrLen) {
+              pcm = true;
+              if (!rate) rate = 24000;
+              size_t have = wavHdrLen - dataOff;
+              if (have > sizeof(gPcmBuf)) have = sizeof(gPcmBuf);  // NOT sizeof(pcmBuf): it is a pointer
+              memcpy(pcmBuf, wavHdr + dataOff, have);
+              pcmN = have;
+              if (dataLen) {
+                total = dataLen / 2 / (wavCh >= 2 ? wavCh : 1);
+                // How long the answer lasts: the balloon uses it to follow the voice.
+                gVoice.audioMs = (uint32_t)((uint64_t)total * 1000ULL / rate);
+              }
+              Serial.printf("voice: wav %u Hz ch=%u, %u frame (~%u ms)\n", rate, (unsigned)wavCh,
+                            (unsigned)total, (unsigned)gVoice.audioMs);
+            } else if (wavHdrLen >= sizeof(wavHdr)) {
             dataOff = wavHdrLen;
             pcm = true;
           }
         }
       } else {
-        if (pcmN < sizeof(pcmBuf)) pcmBuf[pcmN++] = byte;
+        if (pcmN < sizeof(gPcmBuf)) pcmBuf[pcmN++] = byte;  // NOT sizeof(pcmBuf): it is a pointer
       }
       if (pcm && pcmN >= 8192) {
-        size_t chunk = pcmN / 2;
-        if (player_) player_->push24k((const int16_t *)pcmBuf, chunk);
-        pushed += chunk;
+        pushed += pushAnswerPcm(pcmBuf, pcmN, rate, wavCh);
         pcmN = 0;
         vTaskDelay(pdMS_TO_TICKS(150));
       }
@@ -3918,16 +4061,27 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
     if (chunked && need == 0 && chState == 3) break;  // the last chunk
   }
   if (pcm && pcmN >= 2) {
-    size_t chunk = pcmN / 2;
-    if (player_) player_->push24k((const int16_t *)pcmBuf, chunk);
-    pushed += chunk;
+    pushed += pushAnswerPcm(pcmBuf, pcmN, rate, wavCh);
   }
   if (total) pushed = total;
   wc->stop();
+  if (gVoiceAbort) return -2;  // the answer was cancelled: nothing to show
+  // The diagnostic of the last answer (visible in /api/voice/status): the rate and the
+  // channels read in the WAV, how many frames were queued and how long the audio is.
+  snprintf(gVoiceDiag, sizeof(gVoiceDiag), "wav %u Hz ch=%u, %u/%u frame, audio %u ms", rate,
+           (unsigned)wavCh, (unsigned)pushed, (unsigned)total, (unsigned)gVoice.audioMs);
   // The base64 ends with a quote: at the end of a NORMAL answer the state becomes 2 too.
   // What matters is whether the audio was played; only a small JSON that arrived before
   // any audio (an error, or the previous server's {"id":...}) is a no-audio answer.
   if (pushed > 0) return 1;
+  if (state == 0) {
+    // The body ended without the audio marker: it is a JSON answer (an error, or a
+    // reply without audio). The texts are still useful: read them from the prefix.
+    state = 2;
+    if (chatId) jsonStr(pre, "chatId", chatId, chatIdSize);
+    if (userText) jsonStr(pre, "userText", userText, userTextSize);
+    if (asstText) jsonStr(pre, "assistantText", asstText, asstTextSize);
+  }
   if (state == 2 && jsonOut && jsonOutSize) {
     strncpy(jsonOut, pre.c_str(), jsonOutSize - 1);
     jsonOut[jsonOutSize - 1] = 0;
@@ -4045,7 +4199,7 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
   const char *B = "----vokiVoice";
   String pre = String("--") + B + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.wav\"\r\n"
                "Content-Type: audio/wav\r\n\r\n";
-  String mid = "\r\n--" + String(B) + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nit\r\n--" +
+  String mid = "\r\n--" + String(B) + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nauto\r\n--" +
                String(B) + "\r\nContent-Disposition: form-data; name=\"voice\"\r\n\r\n" + voice + "\r\n--" +
                String(B) + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + chatId + "\r\n--" +
                String(B) + "--\r\n";
@@ -4074,8 +4228,59 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
     return -1;
   }
   if (code != 200) {
+    // The server answered with an error (400 "no speech detected", 503, ...): read the
+    // small JSON body so the message can be shown in the balloon instead of the code.
+    String body;
+    bool chunked = hdr.indexOf("chunked") >= 0;
+    uint32_t t0 = millis();
+    if (chunked) {
+      char line[80];
+      while (body.length() < 400 && wc->connected() && millis() - t0 < 5000) {
+        int n = 0;
+        while (n < (int)sizeof(line) - 1) {
+          int c = wc->read();
+          if (c < 0) {
+            delay(2);
+            continue;
+          }
+          if (c == '\n') break;
+          line[n++] = (char)c;
+        }
+        line[n] = 0;
+        if (!n) break;
+        long sz = strtol(line, nullptr, 16);
+        if (sz <= 0) break;
+        for (long i = 0; i < sz && body.length() < 400; i++) {
+          int c = wc->read();
+          if (c < 0) {
+            delay(2);
+            continue;
+          }
+          body += (char)c;
+        }
+        wc->read();  // the CRLF after the chunk
+      }
+    } else {
+      int len = 0;
+      int cl = hdr.indexOf("Content-Length:");
+      if (cl >= 0) len = hdr.substring(cl + 15).toInt();
+      if (len <= 0 || len > 400) len = 400;
+      while (body.length() < len && wc->connected() && millis() - t0 < 5000) {
+        int c = wc->read();
+        if (c < 0) {
+          delay(2);
+          continue;
+        }
+        body += (char)c;
+      }
+    }
     wc->stop();
     snprintf(gVoice.err, sizeof(gVoice.err), "voice http %d", code);
+    if (body.length()) {
+      strncpy(gVoice.json, body.c_str(), sizeof(gVoice.json) - 1);
+      gVoice.json[sizeof(gVoice.json) - 1] = 0;
+      return 0;  // a small JSON: the task reads the message and shows it
+    }
     return -1;
   }
   gVoice.json[0] = 0;
@@ -4096,9 +4301,43 @@ static void voiceTtsTask(void *) {
     gVoice.err[0] = 0;
     gVoice.heard[0] = 0;
 
-String speak = gVoice.text;
+    String speak = gVoice.text;
+    if (gVoice.stt) {
+      // The web button "Registra 4s": record four seconds and send them to the SAME
+      // unified voice chat (the server transcribes, answers and speaks), so there is
+      // no second transcription on the server.
+      gVoice.stt = false;
+      if (!gRec) gRec = (uint8_t *)ps_malloc(44 + REC_SAMPLES * 2);
+      if (!gRec || !listener_) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "microfono non pronto");
+        gVoice.busy = false;
+        continue;
+      }
+      gRecN = 0;
+      gRecOn = true;
+      listener_->setSink(recSink, nullptr);
+      listener_->setSinkEnabled(true);
+      Serial.println("voice: recording 4 s");
+      uint32_t tRec = millis();
+      while (gRecOn && (uint32_t)(millis() - tRec) < 4500) vTaskDelay(pdMS_TO_TICKS(50));
+      gRecOn = false;
+      listener_->setSinkEnabled(false);
+      listener_->setSink(nullptr, nullptr);
+      Serial.printf("voice: recorded %u samples\n", (unsigned)gRecN);
+      if (gRecN < 4000) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "registrazione troppo corta");
+        gVoice.busy = false;
+        continue;
+      }
+      writeWavHeader((uint32_t)gRecN);
+      gVoice.chain = true;  // the chain below sends it and speaks the answer
+    }
     if (gVoice.chain) {
       gVoice.chain = false;
+      gVoice.playing = false;  // the next answer starts from scratch
+      gVoice.audioMs = 0;
+      gVoice.audioStartMs = 0;
+      gVoiceAbort = false;  // a new answer: no interruption is pending
       uint32_t t0 = millis();
       // The unified server: ONE call does STT + LLM (with the history) + TTS and returns
       // the two texts (for the bubbles) together with the audio, which is streamed. The
@@ -4112,8 +4351,27 @@ String speak = gVoice.text;
       bool voiced = false;
       if (base.length() && gRec && gRecN >= 4000) {
         uint32_t wavLen = 44 + (uint32_t)gRecN * 2u;
-        String voice = vp.ttsModel.length() ? vp.ttsModel : String("default");
+        // The profile can carry a voice id (0..9) or the name of a Voicebox profile: the
+        // server understands the id and "default", which means "the voice chosen in the web
+        // page of the server". Anything else becomes "default".
+        String voice = vp.ttsModel;
+        if (voice.length() && voice != "default") {
+          bool numeric = true;
+          for (size_t k = 0; k < voice.length(); k++)
+            if (voice[k] < '0' || voice[k] > '9') { numeric = false; break; }
+          if (!numeric) voice = "default";
+        }
+        if (!voice.length()) voice = "default";
+        gChat.text[0] = 0;  // no stale reply from a previous chat
         int vc = voiceChatOnce(base, String(gVoice.chatId), gRec, wavLen, voice);
+        if (gVoiceAbort) {
+          // The answer was interrupted on the glass: nothing to show, no error.
+          gVoiceAbort = false;
+          gVoice.playing = false;
+          gVoice.busy = false;
+          Serial.println("voice: the answer was cancelled");
+          continue;
+        }
         if (vc == 1) {
           // The audio was played by the streaming; the bubbles come from the answer.
           if (gVoice.chatId[0]) nvsSet("assist", "chatid", gVoice.chatId);
@@ -4121,16 +4379,21 @@ String speak = gVoice.text;
           Serial.printf("voice: chat %lu ms (heard %u, reply %u)\n",
                         (unsigned long)(millis() - t0), (unsigned)strlen(gVoice.heard),
                         (unsigned)strlen(gChat.text));
+          Serial.printf("voice: answer audio %u ms (the balloon follows the voice)\n", (unsigned)gVoice.audioMs);
           voiced = true;
         } else if (vc == 0) {
-          // A small JSON instead of the audio: an error (400/503). Show its message.
+          // A small JSON instead of the audio: an error (400 "no speech detected", 503).
+          // Show its message in the balloon (the server speaks English: the few known
+          // cases are translated).
           Serial.printf("voice: chat answer: %.90s\n", gVoice.json);
           JsonDocument ed;
           if (!deserializeJson(ed, gVoice.json)) {
             String m = String(ed["detail"] | "");
             if (!m.length()) m = String(ed["error"] | "");
             if (!m.length()) m = String(ed["title"] | "");
-            if (m.length()) snprintf(gVoice.err, sizeof(gVoice.err), "chat: %.60s", m.c_str());
+            if (m == "no speech detected") snprintf(gVoice.err, sizeof(gVoice.err), "nessun parlato");
+            else if (m == "file is required") snprintf(gVoice.err, sizeof(gVoice.err), "audio mancante");
+            else if (m.length()) snprintf(gVoice.err, sizeof(gVoice.err), "chat: %.60s", m.c_str());
           }
         } else {
           Serial.printf("voice: chat failed (%s)\n", gVoice.err);
@@ -4192,8 +4455,15 @@ String speak = gVoice.text;
   // by chunk; it returns 1 when the audio was played, 0 with gVoice.json when the answer
   // is a small JSON (the previous server's {id}, or an error), -1 on failure.
   gVoice.json[0] = 0;
-  int sr = ttsStream(base, "/generate", payload, true);
-  if (sr == 1) {
+    int sr = ttsStream(base, "/generate", payload, true);
+    if (gVoiceAbort) {
+      gVoiceAbort = false;
+      gVoice.playing = false;
+      gVoice.busy = false;
+      Serial.println("voice: the answer was cancelled");
+      continue;
+    }
+    if (sr == 1) {
     gVoice.ok = true;
     gVoice.busy = false;
     continue;
@@ -4277,7 +4547,8 @@ static void handleApiVoiceTts() {
   sendJson(200, "{\"ok\":true,\"seq\":" + String(gVoice.seq) + "}");
 }
 
-// Record 4 s from the microphone and transcribe them with the voicebox STT.
+// Record 4 s from the microphone and send them to the unified voice chat: the
+// server transcribes, answers and speaks, and it gives back both texts.
 static void handleApiVoiceStt() {
   NetActivity::wifi();
   if (gVoice.busy) {
@@ -4789,18 +5060,9 @@ bool WebService::musicPlayIndex(int i, int vol) {
 }
 const char *WebService::musicTitle() { return gMusicTitle; }
 
-// The local voice loop, callable from the firmware (the right touch button).
-void WebService::voiceSttStart() {
-  if (gVoice.busy) return;
-  gVoice.seq++;
-  gVoice.stt = true;
-  gVoice.ok = false;
-  gVoice.err[0] = 0;
-  gVoice.heard[0] = 0;
-  gVoice.busy = true;
-}
 // The push-to-talk: the record runs while the button is held (the loop owns it),
-// on release the task transcribes, asks the assistant and speaks.
+// on release the task sends what was held to the unified voice chat and speaks
+// the answer.
 void WebService::voiceRecordStart() {
   if (!gRec) gRec = (uint8_t *)ps_malloc(44 + REC_SAMPLES * 2);
   if (!gRec || !listener_ || gRecOn) return;
@@ -4815,38 +5077,18 @@ void WebService::voiceRecordStart() {
 void WebService::voiceRecordStop() {
   if (!gRecOn) return;
   gRecOn = false;
+  gVoiceAbort = false;  // a new answer: no interruption is pending
   if (listener_) {
     listener_->setSinkEnabled(false);
     listener_->setSink(nullptr, nullptr);
   }
   Serial.printf("voice: recorded %u samples\n", (unsigned)gRecN);
-  if (gRecN < 4000) return;  // shorter than 0.25 s: ignore
-  // The canonical 44-byte WAV header for what was recorded.
-  uint32_t dataLen = (uint32_t)gRecN * 2u;
-  auto w16 = [](uint8_t *p, uint16_t v) {
-    p[0] = v & 0xff;
-    p[1] = v >> 8;
-  };
-  auto w32 = [](uint8_t *p, uint32_t v) {
-    p[0] = v & 0xff;
-    p[1] = (v >> 8) & 0xff;
-    p[2] = (v >> 16) & 0xff;
-    p[3] = (v >> 24) & 0xff;
-  };
-  uint8_t *h = gRec;
-  memcpy(h, "RIFF", 4);
-  w32(h + 4, 36 + dataLen);
-  memcpy(h + 8, "WAVE", 4);
-  memcpy(h + 12, "fmt ", 4);
-  w32(h + 16, 16);
-  w16(h + 20, 1);
-  w16(h + 22, 1);
-  w32(h + 24, 16000);
-  w32(h + 28, 32000);
-  w16(h + 32, 2);
-  w16(h + 34, 16);
-  memcpy(h + 36, "data", 4);
-  w32(h + 40, dataLen);
+  if (gRecN < 4000) {
+    // Shorter than 0.25 s: nothing to send. The error is shown in the balloon.
+    snprintf(gVoice.err, sizeof(gVoice.err), "registrazione troppo corta");
+    return;
+  }
+  writeWavHeader((uint32_t)gRecN);
   gVoice.seq++;
   gVoice.ok = false;
   gVoice.err[0] = 0;
@@ -4887,6 +5129,22 @@ bool WebService::voiceBusy() { return gVoice.busy; }
 bool WebService::voiceRecording() { return gRecOn; }
 bool WebService::voiceOk() { return gVoice.ok; }
 const char *WebService::voiceHeard() { return gVoice.heard; }
+const char *WebService::voiceError() { return gVoice.err; }
+// 1 = the audio of the answer has just started: the balloon can follow the voice.
+bool WebService::voicePlaying() { return gVoice.playing; }
+// The answer is over: the flag is cleared, so the robot hears the room again.
+void WebService::voiceAnswerDone() { gVoice.playing = false; }
+// How long the answer lasts (ms), from the WAV header: 0 when there is no audio.
+uint32_t WebService::voiceAudioMs() { return gVoice.audioMs; }
+// When the voice of the answer started: the balloon uses it to write the letters
+// where the voice already is (0 when there is no audio).
+uint32_t WebService::voiceAudioStartMs() { return gVoice.audioStartMs; }
+// The answer is interrupted: the task that reads it stops, the audio that is queued
+// is dropped and no more audio arrives.
+void WebService::voiceAbort() {
+  gVoiceAbort = true;
+  gVoice.playing = false;
+}
 bool WebService::chatBusy() { return gChat.busy; }
 bool WebService::chatOk() { return gChat.ok; }
 const char *WebService::chatReply() { return gChat.text; }

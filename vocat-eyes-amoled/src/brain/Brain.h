@@ -38,10 +38,17 @@ class Brain {
   // Speech balloon with a short text.
   void say(const char *text);
    void requestInfo(const char *why = "asked for it", uint32_t holdMs = INFO_SCREEN_MS);
-   // Close the info screen immediately (physical button).
-   void dismissInfo();
-   // Hold a "playing audio" act (headphones) until playback ends.
-   void setPlaybackHold(bool on);
+  // Close the info screen immediately (physical button).
+  void dismissInfo();
+  // Hold a "playing audio" act (headphones) until playback ends.
+  void setPlaybackHold(bool on);
+  // The answer of the assistant is on the glass: the robot must not react to the
+  // sound of its own voice, and the speech balloon must survive until the answer
+  // has been read.
+  void setVoiceBusy(bool on) { voiceBusy_ = on; }
+  // Takes the speech balloon away and brings the resting face back (a touch or a
+  // button while the answer is read).
+  void cancelSay();
    void setAutonomous(bool on) { autonomous_ = on; }
    bool autonomous() const { return autonomous_; }
    // IMU reactions are suppressed while this is false (default off).
@@ -90,10 +97,12 @@ class Brain {
   Rng rng_;
   bool autonomous_ = true;
   bool playbackHold_ = false;
+  bool voiceBusy_ = false;  // the answer of the assistant is playing
   bool started_ = false;
   Activity act_ = SLEEPING, prev_ = SLEEPING;
   const char *why_ = "power on";
   uint32_t since_ = 0, changes_ = 0;
+  uint32_t touchIgnoreUntil_ = 0;  // the touches are ignored for a while (the answer was cancelled)
   uint8_t mood_ = MOOD_NORMAL;
   uint8_t rest_ = EX_NORMAL;
   bool night_ = false;
