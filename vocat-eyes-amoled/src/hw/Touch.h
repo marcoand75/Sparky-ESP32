@@ -33,6 +33,9 @@ class Touch {
   uint8_t releases_ = 0;  // how many releases were printed (diagnostics)
   uint8_t zeroFrames_ = 0;  // consecutive readings with no finger on the glass
   uint32_t zeroSinceMs_ = 0;  // when the empty readings began (a stuck INT is a release too)
+  uint8_t frozen_ = 0;  // consecutive readings with the SAME point (a frozen controller)
+  bool frozenLock_ = false;  // after a frozen release: ignore the repeated point
+  int16_t lockX_ = 0, lockY_ = 0;  // the point the frozen controller keeps repeating
 };
 
 #endif

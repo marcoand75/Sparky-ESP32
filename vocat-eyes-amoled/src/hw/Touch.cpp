@@ -114,11 +114,12 @@ TouchPoint Touch::read() {
     if (zeroFrames_ == 0) {
       zeroSinceMs_ = millis();
       // The first empty reading: it can be a read between two reports (a few ms) or the
-      // lift-off the controller never announces. Logged, because the push-to-talk depends
-      // on it: if this line appears and the release never follows, the controller is
-      // repeating the last point with the INT stuck low.
-      Serial.printf("touch: no fingers (int=%d) at %u,%u\n", intLow ? 0 : 1, (unsigned)last_.x,
-                    (unsigned)last_.y);
+      // lift-off the controller never announces. Printed only when it follows a real
+      // touch, or the log would fill with a line every frame.
+      if (last_.down) {
+        Serial.printf("touch: lift-off (int=%d) at %u,%u\n", intLow ? 0 : 1, (unsigned)last_.x,
+                      (unsigned)last_.y);
+      }
     }
     if (zeroFrames_ < 255) zeroFrames_++;
     // The empty readings that last are a lift-off: the INT can stay low forever on this
@@ -137,6 +138,8 @@ TouchPoint Touch::read() {
       last_.down = false;
       zeroFrames_ = 0;
       zeroSinceMs_ = 0;
+      frozen_ = 0;
+      frozenLock_ = false;  // a real lift-off: the next touch is a new one
       return last_;
     }
     // INT still low but no coordinate report in these registers (a read between two
@@ -182,6 +185,40 @@ TouchPoint Touch::read() {
     Serial.printf("touch: %s x=%d y=%d int=%d raw=[%02X %02X %02X %02X %02X %02X]\n",
                   cst816s_ ? "CST816S" : "CST820", p.x, p.y, intLow ? 0 : 1,
                   b[0], b[1], b[2], b[3], b[4], b[5]);
+  }
+
+  // The controller can FREEZE on the last point after a long hold: the INT stays low and
+  // the lift-off is never reported, so the push-to-talk would keep recording until another
+  // touch. A real finger always jitters by a pixel or two; a frozen report repeats the very
+  // same x and y. 40 identical readings (about 2.5 s at 15 fps) are a lift-off.
+  if (frozenLock_) {
+    // After a frozen release the controller keeps repeating that point: it must not look
+    // like a new touch. The lock is dropped when the point really changes.
+    if (p.x != lockX_ || p.y != lockY_) {
+      frozenLock_ = false;
+    } else {
+      p.down = false;
+      last_ = p;
+      return p;
+    }
+  }
+  if (last_.down && p.x == last_.x && p.y == last_.y) {
+    if (frozen_ < 255) frozen_++;
+  } else {
+    frozen_ = 0;
+  }
+  if (last_.down && frozen_ >= 40) {
+    if (releases_ < 8) {
+      releases_++;
+      Serial.printf("touch: frozen at %d,%d (no report for %u frames) -> release\n", p.x, p.y,
+                    (unsigned)frozen_);
+    }
+    last_.down = false;
+    frozen_ = 0;
+    frozenLock_ = true;
+    lockX_ = p.x;
+    lockY_ = p.y;
+    p.down = false;  // this frame is the lift-off, not a touch
   }
 
   last_ = p;
