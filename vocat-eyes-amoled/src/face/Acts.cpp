@@ -3,6 +3,8 @@
 #include <ctype.h>
 #include <string.h>
 
+#include <Arduino.h>  // Serial: the folded text of the balloon on the log
+
 #include "ActList.h"
 
 #define ACT(name, seconds, base, moods) \
@@ -132,11 +134,98 @@ int find(const char *name) {
   return -1;
 }
 
+// The balloon is drawn with a 5x7 dot font that has the ASCII set only: a letter with
+// an accent has no glyph and would be drawn as "?". So the text is FOLDED to plain ASCII
+// (à -> a, ç -> c, ' -> ') while the voice is left alone: the server keeps the original
+// text and speaks the accents. Both UTF-8 and the old Latin-1 (one byte per letter) are
+// accepted, so an answer in either encoding still shows the right letter.
+static uint32_t nextChar(const uint8_t *p, size_t avail, size_t &len) {
+  len = 1;
+  if (avail == 0) { len = 0; return 0; }
+  uint8_t c = p[0];
+  if (c < 0x80) return c;
+  if ((c & 0xE0) == 0xC0 && avail >= 2 && (p[1] & 0xC0) == 0x80) {
+    len = 2;
+    return ((uint32_t)(c & 0x1F) << 6) | (uint32_t)(p[1] & 0x3F);
+  }
+  if ((c & 0xF0) == 0xE0 && avail >= 3 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+    len = 3;
+    return ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (uint32_t)(p[2] & 0x3F);
+  }
+  if ((c & 0xF8) == 0xF0 && avail >= 4 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 &&
+      (p[3] & 0xC0) == 0x80) {
+    len = 4;
+    return ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12) |
+           ((uint32_t)(p[2] & 0x3F) << 6) | (uint32_t)(p[3] & 0x3F);
+  }
+  // Not valid UTF-8: it is a Latin-1 letter (one byte), the old encoding of the servers
+  // that never moved to UTF-8. The byte IS the codepoint.
+  return c;
+}
+
+static char foldChar(uint32_t c) {
+  if (c < 0x80) return (char)c;  // ASCII: as it is
+  if (c >= 0x00C0 && c <= 0x00C5) return 'A';  // À Á Â Ã Ä Å
+  if (c >= 0x00E0 && c <= 0x00E5) return 'a';  // à á â ã ä å
+  if (c == 0x00C7) return 'C';                 // Ç
+  if (c == 0x00E7) return 'c';                 // ç
+  if (c >= 0x00C8 && c <= 0x00CB) return 'E';  // È É Ê Ë
+  if (c >= 0x00E8 && c <= 0x00EB) return 'e';  // è é ê ë
+  if (c >= 0x00CC && c <= 0x00CF) return 'I';  // Ì Í Î Ï
+  if (c >= 0x00EC && c <= 0x00EF) return 'i';  // ì í î ï
+  if (c == 0x00D1) return 'N';                 // Ñ
+  if (c == 0x00F1) return 'n';                 // ñ
+  if ((c >= 0x00D2 && c <= 0x00D6) || c == 0x00D8) return 'O';  // Ò Ó Ô Õ Ö Ø
+  if ((c >= 0x00F2 && c <= 0x00F6) || c == 0x00F8) return 'o';  // ò ó ô õ ö ø
+  if (c >= 0x00D9 && c <= 0x00DC) return 'U';  // Ù Ú Û Ü
+  if (c >= 0x00F9 && c <= 0x00FC) return 'u';  // ù ú û ü
+  if (c == 0x00DD) return 'Y';                 // Ý
+  if (c == 0x00FD || c == 0x00FF) return 'y';  // ý ÿ
+  if (c == 0x00DF) return 's';                 // ß
+  if (c == 0x00C6) return 'A';                 // Æ
+  if (c == 0x00E6) return 'a';                 // æ
+  if (c == 0x0152) return 'O';                 // Œ
+  if (c == 0x0153) return 'o';                 // œ
+  if (c == 0x0160) return 'S';                 // Š
+  if (c == 0x0161) return 's';                 // š
+  if (c == 0x017D) return 'Z';                 // Ž
+  if (c == 0x017E) return 'z';                 // ž
+  if (c == 0x00A0) return ' ';                 // no-break space
+  if (c == 0x00AB || c == 0x00BB) return '"';  // « »
+  if (c == 0x00A1) return '!';                 // ¡
+  if (c == 0x00BF) return '?';                 // ¿
+  if (c == 0x2018 || c == 0x2019 || c == 0x201A || c == 0x201B) return '\'';  // ' ' ‚ ‛
+  if (c == 0x201C || c == 0x201D || c == 0x201E || c == 0x201F) return '"';  // " " „ ‟
+  if (c >= 0x2013 && c <= 0x2015) return '-';  // – — ―
+  if (c == 0x2026) return '.';                 // …
+  if (c == 0x2022 || c == 0x00B7) return '.';  // • ·
+  if (c == 0x20AC) return 'E';                 // €
+  if (c == 0x00B0) return 'o';                 // °
+  if (c == 0x00AD) return 0;                   // soft hyphen: drop it
+  if (c < 0x0100) return '?';                  // Latin-1 without a glyph: a question mark is honest
+  return 0;                                    // emoji, CJK, symbols: drop them, not "?"
+}
+
 void setText(const char *text) {
-  size_t n = strlen(text);
-  if (n > sizeof(sayText) - 1) n = sizeof(sayText) - 1;
-  memcpy(sayText, text, n);
-  sayText[n] = 0;
+  // Fold to the ASCII of the dot font (see foldChar): the balloon shows "perche" and not
+  // "perch??", and the voice still says "perche" with the accent (the server has the
+  // original text and the model handles the accents).
+  const uint8_t *p = (const uint8_t *)(text ? text : "");
+  size_t avail = text ? strlen(text) : 0;
+  size_t o = 0;
+  while (avail > 0 && o + 1 < sizeof(sayText)) {
+    size_t len = 0;
+    uint32_t c = nextChar(p, avail, len);
+    if (len == 0) break;
+    char f = foldChar(c);
+    if (f) sayText[o++] = f;
+    p += len;
+    avail -= len;
+  }
+  sayText[o] = 0;
+  // The folded text, on the serial: it is what the balloon really shows (the accents are
+  // gone by design, the font has no glyph for them).
+  Serial.printf("say: %s\n", sayText);
 }
 
 const char *text() { return sayText; }
