@@ -7,8 +7,9 @@
 namespace MicIcon {
 
 // The microphone replaces the confirm button on the home page, so it is drawn in
-// the middle of the bottom bar and is big enough to be touched without aiming.
-const float S = 2.0f;  // scale of the capsule drawing
+// the middle of the bottom bar: it must be seen and touched without aiming, but it is
+// an icon, not a button — a bit smaller than before so it does not dominate the bar.
+const float S = 1.7f;  // scale of the capsule drawing
 
 bool hit(float x, float y) {
   float dx = x - X, dy = y - Y;

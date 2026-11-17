@@ -49,6 +49,13 @@ const ActDef TABLE[] = {
   ACT(Loading, 3.6f, EX_NORMAL, CALM),
   ACT(Bubbles, 4.6f, EX_HAPPY, GLAD),
   ACT(Say, 3.4f, EX_HAPPY, ON_REQUEST),
+  // The assistant is listening: a balloon with a level meter of dots, until the finger is
+  // lifted and the answer is prepared. 60 s because a long sentence can take a while.
+  ACT(Listen, 60.0f, EX_NORMAL, CALM),
+  // The assistant is thinking: a balloon with an ASCII spinner, until the answer arrives.
+  // 60 s because the chain (STT + LLM + TTS) can be slow, and the face must not give up
+  // while the server is working.
+  ACT(Wait, 60.0f, EX_NORMAL, CALM),
   ACT(Fly, 5.5f, EX_NORMAL, CALM | GLAD),
   ACT(Ball, 4.5f, EX_NORMAL, CALM | GLAD),
   ACT(Hula, 4.4f, EX_HAPPY, GLAD),

@@ -58,27 +58,28 @@ void draw(Canvas &c, const BatteryState &b, bool full, uint32_t nowMs) {
   const float right = UiTheme::W - UiTheme::MARGIN;
 
   // ---- the right cluster, built from the right edge to the left ------------------
+  // Everything here is small and dim like the battery: the band is information, not a
+  // dashboard of alarms (the fan is 6.9 FU wide, the activity icons are 6 and 5).
   float x = right;
   if (s.statusNet) {
-    // The fan is 9 FU wide and is drawn from its right edge.
-    NetBadge::draw(c, x, UiTheme::TOP + (UiTheme::HEADER_H - 9.0f) * 0.5f, nowMs);
-    x -= 9.0f + kGap;
+    NetBadge::draw(c, x, UiTheme::TOP + (UiTheme::HEADER_H - 6.9f) * 0.5f, nowMs);
+    x -= 6.9f + kGap;
   }
   if (s.statusActivity) {
     float ac = NetActivity::wifiLevel(nowMs);
     if (ac > 0.01f) {
-      NetActivity::drawWifi(c, x - 4.0f, cy - 1.2f, nowMs);
-      x -= 8.0f + kGap * 0.5f;
+      NetActivity::drawWifi(c, x - 3.0f, cy - 0.9f, nowMs);
+      x -= 6.0f + kGap * 0.5f;
     }
     float cc = NetActivity::cpuLevel(nowMs);
     if (cc > 0.01f) {
-      NetActivity::drawChip(c, x - 3.5f, cy, nowMs);
-      x -= 7.0f + kGap * 0.5f;
+      NetActivity::drawChip(c, x - 2.1f, cy, nowMs);
+      x -= 4.4f + kGap * 0.5f;
     }
   }
   if (s.statusPower && gLowPower) {
-    drawLeaf(c, x - 3.0f, cy, nowMs);
-    x -= 7.0f;
+    drawLeaf(c, x - 2.4f, cy, nowMs);
+    x -= 5.4f;
   }
 
   // ---- the battery, top left (home only: a page has its title there) -------------

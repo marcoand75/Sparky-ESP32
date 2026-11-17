@@ -92,7 +92,7 @@ static uint32_t nextFrame = 0;
 
 // The push-to-talk on the bottom-right glass button: the phases of the button.
 // PTT_REC = recording (the mic icon is lit), PTT_WAIT = the server is working
-// (the balloon says "elaborazione..."), PTT_ANSWER = the answer is playing and the
+// (the balloon says "un attimo"), PTT_ANSWER = the answer is playing and the
 // balloon writes the text while the voice speaks it.
 enum PttPhase : uint8_t { PTT_IDLE, PTT_REC, PTT_WAIT, PTT_ANSWER };
 static PttPhase gPttPhase = PTT_IDLE;
@@ -276,7 +276,11 @@ static void runCommand(char *line) {
     WebService::voiceRecordStop();
     gPttPhase = PTT_WAIT;
     gPttT0 = millis();
-    brain.say("Elaborazione....");
+    brain.forceAct(Acts::find("Wait"));  // the ASCII spinner while the answer is prepared
+  } else if (!strcmp(line, "wait")) {
+    // The waiting balloon on its own (the ASCII spinner), for the checks without a chain.
+    brain.forceAct(Acts::find("Wait"));
+    Serial.println("wait: spinner");
   } else if (!strcmp(line, "mnext")) {
     musicScreen.next();
   } else if (!strcmp(line, "csv")) {
@@ -960,6 +964,22 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, int mode 
   }
 }
 
+// The error of the chain in a few words: the balloon is small and the device speaks, so a
+// technical message ("voice http 400") would be read out loud and understood by nobody.
+static const char *shortError(const char *e) {
+  if (!e || !e[0]) return "";
+  if (!strncmp(e, "voice http 400", 14)) return "non ho sentito nulla";
+  if (!strncmp(e, "voice http 401", 14) || !strncmp(e, "voice http 403", 14)) return "server non autorizzato";
+  if (!strncmp(e, "voice http 404", 14)) return "server non trovato";
+  if (!strncmp(e, "voice http 5", 12)) return "server non disponibile";
+  if (!strncmp(e, "voice http", 10)) return "il server non risponde";
+  if (!strncmp(e, "registrazione troppo corta", 25)) return "troppo breve";
+  if (!strncmp(e, "microfono spento", 16)) return "microfono spento";
+  if (!strncmp(e, "nessuna risposta", 16)) return "nessuna risposta";
+  if (!strncmp(e, "timeout", 7)) return "nessuna risposta";
+  return "errore";
+}
+
 // The text of the speech balloon: the act copies at most Acts::SAY_TEXT_MAX
 // characters (and lays them out on pages of two or three rows), while the font has no
 // line break, so the newlines and the control characters become spaces.
@@ -994,6 +1014,11 @@ static void sayBalloon(const char *text) {
     if (cps < 4.0f) cps = 4.0f;
     Acts::setSayTiming(cps, audioSec + 0.2f, 0.05f);
     Acts::setSaySync(sync);
+    // The numbers of the sync, on the serial: they say where the voice is inside the
+    // audio (speechStart/End are the offsets of the real voice, silence excluded).
+    Serial.printf("say: audio=%ums speech=%ums..%ums cps=%.1f sync=%.2fs chars=%u\n", audioMs,
+                  (unsigned)WebService::voiceSpeechStartMs(), (unsigned)WebService::voiceSpeechEndMs(),
+                  cps, sync, (unsigned)L.chars);
   } else {
     Acts::setSayTiming(0.0f, -1.0f);  // the default speed, the duration from the text
     Acts::setSaySync(0.0f);
@@ -1500,20 +1525,30 @@ void loop() {
   else if (s.gesture == G_SWIPE_UP) Metrics::log("touch", "swipe up");
   else if (s.gesture == G_SWIPE_DOWN) Metrics::log("touch", "swipe down");
 
-  // Screen off: ONLY a physical button brings the glass back. A touch does nothing at
-  // all while the screen is dark — it must not wake the robot (the panel is off on
-  // purpose and the finger cannot see where it lands) and it must not reach any page.
+  // Screen off: ONLY a physical button or a real movement brings the glass back. A touch
+  // does nothing at all while the screen is dark — it must not wake the robot (the panel is
+  // off on purpose and the finger cannot see where it lands) and it must not reach any page.
   // The 600 ms guard keeps the very press that turned it off from turning it back on,
   // and the waking press is consumed (it only lights the glass, the next press acts).
   if (gScreenOff) {
-    bool wake = (now - gScreenOffAt) > 600 && (bootShort || bootLong || pwrShort || pwrLong || pwrVery);
+    // The IMU wakes the glass when the robot is moved: a shake or being picked up from the
+    // table. The threshold is HIGH on purpose (0.6 g away from the rest): the vibration of
+    // a table or a step must not light the screen.
+    bool motion = false;
+    if (s.imuValid) {
+      float ax = s.accelX, ay = s.accelY, az = s.accelZ;
+      float mag = sqrtf(ax * ax + ay * ay + az * az);
+      motion = fabsf(mag - 1.0f) > 0.6f;
+    }
+    bool wake = (now - gScreenOffAt) > 600 &&
+                (bootShort || bootLong || pwrShort || pwrLong || pwrVery || motion);
     if (wake) {
       gScreenOff = false;
       light = 0.0f;
       gScreenOffAt = 0;
-      gLastInputMs = now;       // the button that wakes also counts as activity
+      gLastInputMs = now;       // the event that wakes also counts as activity
       enterLowPower(false, "wake");
-      Serial.println("screen: on");
+      Serial.println(motion ? "screen: on (moved)" : "screen: on");
     }
     updateBacklight(s);
     talk.update(now);  // keep a conversation alive behind a dark screen
@@ -1672,13 +1707,13 @@ void loop() {
   // The push-to-talk on the bottom-right glass button (the face): hold to record,
   // release to send. ONE call: /v1/voice/chat does the transcription, the answer
   // and the voice, and it gives back the two texts and the audio. The phases:
-  // recording (the microphone icon is lit) -> "elaborazione..." while the server
+  // recording (the microphone icon is lit) -> "un attimo..." while the server
   // works -> the answer in the balloon, with the audio already playing.
   {
     // The push-to-talk on the bottom-right glass button (the face): hold to record,
     // release to send. ONE call: /v1/voice/chat does the transcription, the answer
     // and the voice, and it gives back the two texts and the audio. The phases:
-    // recording (the microphone icon is lit) -> "elaborazione..." while the server
+    // recording (the microphone icon is lit) -> "un attimo..." while the server
     // works -> the answer in the balloon, with the audio already playing.
     // Skipped when the press just cancelled an answer: otherwise the same touch that
     // stops the voice would start a new recording (and clear the interruption).
@@ -1696,14 +1731,14 @@ void loop() {
       if (rightHeld) {
         gPttPhase = PTT_REC;
         gPttT0 = now;
-        brain.say("Ascolto...");
+        brain.forceAct(Acts::find("Listen"));  // the level meter while it records
         WebService::voiceRecordStart();
       }
     } else if (gPttPhase == PTT_REC) {
       if (!rightHeld) {
         gPttPhase = PTT_WAIT;
         gPttT0 = now;
-        brain.say("Elaborazione....");
+    brain.forceAct(Acts::find("Wait"));  // the ASCII spinner while the answer is prepared
         WebService::voiceRecordStop();
       } else if ((uint32_t)(now - gPttT0) > 30000UL) {
         // 30 s of recording are enough: stop and send what was said.
@@ -1722,7 +1757,7 @@ void loop() {
         const char *reply = WebService::chatReply();
         if (err[0]) {
           char msg[110];
-          snprintf(msg, sizeof(msg), "errore: %s", err);
+          snprintf(msg, sizeof(msg), "%s", shortError(err));
           sayBalloon(msg);
         } else if (reply[0]) {
           sayBalloon(reply);
@@ -1736,7 +1771,7 @@ void loop() {
         const char *reply = WebService::chatReply();
         if (err[0]) {
           char msg[110];
-          snprintf(msg, sizeof(msg), "errore: %s", err);
+          snprintf(msg, sizeof(msg), "%s", shortError(err));
           sayBalloon(msg);
         } else if (reply[0]) {
           sayBalloon(reply);

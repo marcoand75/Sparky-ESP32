@@ -45,22 +45,23 @@ float cpuLevel(uint32_t now) { return glowAlpha(gCpuUntil, now); }
 void drawWifi(Canvas &c, float cx, float cy, uint32_t now) {
   float a = glowAlpha(gWifiUntil, now);
   if (a <= 0.01f) return;
-  Paint p(UiTheme::ACCENT, a);
-  c.arc(cx, cy + 1.6f, 4.2f, 3.14159265f, 6.28318530f, 0.85f, p);
-  c.arc(cx, cy + 1.6f, 2.7f, 3.14159265f, 6.28318530f, 0.85f, p);
-  c.fillCircle(cx, cy + 2.2f, 0.75f, p);
+  // Small and dim, like the rest of the band: it is a hint, not an alarm.
+  Paint p(UiTheme::ACCENT, a * 0.8f);
+  c.arc(cx, cy + 1.2f, 3.0f, 3.14159265f, 6.28318530f, 0.6f, p);
+  c.arc(cx, cy + 1.2f, 1.9f, 3.14159265f, 6.28318530f, 0.6f, p);
+  c.fillCircle(cx, cy + 1.6f, 0.5f, p);
 }
 
 void drawChip(Canvas &c, float cx, float cy, uint32_t now) {
   float a = glowAlpha(gCpuUntil, now);
   if (a <= 0.01f) return;
-  Paint p(UiTheme::OK, a);
-  c.roundRect(cx - 3.0f, cy - 3.0f, 6.0f, 6.0f, 1.0f, 0.8f, p);
-  c.fillRect(cx - 1.4f, cy - 1.4f, 2.8f, 2.8f, p);
-  c.fillRect(cx - 2.0f, cy - 4.4f, 0.7f, 1.5f, p);
-  c.fillRect(cx + 1.3f, cy - 4.4f, 0.7f, 1.5f, p);
-  c.fillRect(cx - 2.0f, cy + 2.9f, 0.7f, 1.5f, p);
-  c.fillRect(cx + 1.3f, cy + 2.9f, 0.7f, 1.5f, p);
+  Paint p(UiTheme::OK, a * 0.8f);
+  c.roundRect(cx - 2.1f, cy - 2.1f, 4.2f, 4.2f, 0.7f, 0.6f, p);
+  c.fillRect(cx - 1.0f, cy - 1.0f, 2.0f, 2.0f, p);
+  c.fillRect(cx - 1.4f, cy - 3.1f, 0.5f, 1.0f, p);
+  c.fillRect(cx + 0.9f, cy - 3.1f, 0.5f, 1.0f, p);
+  c.fillRect(cx - 1.4f, cy + 2.1f, 0.5f, 1.0f, p);
+  c.fillRect(cx + 0.9f, cy + 2.1f, 0.5f, 1.0f, p);
 }
 
 }  // namespace NetActivity

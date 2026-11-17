@@ -36,6 +36,8 @@ ACT_DECL(ShootingStar);
 ACT_DECL(Fireworks);
 ACT_DECL(Snore);
 ACT_DECL(Loading);
+ACT_DECL(Wait);
+ACT_DECL(Listen);
 ACT_DECL(Bubbles);
 ACT_DECL(Say);
 ACT_DECL(Fly);

@@ -580,6 +580,97 @@ void actSayPose(ActFrame &f) {
   if (f.crossed(0.35f)) f.chirp = CH_HELLO;
 }
 
+// ---- Wait: the ASCII spinner while the assistant thinks --------------------------------
+// The balloon is the one of the Say act (white, rounded, with the tail), but inside there
+// is a single character that turns: | / - \ . The face draws it, so the loop goes on for
+// as long as the act lasts (the chain can take 10 s and more) and the robot looks busy
+// instead of showing a frozen sentence.
+void actWaitPose(ActFrame &f) {
+  float k = envelope(f, 0.25f, 0.25f);
+  f.gazeX = 0.0f;
+  f.gazeY = 0.15f * sinf(f.t * 2.0f) * k;  // a slow breath of the gaze
+}
+
+void actWaitDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) {
+  if (layer != ACT_FRONT) return;
+  float k = envelope(f, 0.25f, 0.25f);
+  if (k < 0.02f) return;
+
+  // The classic four-frame spinner: the dot font has all four glyphs.
+  static const char kFrames[4] = {'|', '/', '-', '\\'};
+  char row[2];
+  row[0] = kFrames[((int)(f.t / 0.16f)) & 3];
+  row[1] = 0;
+
+  const float dot = 6.0f;  // the same big dots as the Say balloon
+  float tw = textWidthDot(row, dot);
+  float th = 7.0f * dot / FU_PX;
+  float bw = tw + 14.0f, bh = th + 8.0f;
+  float bottom = 22.0f, y0 = bottom - bh;  // the same place as the answers
+
+  // The balloon and its tail, exactly like the Say one.
+  c.pathBegin();
+  float tail[6] = {58.0f, bottom - 1.0f, 69.0f, bottom - 1.0f, 60.0f, bottom + 7.0f};
+  c.pathAdd(tail, 3);
+  c.pathFill(INK_WHITE);
+  float grow = clamp01(k);
+  c.fillRoundRect(64.0f - bw * 0.5f * grow, bottom - bh * grow, bw * grow, bh * grow, 5.0f, INK_WHITE);
+  if (k < 0.9f) return;
+
+  c.textDot(64.0f - tw * 0.5f, y0 + 4.0f, row, (int)dot, Paint(Rgb(0x14202C)));
+}
+
+// ---- Listen: the level meter while the robot hears --------------------------------------
+// The same balloon as the Say and Wait acts, but inside there are five bars of dots that
+// dance: it reads as "it is listening" and it is DIFFERENT from the spinner of the Wait
+// act (that one turns a character, this one moves a level).
+void actListenPose(ActFrame &f) {
+  float k = envelope(f, 0.25f, 0.25f);
+  f.gazeX = 0.0f;
+  f.gazeY = -0.1f * k;  // it leans a bit towards the voice
+}
+
+void actListenDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) {
+  if (layer != ACT_FRONT) return;
+  float k = envelope(f, 0.25f, 0.25f);
+  if (k < 0.02f) return;
+
+  const int kBars = 5;
+  const float dot = 6.0f;                        // px, the same dot as the other balloons
+  const float pitch = 2.0f * dot;                // one bar and one gap
+  float groupPx = pitch * (kBars - 1) + dot;     // the five bars alone
+  float padPx = 6.0f;                            // the frame around them
+  float bwPx = groupPx + 2.0f * padPx + 16.0f;   // the balloon, a little bigger
+  float bhPx = 5.0f * dot + 2.0f * padPx + 16.0f;
+  float bw = bwPx / FU_PX, bh = bhPx / FU_PX;
+  float bottom = 22.0f, y0 = bottom - bh;        // the same place as the answers
+
+  // The balloon and its tail, exactly like the Say one.
+  c.pathBegin();
+  float tail[6] = {58.0f, bottom - 1.0f, 69.0f, bottom - 1.0f, 60.0f, bottom + 7.0f};
+  c.pathAdd(tail, 3);
+  c.pathFill(INK_WHITE);
+  float grow = clamp01(k);
+  c.fillRoundRect(64.0f - bw * 0.5f * grow, bottom - bh * grow, bw * grow, bh * grow, 5.0f, INK_WHITE);
+  if (k < 0.9f) return;
+
+  // The frame around the bars: a thin rounded rectangle, like the outline of a display.
+  float fw = (groupPx + 2.0f * padPx) / FU_PX;
+  float fh = (5.0f * dot + 2.0f * padPx) / FU_PX;
+  float fx = 64.0f - fw * 0.5f;
+  float fy = bottom - 4.0f - fh;
+  c.roundRect(fx, fy, fw, fh, 1.4f, 0.7f, Paint(Rgb(0x14202C), 0.55f));
+
+  // The bars inside the frame: each one has its own phase, so the group dances.
+  float base = fy + fh - padPx / FU_PX;
+  float left = 64.0f - groupPx * 0.5f / FU_PX;
+  for (int i = 0; i < kBars; i++) {
+    float v = 0.5f + 0.5f * sinf(f.t * 7.0f + (float)i * 0.9f);
+    float h = (1.0f + 4.0f * v * k) * dot / FU_PX;
+    c.fillRect(left + (float)i * pitch / FU_PX, base - h, dot / FU_PX, h, Paint(Rgb(0x14202C)));
+  }
+}
+
 void actSayDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) {
   if (layer != ACT_FRONT) return;
   float k = outBack(seg(f.t, 0.15f, 0.45f)) * (1.0f - inOut(seg(f.t, f.duration - 0.35f, f.duration)));
