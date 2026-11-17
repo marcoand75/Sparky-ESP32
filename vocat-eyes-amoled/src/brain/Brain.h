@@ -68,6 +68,8 @@ class Brain {
   // The act that is on the glass right now (nullptr when the face is not acting): it is
   // what the web page shows as "what the robot is doing".
   const char *actName() const;
+  // The expression on the glass (the face): the web page draws the same one.
+  const char *exprName() const;
   // What caused the last change of state, in a few words.
   const char *reason() const { return why_; }
   uint32_t changes() const { return changes_; }

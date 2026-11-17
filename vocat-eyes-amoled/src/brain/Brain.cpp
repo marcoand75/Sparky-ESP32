@@ -149,6 +149,12 @@ const char *Brain::actName() const {
   return face_->act()->name;
 }
 
+// The expression on the glass (the face): the web page draws the same one.
+const char *Brain::exprName() const {
+  if (!face_) return nullptr;
+  return Expressions::name(face_->current());
+}
+
 void Brain::startDoze(const char *why) {
   enter(DOZING, why);
   dozeStep_ = 0;

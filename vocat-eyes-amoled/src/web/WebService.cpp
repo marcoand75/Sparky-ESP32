@@ -4685,6 +4685,7 @@ static void handleApiFaceState() {
   doc["night"] = brain.night();
   doc["autonomous"] = brain.autonomous();
   doc["voiceBusy"] = brain.voiceBusy();
+  doc["expr"] = String(brain.exprName() ? brain.exprName() : "-");
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -4700,6 +4701,71 @@ static void handleApiFaceActs() {
     a["i"] = i;
     a["name"] = Acts::get(i).name;
     a["seconds"] = Acts::get(i).duration;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// The expression of the robot, by name: the page uses it to ask for a different face
+// (and the canvas draws the same one, because it reads the table below).
+static void handleApiFaceExpr() {
+  String name = server->arg("name");
+  JsonDocument doc;
+  if (!name.length() || name == "-") {
+    doc["ok"] = false;
+    doc["error"] = "name is required";
+    String out;
+    serializeJson(doc, out);
+    sendJson(400, out);
+    return;
+  }
+  uint8_t e = Expressions::find(name.c_str());
+  if (e >= EX_COUNT) {
+    doc["ok"] = false;
+    doc["error"] = "no such expression";
+    String out;
+    serializeJson(doc, out);
+    sendJson(404, out);
+    return;
+  }
+  brain.force(e, 6000);  // the robot keeps that face for six seconds, then goes on
+  NetActivity::wifi();
+  doc["ok"] = true;
+  doc["expr"] = name;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// The expression table: the page draws the faces with these numbers (the same the robot
+// uses), so the canvas shows the same face and not an approximation chosen by the browser.
+static void handleApiFaceExprs() {
+  JsonDocument doc;
+  JsonArray list = doc["exprs"].to<JsonArray>();
+  for (int i = 0; i < EX_COUNT; i++) {
+    const ExpressionDef &d = Expressions::get((uint8_t)i);
+    if (!d.name || !*d.name) continue;
+    JsonObject o = list.add<JsonObject>();
+    o["i"] = i;
+    o["name"] = d.name;
+    o["mood"] = d.mood;
+    o["ink"] = (uint32_t)d.ink;
+    JsonArray eyes = o["eyes"].to<JsonArray>();
+    for (int k = 0; k < 2; k++) {
+      const EyeParams &e = d.pose.eye[k];
+      JsonObject eo = eyes.add<JsonObject>();
+      eo["x"] = e.x; eo["y"] = e.y; eo["w"] = e.w; eo["h"] = e.h;
+      eo["nTop"] = e.nTop; eo["nBot"] = e.nBot;
+      eo["lidT"] = e.lidT; eo["lidTAng"] = e.lidTAng;
+      eo["lidB"] = e.lidB; eo["lidBAng"] = e.lidBAng;
+      eo["pupil"] = e.pupil; eo["pupilW"] = e.pupilW;
+      eo["px"] = e.px; eo["py"] = e.py;
+    }
+    JsonObject m = o["mouth"].to<JsonObject>();
+    const MouthParams &mp = d.pose.mouth;
+    m["w"] = mp.w; m["curve"] = mp.curve; m["open"] = mp.open;
+    m["y"] = mp.y; m["tilt"] = mp.tilt;
   }
   String out;
   serializeJson(doc, out);
@@ -5122,6 +5188,9 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/voice/status", handleApiVoiceStatus);
   server->on("/api/face/state", handleApiFaceState);
   server->on("/api/face/acts", handleApiFaceActs);
+  server->on("/api/face/exprs", handleApiFaceExprs);
+  server->on("/api/face/expr", HTTP_POST, handleApiFaceExpr);
+  server->on("/api/face/expr", HTTP_GET, handleApiFaceExpr);
   server->on("/api/face/act", HTTP_POST, handleApiFaceAct);
   server->on("/api/face/act", HTTP_GET, handleApiFaceAct);
   server->on("/api/stats/export", handleApiStatsExport);
@@ -5863,11 +5932,11 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
       <div style="flex:1 1 240px;min-width:210px">
         <div class="row"><span>Attività</span><b id="brActivity">—</b></div>
         <div class="row"><span>Motivo</span><b id="brReason" style="font-weight:400;color:#9fb0c8;text-align:right">—</b></div>
-        <div class="row"><span>Umore</span><b id="brMood">—</b></div>
-        <div class="row"><span>Atto in scena</span><b id="brAct" style="color:#9fd0ff">—</b></div>
+        <div class="row"><span>Espressione</span><b id="brMood" style="color:#9fd0ff">—</b></div>
+        <div class="row"><span>Atto in scena</span><b id="brAct">—</b></div>
         <div class="row"><span>Stato</span><b id="brFlags" style="font-weight:400;color:#9fb0c8">—</b></div>
-        <div style="margin-top:10px;color:#9fb0c8;font-size:12px">Reazioni (il robot passa da una all'altra):</div>
-        <div id="brMoods" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"></div>
+        <div style="margin-top:10px;color:#9fb0c8;font-size:12px">Espressioni (clicca: cambia sul robot e sul canvas):</div>
+        <div id="brExprs" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"></div>
       </div>
     </div>
     <h2>Animazioni</h2>
@@ -5906,55 +5975,63 @@ function showTab(t){
 // robot: the canvas below is vector (rectangles and arcs), it is not an image and it is
 // not a static drawing - it follows the mood, the gaze and the blink of the device.
 let _brActs = false;
+let _brExprs = null;     // the expression table of the robot: name -> definition
 let _brState = null;
-let _brPreview = null;  // {mood, until}: the reaction chosen in the page, for a while
+let _brInk = '#dfe8f5';  // the colour of the current expression
 let _brT0 = performance.now();
-const BR_MOODS = [['normal','Normale'],['happy','Felice'],['sad','Triste'],['angry','Arrabbiato'],['sleepy','Assonnato']];
-const BR_COL = {normal:'#dfe8f5', happy:'#9df0c0', sad:'#8fb6ff', angry:'#ff9b9b', sleepy:'#93a1b3'};
-function brMarkMoods(m){
-  [...document.getElementById('brMoods').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-mood') === m));
-}
-function brBuildMoods(){
-  const box = document.getElementById('brMoods');
-  if (!box || box.childElementCount) return;
-  for (const [k,label] of BR_MOODS) {
+
+// The face of the robot is 128 x 104 face units (the same as the glass): the canvas is
+// 368 x 300 px, so one face unit is 368/128 px. Everything below uses those numbers.
+const BR_FU = 368 / 128;
+function brPx(v){ return v * BR_FU; }
+function brHex(rgb){ return '#' + (rgb & 0xFFFFFF).toString(16).padStart(6, '0'); }
+
+function brBuildExprs(){
+  const box = document.getElementById('brExprs');
+  if (!box || box.childElementCount || !_brExprs) return;
+  for (const d of _brExprs) {
     const b = document.createElement('button');
-    b.textContent = label;
-    b.setAttribute('data-mood', k);
+    b.textContent = d.name;
+    b.setAttribute('data-expr', d.name);
     b.style.cssText = 'padding:5px 9px;font-size:12px;flex:0 0 auto';
-    b.onclick = () => {
-      // A reaction chosen in the page is a PREVIEW: the robot goes on with its own mood,
-      // so the choice is kept for a few seconds instead of being overwritten by the
-      // refresh (and it does not change the device).
-      _brPreview = { mood: k, until: performance.now() + 8000 };
-      brDraw(performance.now());
-      brMarkMoods(k);
-    };
+    b.onclick = () => brExpr(d.name);
     box.appendChild(b);
   }
 }
-// One eye: the white of the eye, the pupil that looks around, and the lid.
-function brEye(g, cx, cy, hw, hh, lid, px, py, col, squint){
-  g.save();
-  g.beginPath();
-  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
-  g.fillStyle = col; g.fill();
-  g.clip();
-  // the pupil
-  g.fillStyle = '#10151d';
-  g.beginPath();
-  g.ellipse(cx + px, cy + py, hw*0.42, hh*0.46, 0, 0, Math.PI*2);
-  g.fill();
-  // the lid: it comes down from the top (squint 0 = open, 1 = closed)
-  const lidY = cy - hh + (hh*2 + 4) * lid;
-  g.fillStyle = '#0d1016';
-  g.fillRect(cx - hw - 2, cy - hh - 2, hw*2 + 4, lidY - (cy - hh) + 2);
-  g.restore();
-  // the outline
-  g.beginPath();
-  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
-  g.strokeStyle = col; g.lineWidth = 3; g.stroke();
+function brMarkExpr(name){
+  [...document.getElementById('brExprs').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-expr') === name));
 }
+async function brExpr(name){
+  try { await fetch('/api/face/expr?name=' + encodeURIComponent(name)); await brainRefresh(); } catch(e) {}
+}
+
+// One eye: the white, the pupil and the two lids (the same parameters as the robot).
+function brEye(g, cx, cy, e, t){
+  const hw = brPx(e.w) / 2, hh = brPx(e.h) / 2;
+  g.save();
+  g.beginPath(); g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
+  g.fillStyle = _brInk; g.fill();
+  g.clip();
+  // the pupil (the gaze)
+  if (e.pupil > 0.01) {
+    const r = Math.min(hw, hh) * e.pupil;
+    g.fillStyle = '#10151d';
+    g.beginPath();
+    g.ellipse(cx + e.px * hw * 0.45 + Math.sin(t*0.6)*3, cy + e.py * hh * 0.45 + Math.cos(t*0.43)*2,
+              r * e.pupilW, r, 0, 0, Math.PI*2);
+    g.fill();
+  }
+  // the lids: they close over the eye (0 = open, 1 = closed)
+  g.fillStyle = '#0d1016';
+  const lt = Math.min(1, e.lidT);
+  if (lt > 0.01) g.fillRect(cx - hw - 2, cy - hh - 2, hw*2 + 4, (hh*2 + 4) * lt * 0.55);
+  const lb = Math.min(1, e.lidB);
+  if (lb > 0.01) g.fillRect(cx - hw - 2, cy + hh + 2 - (hh*2 + 4) * lb * 0.55, hw*2 + 4, (hh*2 + 4) * lb * 0.55 + 2);
+  g.restore();
+  g.beginPath(); g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
+  g.strokeStyle = _brInk; g.lineWidth = 3; g.stroke();
+}
+
 function brDraw(ts){
   const c = document.getElementById('brFace');
   if (!c || !c.getContext) return;
@@ -5962,60 +6039,48 @@ function brDraw(ts){
   const g = c.getContext('2d');
   const W = c.width, H = c.height;
   const t = (ts - _brT0) / 1000;
-  let mood = (_brState && _brState.mood) || 'normal';
-  if (_brPreview && ts < _brPreview.until) mood = _brPreview.mood;
-  const col = BR_COL[mood] || BR_COL.normal;
+  const name = (_brState && _brState.expr) || 'Normal';
+  const def = _brExprs ? _brExprs.find(d => d.name === name) : null;
   g.fillStyle = '#0d1016'; g.fillRect(0, 0, W, H);
-
-  const ex = 62, ey = H * 0.42, hw = 52, hh = 60;
-  const blink = ((t + (mood === 'sleepy' ? 1.1 : 0)) % 4.2) < 0.14;
-  const gx = Math.sin(t * 0.6) * 7, gy = Math.cos(t * 0.43) * 5;
-  for (const s of [-1, 1]) {
-    const cx = W/2 + s * ex;
-    if (mood === 'happy' && !blink) {
-      // the happy eye: a curve ^ (the lower lid goes up)
-      g.strokeStyle = col; g.lineWidth = 9; g.lineCap = 'round';
-      g.beginPath(); g.arc(cx, ey + 20, 34, Math.PI * 1.12, Math.PI * 1.88); g.stroke();
-      continue;
-    }
-    if (mood === 'sleepy') {
-      g.strokeStyle = col; g.lineWidth = 9; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(cx - 40, ey + 4); g.quadraticCurveTo(cx, ey - 10, cx + 40, ey + 4); g.stroke();
-      continue;
-    }
-    let lid = blink ? 1.0 : 0.0;
-    if (mood === 'angry') lid = 0.25;
-    if (mood === 'sad') lid = 0.15;
-    brEye(g, cx, ey, hw, hh, lid, gx, gy, col, 0);
-    if (mood === 'angry') {
-      // the brow: it slopes towards the nose
-      g.strokeStyle = col; g.lineWidth = 6; g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(cx - s * 40, ey - hh - 8);
-      g.lineTo(cx + s * 40, ey - hh + 14);
-      g.stroke();
-    }
+  if (!def) {
+    // still no table (the robot is not reachable): a hint, not a broken canvas
+    g.fillStyle = '#3a4557'; g.font = '16px system-ui'; g.textAlign = 'center';
+    g.fillText('nessun dato dal robot', W/2, H/2);
+    return;
+  }
+  _brInk = brHex(def.ink);
+  const blink = (t % 4.2) < 0.14;
+  const anchors = [40, 88];
+  for (let k = 0; k < 2; k++) {
+    const e = JSON.parse(JSON.stringify(def.eyes[k]));
+    if (blink) { e.lidT = 1; }
+    const cx = brPx(anchors[k] + e.x), cy = brPx(32 + e.y);
+    brEye(g, cx, cy, e, t);
   }
   // the mouth
-  const my = H * 0.78;
-  g.strokeStyle = col; g.lineWidth = 6; g.lineCap = 'round';
-  g.beginPath();
-  if (mood === 'happy') { g.arc(W/2, my - 10, 34, 0.15 * Math.PI, 0.85 * Math.PI); }
-  else if (mood === 'sad') { g.arc(W/2, my + 26, 32, 1.15 * Math.PI, 1.85 * Math.PI); }
-  else if (mood === 'angry') { g.moveTo(W/2 - 30, my); g.lineTo(W/2 + 30, my); }
-  else if (mood === 'sleepy') { g.ellipse(W/2, my, 12, 8, 0, 0, Math.PI*2); }
-  else { g.arc(W/2, my - 6, 26, 0.2 * Math.PI, 0.8 * Math.PI); }
-  g.stroke();
+  const m = def.mouth;
+  if (m && m.w >= 2) {
+    const cx = brPx(64), cy = brPx(m.y), w = brPx(m.w);
+    g.strokeStyle = _brInk; g.lineWidth = 4; g.lineCap = 'round';
+    g.beginPath();
+    if (m.open > 0.1) {
+      g.ellipse(cx, cy, Math.max(6, w/2), Math.max(4, brPx(m.open * 8)), 0, 0, Math.PI*2);
+    } else {
+      g.moveTo(cx - w/2, cy);
+      g.quadraticCurveTo(cx, cy - brPx(m.curve * 8), cx + w/2, cy);
+    }
+    g.stroke();
+  }
 }
 function brLoop(ts){ brDraw(ts); if (!document.getElementById('brain').hidden) requestAnimationFrame(brLoop); }
+
 async function brainRefresh(){
   try {
     const s = await (await fetch('/api/face/state', {cache:'no-store'})).json();
     _brState = s;
-    const shown = (_brPreview && performance.now() < _brPreview.until) ? _brPreview.mood : s.mood;
     document.getElementById('brActivity').textContent = s.activity || '—';
     document.getElementById('brReason').textContent = s.reason || '';
-    document.getElementById('brMood').textContent = (BR_MOODS.find(m => m[0] === shown) || [shown, shown])[1] + ((_brPreview && performance.now() < _brPreview.until) ? ' (anteprima)' : '');
+    document.getElementById('brMood').textContent = s.expr || '—';
     const on = (s.act && s.act !== '-') ? s.act : null;
     document.getElementById('brAct').textContent = on || '—';
     const flags = [];
@@ -6023,8 +6088,6 @@ async function brainRefresh(){
     if (s.voiceBusy) flags.push('sta parlando');
     if (!s.autonomous) flags.push('manuale');
     document.getElementById('brFlags').textContent = flags.length ? flags.join(', ') : 'normale';
-    brBuildMoods();
-    brMarkMoods(shown);
     if (!_brActs) {
       const a = await (await fetch('/api/face/acts', {cache:'no-store'})).json();
       _brActs = true;
@@ -6040,6 +6103,12 @@ async function brainRefresh(){
       }
     }
     [...document.getElementById('brActs').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-act') === on));
+    if (!_brExprs) {
+      const e = await (await fetch('/api/face/exprs', {cache:'no-store'})).json();
+      _brExprs = e.exprs || [];
+      brBuildExprs();
+    }
+    brMarkExpr(s.expr);
     brDraw(performance.now());
   } catch(e) {
     document.getElementById('brActivity').textContent = 'errore: ' + e.message;
