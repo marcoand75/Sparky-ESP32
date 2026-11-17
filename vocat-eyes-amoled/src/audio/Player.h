@@ -24,6 +24,9 @@ class Player {
   void clear();
   // True while sound comes out and for a short tail after.
   bool playing() const;
+  // When the first sample really came out of the speaker (0 = never): the speech balloon
+  // is timed on this, not on when the chunk was queued (the ring can hold some of it).
+  uint32_t firstSoundMs() const { return firstSoundMs_; }
   // Queued seconds.
   float queuedSeconds() const;
   // Diagnostics: was the ring allocated, how big is it, what is queued (in samples).
@@ -50,6 +53,7 @@ class Player {
   uint32_t size_ = 0;
   volatile uint32_t head_ = 0, tail_ = 0;  // head: next write, tail: next read
   volatile uint32_t lastSoundMs_ = 0;
+  volatile uint32_t firstSoundMs_ = 0;  // the first sample that really came out
   // 24 -> 16 kHz: the group of three being collected
   int16_t grp_[3] = {0, 0, 0};
   uint8_t grpN_ = 0;

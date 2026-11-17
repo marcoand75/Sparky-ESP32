@@ -65,6 +65,7 @@ static Player *player_ = nullptr;
 // The calls of the voice chain (diagnostic, read by /api/diag): how many times the answer's
 // samples were handed to the player, with how many frames, at what rate.
 static uint32_t gPaCalls = 0, gPaFrames = 0, gPaRate = 0, gPaCh = 0, gPaRet = 0;
+static uint32_t gSrcFrames = 0;  // the source frames of the answer already handed to the player
 static uint8_t gPcmBuf[8192];   // the PCM of the answer, before it is queued
 static int16_t gDownmix[2048];  // the downmix of a stereo answer (mono in, mono out)
 static WebService::SettingsApplyFn apply_ = nullptr;
@@ -3406,6 +3407,10 @@ struct VoiceState {
   volatile bool playing = false;  // 1 = the audio of the answer is on the glass
   uint32_t audioMs = 0;           // how long the answer lasts (from the WAV header)
   volatile uint32_t audioStartMs = 0;  // when the first sample of the answer was played
+  // Where the SPEECH begins and ends inside the answer: the engines add silence at the
+  // start and at the end, and the balloon must follow the voice, not the file.
+  volatile uint32_t speechStartMs = 0;  // 0 = not found yet
+  volatile uint32_t speechEndMs = 0;
   char json[700] = {0};     // the small JSON answer of /generate (the old server / an error)
   char chatId[48] = {0};    // the voice-chat conversation (the server keeps the history)
 };
@@ -3800,6 +3805,10 @@ static bool playWav(const uint8_t *b, size_t n) {
   Serial.printf("voice: wav %u frame @ %u Hz ch=%u (%.2f s)\n", (unsigned)total, rate, (unsigned)ch,
                 total / (float)rate);
   if (player_) player_->clear();
+  // A new answer: the speech offsets start from zero (the balloon follows the voice).
+  gSrcFrames = 0;
+  gVoice.speechStartMs = 0;
+  gVoice.speechEndMs = 0;
   size_t doneS = 0;
   int16_t *mono = gDownmix;  // static: no stack cost
   while (doneS < total && !gVoiceAbort) {
@@ -3851,6 +3860,18 @@ static size_t pushAnswerPcm(const uint8_t *pcm, size_t nBytes, uint32_t rate, ui
   gPaFrames += (uint32_t)frames;
   gPaRate = rate;
   gPaCh = ch;
+  // Where the voice really starts and ends: Supertonic adds silence at the beginning and
+  // at the end of the WAV, and the balloon must follow the SPEECH, not the file. The
+  // frames are counted from the beginning of the answer, so the offsets are exact.
+  for (size_t i = 0; i < frames; i++) {
+    int32_t v = src[i];
+    if (v > 400 || v < -400) {
+      uint32_t at = (uint32_t)(((uint64_t)(gSrcFrames + i) * 1000ULL) / rate);
+      if (gVoice.speechStartMs == 0 || at < gVoice.speechStartMs) gVoice.speechStartMs = at;
+      if (at > gVoice.speechEndMs) gVoice.speechEndMs = at;
+    }
+  }
+  gSrcFrames += (uint32_t)frames;
   if (player_) {
     player_->pushPcm(src, frames, (int)rate);
     gPaRet = 1;
@@ -3969,6 +3990,11 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
   String sz;
   size_t need = 0, got = 0;
   int chState = 0;  // 0 = size line, 1 = data, 2 = the CR of the data, 3 = the LF of the size
+  // A new answer: the speech offsets and the frame counter start from zero (the balloon
+  // uses them to know where the voice is).
+  gSrcFrames = 0;
+  gVoice.speechStartMs = 0;
+  gVoice.speechEndMs = 0;
   uint32_t tEnd = millis() + 240000;
   while (millis() < tEnd && state != 2 && !gVoiceAbort) {
     int n = wc->read(rbuf, sizeof(rbuf));
@@ -5196,6 +5222,12 @@ uint32_t WebService::voiceAudioMs() { return gVoice.audioMs; }
 // When the voice of the answer started: the balloon uses it to write the letters
 // where the voice already is (0 when there is no audio).
 uint32_t WebService::voiceAudioStartMs() { return gVoice.audioStartMs; }
+// Where the speech begins and ends inside the answer (ms): the engines add silence at
+// the start and at the end, and the balloon follows the voice, not the file.
+uint32_t WebService::voiceSpeechStartMs() { return gVoice.speechStartMs; }
+uint32_t WebService::voiceSpeechEndMs() { return gVoice.speechEndMs; }
+// The audio of the answer has really started (the first sample is out of the speaker).
+uint32_t WebService::voicePlayedMs() { return player_ ? player_->firstSoundMs() : 0; }
 // The answer is interrupted: the task that reads it stops, the audio that is queued
 // is dropped and no more audio arrives.
 void WebService::voiceAbort() {

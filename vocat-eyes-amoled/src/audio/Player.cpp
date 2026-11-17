@@ -149,6 +149,7 @@ void Player::clear() {
   tail_ = head_;
   grpN_ = 0;
   pos_ = 0;
+  firstSoundMs_ = 0;  // the next answer starts its own clock
 }
 
 size_t Player::pop(int16_t *out, size_t n) {
@@ -250,6 +251,9 @@ void Player::task() {
   for (;;) {
     size_t k = pop(buf, 320);
     if (k > 0) {
+      // The first sample that really comes out: the speech balloon is timed on this, not
+      // on when the chunk was queued (the ring can hold a few hundred ms of audio).
+      if (!firstSoundMs_) firstSoundMs_ = millis();
       if (codec_) codec_->enablePa(true);
       lastSoundMs_ = millis();
       if (k < 320) memset(buf + k, 0, (320 - k) * sizeof(int16_t));

@@ -117,9 +117,12 @@ bool voiceRecording();              // the push-to-talk is recording
 bool voiceOk();
 const char *voiceHeard();           // what the server heard
 const char *voiceError();           // the error of the last voice job ("")
-bool voicePlaying();                // 1 = the audio of the answer has just started
+  bool voicePlaying();                // 1 = the audio of the answer has just started
 uint32_t voiceAudioMs();            // how long the answer lasts (ms), 0 without audio
 uint32_t voiceAudioStartMs();       // when the audio of the answer started (millis)
+uint32_t voiceSpeechStartMs();      // where the speech begins in the answer (ms)
+uint32_t voiceSpeechEndMs();        // where the speech ends in the answer (ms)
+uint32_t voicePlayedMs();           // when the first sample really came out (0 = never)
 void voiceAnswerDone();             // the answer has been read (or cancelled)
 void voiceAbort();                  // stop the answer now: the stream ends, the audio stops
 bool chatBusy();
