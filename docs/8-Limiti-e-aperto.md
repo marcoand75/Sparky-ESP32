@@ -107,6 +107,22 @@ non è ottenibile.
 
 ### Risolti il 2026-11-17 (voce e sync del pallone)
 
+- **Gli accenti nel pallone erano `??`**: non era la codifica (il server risponde JSON UTF-8
+  senza BOM, verificato byte per byte), era il **font dot-matrix 5x7 ASCII** di `Canvas::textDot`:
+  ogni byte > 0x7E diventava `?`. Ora `Acts::setText` decodifica UTF-8 (e Latin-1) e **piega**
+  gli accenti (`perché→perche`, `città→citta`), la tipografia (`—`→`-`, virgolette curve→dritte,
+  `…`→`...`) e **rimuove** emoji e simboli senza glifo. La voce non è toccata: il testo originale
+  resta sul server, e Supertonic indicizza i codepoint Unicode (`unicode_indexer.bin`) e non
+  vuole pre-processing — il server normalizza solo in **NFC** (`TextToSpeechService`).
+- **Le emoji arrivavano come letterale `\uD83D\uDE0A`**: System.Text.Json escapea le coppie
+  surrogate; `jsonStr` ora decodifica `\" \\ \/ \b \f \n \r \t \uXXXX` e ricostruisce il codepoint.
+- **Audio a pezzi**: il push faceva 8192 byte e poi dormiva 150 ms fissi (170 ms di audio), così
+  la coda si svuotava a ogni fine risposta e l'altoparlante ticchettava. Ora il chunk entra
+  appena la coda scende sotto ~400 ms: la coda misurata sta a 360–540 ms.
+- **Il tap non fermava l'audio**: `voiceRecordStop()` azzerava `gVoiceAbort`; il tocco che
+  cancella la risposta cade anche sul bottone touch e avviava una registrazione, così
+  l'interruzione veniva persa e il vecchio stream riprendeva. Ora il flag non si tocca lì, la
+  cancellazione vale per ogni risposta (PTT e web) e il tocco che cancella è consumato.
 - **Rate del TTS non allineato**: il server (Supertonic) lavora a 44.1 kHz ma dichiarava 24 kHz
   e il firmware assumeva 24 kHz → voce stirata di 1,84× e pallone fuori tempo. Ora il server
   ricampiona **sempre a 24 kHz** (contratto invariato) e il firmware **legge il rate
