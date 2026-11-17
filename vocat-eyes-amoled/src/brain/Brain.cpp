@@ -143,6 +143,12 @@ bool Brain::playAct(const char *name, const char *why) {
   return true;
 }
 
+// The act on the glass, by name (the web page uses it to know what the robot is doing).
+const char *Brain::actName() const {
+  if (!face_ || !face_->act()) return nullptr;
+  return face_->act()->name;
+}
+
 void Brain::startDoze(const char *why) {
   enter(DOZING, why);
   dozeStep_ = 0;

@@ -33,6 +33,8 @@ class Brain {
   // ---- manual control (serial console, emulator)
   void force(uint8_t expr, uint32_t holdMs);
   void forceAct(int act);
+  // Play an act by name (the web page uses it): false when there is no such act.
+  bool playAct(const char *name, const char *why);
   // Ends a forced face: back to whatever it was doing.
   void release();
   // Speech balloon with a short text.
@@ -46,6 +48,7 @@ class Brain {
   // sound of its own voice, and the speech balloon must survive until the answer
   // has been read.
   void setVoiceBusy(bool on) { voiceBusy_ = on; }
+  bool voiceBusy() const { return voiceBusy_; }
   // Takes the speech balloon away and brings the resting face back (a touch or a
   // button while the answer is read).
   void cancelSay();
@@ -62,6 +65,9 @@ class Brain {
   Activity previous() const { return prev_; }
   const char *activityName() const { return activityName(act_); }
   static const char *activityName(uint8_t a);
+  // The act that is on the glass right now (nullptr when the face is not acting): it is
+  // what the web page shows as "what the robot is doing".
+  const char *actName() const;
   // What caused the last change of state, in a few words.
   const char *reason() const { return why_; }
   uint32_t changes() const { return changes_; }
@@ -86,7 +92,6 @@ class Brain {
   uint8_t restFace() const;
   uint8_t pickIdle();
   int pickAct();
-  bool playAct(const char *name, const char *why);
   void updateMood();
   void scheduleIdle();
   void startDoze(const char *why);

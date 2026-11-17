@@ -22,6 +22,8 @@
 #include "../audio/Listener.h"
 #include "../brain/Sensors.h"
 #include "../brain/Metrics.h"
+#include "../brain/Brain.h"
+#include "../face/Acts.h"
 #include "../app/Config.h"
 #include "../app/InputMap.h"
 #include "../app/Registry.h"
@@ -3417,6 +3419,7 @@ struct VoiceState {
 static VoiceState gVoice;
 static TaskHandle_t gVoiceTask = nullptr;
 static Listener *listener_ = nullptr;
+extern Brain brain;  // the brain of the robot (main.cpp owns it): the web page reads it
 // The answer can be interrupted (a touch on the glass): the flag tells the task that
 // is reading the answer to stop reading it, so no more audio arrives after the stop.
 static volatile bool gVoiceAbort = false;
@@ -4660,6 +4663,77 @@ static void handleApiVoiceStatus() {
   sendJson(200, out);
 }
 
+// ---- the brain, for the web page ---------------------------------------------------
+// What the robot is doing right now: the activity (idle, sleeping, show...), the mood,
+// the act that is on the glass and why. It is the state of the real brain, not a
+// simulation: the page reads it while the robot works.
+static void handleApiFaceState() {
+  JsonDocument doc;
+  doc["activity"] = brain.activityName();
+  doc["reason"] = String(brain.reason());
+  const char *mood = "normal";
+  switch (brain.mood()) {
+    case MOOD_HAPPY: mood = "happy"; break;
+    case MOOD_SAD: mood = "sad"; break;
+    case MOOD_ANGRY: mood = "angry"; break;
+    case MOOD_SLEEPY: mood = "sleepy"; break;
+    default: mood = "normal"; break;
+  }
+  doc["mood"] = mood;
+  const char *act = brain.actName();
+  doc["act"] = act ? String(act) : String("-");
+  doc["night"] = brain.night();
+  doc["autonomous"] = brain.autonomous();
+  doc["voiceBusy"] = brain.voiceBusy();
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// The catalogue of the acts: the page builds the grid from here, so it is always in sync
+// with the firmware (a new act appears by itself).
+static void handleApiFaceActs() {
+  JsonDocument doc;
+  JsonArray acts = doc["acts"].to<JsonArray>();
+  for (int i = 0; i < Acts::count(); i++) {
+    JsonObject a = acts.add<JsonObject>();
+    a["i"] = i;
+    a["name"] = Acts::get(i).name;
+    a["seconds"] = Acts::get(i).duration;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// A click on the page: play that act NOW. It interrupts what the robot is doing on its
+// own (forceAct), because a request from the user wins over the autonomous behaviour -
+// otherwise the click would be silently ignored while an act is on the glass.
+static void handleApiFaceAct() {
+  String name = server->arg("name");
+  if (!name.length()) {
+    sendJson(400, "{\"error\":\"name is required\"}");
+    return;
+  }
+  int i = Acts::find(name.c_str());
+  JsonDocument doc;
+  if (i < 0) {
+    doc["ok"] = false;
+    doc["error"] = "no such act";
+    String out;
+    serializeJson(doc, out);
+    sendJson(404, out);
+    return;
+  }
+  brain.forceAct(i);
+  NetActivity::wifi();
+  doc["ok"] = true;
+  doc["act"] = name;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
 // A GET that does not wait for the peer to close: uvicorn (the voicebox) keeps the
 // connection alive, so waiting would take the full 20 s. It stops after 1.5 s of
 // silence, which is when the body is complete.
@@ -5046,6 +5120,10 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/voice/stt", HTTP_POST, handleApiVoiceStt);
   server->on("/api/voice/stt", HTTP_GET, handleApiVoiceStt);
   server->on("/api/voice/status", handleApiVoiceStatus);
+  server->on("/api/face/state", handleApiFaceState);
+  server->on("/api/face/acts", handleApiFaceActs);
+  server->on("/api/face/act", HTTP_POST, handleApiFaceAct);
+  server->on("/api/face/act", HTTP_GET, handleApiFaceAct);
   server->on("/api/stats/export", handleApiStatsExport);
   server->on("/api/fs/list", handleFsList);
   server->on("/api/fs/upload", HTTP_POST, handleFsUploadDone, handleFsUploadChunk);
@@ -5451,6 +5529,7 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <button id="tab-conn" onclick="showTab('conn')">Connettività</button>
   <button id="tab-news" onclick="showTab('news')">News</button>
   <button id="tab-streams" onclick="showTab('streams')">Stream</button>
+  <button id="tab-brain" onclick="showTab('brain')">Brain</button>
 </nav>
 
 <section id="settings" hidden>
@@ -5776,13 +5855,34 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   </div>
 </section>
 
+<section id="brain" hidden>
+  <div class="card wide">
+    <h2>Brain</h2>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+      <canvas id="brFace" width="368" height="300" style="background:#0d1016;border-radius:14px;width:250px;max-width:100%;height:auto"></canvas>
+      <div style="flex:1 1 240px;min-width:210px">
+        <div class="row"><span>Attività</span><b id="brActivity">—</b></div>
+        <div class="row"><span>Motivo</span><b id="brReason" style="font-weight:400;color:#9fb0c8;text-align:right">—</b></div>
+        <div class="row"><span>Umore</span><b id="brMood">—</b></div>
+        <div class="row"><span>Atto in scena</span><b id="brAct" style="color:#9fd0ff">—</b></div>
+        <div class="row"><span>Stato</span><b id="brFlags" style="font-weight:400;color:#9fb0c8">—</b></div>
+        <div style="margin-top:10px;color:#9fb0c8;font-size:12px">Reazioni (il robot passa da una all'altra):</div>
+        <div id="brMoods" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"></div>
+      </div>
+    </div>
+    <h2>Animazioni</h2>
+    <div id="brActs" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    <p style="color:#9fb0c8;font-size:12px">Clicca un atto: viene eseguito subito sul robot (lo stato qui sopra si aggiorna da solo). Il viso è disegnato nel browser con gli stessi occhi e la stessa bocca del robot.</p>
+  </div>
+</section>
+
 <script src="/app/chart.umd.min.js"></script>
 <script>
 const VOICES=["Puck","Charon","Kore","Fenrir","Aoede","Leda","Orus","Zephyr"];
 const TALKEND=[10,20,30,60];
 function showTab(t){
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
-  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams','brain'].forEach(k=>{const e=document.getElementById(k); if(e) e.hidden=(k!==t);});
+  ['settings','info','tools','mp3','stats','files','assistant','api','chat','conn','news','streams','brain'].forEach(k=>{const b=document.getElementById('tab-'+k); if(b) b.classList.toggle('active', k===t);});
   if(t==='conn') loadConn();
   if(t==='tools') loadList();
   if(t==='mp3'){ loadMp3(); mp3VolLoad(); }
@@ -5794,6 +5894,162 @@ function showTab(t){
   if(t==='files') loadFs(window._fsPath||'/voki');
   if(t==='info') loadInfo();
   if(t==='assistant') loadAssistant();
+  if(t==='brain'){ brainRefresh(); brLoop(performance.now()); if(!window._br) window._br=setInterval(brainRefresh,1000); }
+  else { if(window._br){ clearInterval(window._br); window._br=null; } }
+}
+// ---- the brain ------------------------------------------------------------------------
+// The state of the real brain (the activity, the mood, the act on the glass) and the
+// catalogue of the acts: a click executes one on the robot. It is the same information
+// the face uses, not a simulation.
+//
+// The face is DRAWN here, in the browser, with the same eyes and the same mouth as the
+// robot: the canvas below is vector (rectangles and arcs), it is not an image and it is
+// not a static drawing - it follows the mood, the gaze and the blink of the device.
+let _brActs = false;
+let _brState = null;
+let _brPreview = null;  // {mood, until}: the reaction chosen in the page, for a while
+let _brT0 = performance.now();
+const BR_MOODS = [['normal','Normale'],['happy','Felice'],['sad','Triste'],['angry','Arrabbiato'],['sleepy','Assonnato']];
+const BR_COL = {normal:'#dfe8f5', happy:'#9df0c0', sad:'#8fb6ff', angry:'#ff9b9b', sleepy:'#93a1b3'};
+function brMarkMoods(m){
+  [...document.getElementById('brMoods').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-mood') === m));
+}
+function brBuildMoods(){
+  const box = document.getElementById('brMoods');
+  if (!box || box.childElementCount) return;
+  for (const [k,label] of BR_MOODS) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.setAttribute('data-mood', k);
+    b.style.cssText = 'padding:5px 9px;font-size:12px;flex:0 0 auto';
+    b.onclick = () => {
+      // A reaction chosen in the page is a PREVIEW: the robot goes on with its own mood,
+      // so the choice is kept for a few seconds instead of being overwritten by the
+      // refresh (and it does not change the device).
+      _brPreview = { mood: k, until: performance.now() + 8000 };
+      brDraw(performance.now());
+      brMarkMoods(k);
+    };
+    box.appendChild(b);
+  }
+}
+// One eye: the white of the eye, the pupil that looks around, and the lid.
+function brEye(g, cx, cy, hw, hh, lid, px, py, col, squint){
+  g.save();
+  g.beginPath();
+  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
+  g.fillStyle = col; g.fill();
+  g.clip();
+  // the pupil
+  g.fillStyle = '#10151d';
+  g.beginPath();
+  g.ellipse(cx + px, cy + py, hw*0.42, hh*0.46, 0, 0, Math.PI*2);
+  g.fill();
+  // the lid: it comes down from the top (squint 0 = open, 1 = closed)
+  const lidY = cy - hh + (hh*2 + 4) * lid;
+  g.fillStyle = '#0d1016';
+  g.fillRect(cx - hw - 2, cy - hh - 2, hw*2 + 4, lidY - (cy - hh) + 2);
+  g.restore();
+  // the outline
+  g.beginPath();
+  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
+  g.strokeStyle = col; g.lineWidth = 3; g.stroke();
+}
+function brDraw(ts){
+  const c = document.getElementById('brFace');
+  if (!c || !c.getContext) return;
+  if (document.getElementById('brain').hidden) return;
+  const g = c.getContext('2d');
+  const W = c.width, H = c.height;
+  const t = (ts - _brT0) / 1000;
+  let mood = (_brState && _brState.mood) || 'normal';
+  if (_brPreview && ts < _brPreview.until) mood = _brPreview.mood;
+  const col = BR_COL[mood] || BR_COL.normal;
+  g.fillStyle = '#0d1016'; g.fillRect(0, 0, W, H);
+
+  const ex = 62, ey = H * 0.42, hw = 52, hh = 60;
+  const blink = ((t + (mood === 'sleepy' ? 1.1 : 0)) % 4.2) < 0.14;
+  const gx = Math.sin(t * 0.6) * 7, gy = Math.cos(t * 0.43) * 5;
+  for (const s of [-1, 1]) {
+    const cx = W/2 + s * ex;
+    if (mood === 'happy' && !blink) {
+      // the happy eye: a curve ^ (the lower lid goes up)
+      g.strokeStyle = col; g.lineWidth = 9; g.lineCap = 'round';
+      g.beginPath(); g.arc(cx, ey + 20, 34, Math.PI * 1.12, Math.PI * 1.88); g.stroke();
+      continue;
+    }
+    if (mood === 'sleepy') {
+      g.strokeStyle = col; g.lineWidth = 9; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(cx - 40, ey + 4); g.quadraticCurveTo(cx, ey - 10, cx + 40, ey + 4); g.stroke();
+      continue;
+    }
+    let lid = blink ? 1.0 : 0.0;
+    if (mood === 'angry') lid = 0.25;
+    if (mood === 'sad') lid = 0.15;
+    brEye(g, cx, ey, hw, hh, lid, gx, gy, col, 0);
+    if (mood === 'angry') {
+      // the brow: it slopes towards the nose
+      g.strokeStyle = col; g.lineWidth = 6; g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(cx - s * 40, ey - hh - 8);
+      g.lineTo(cx + s * 40, ey - hh + 14);
+      g.stroke();
+    }
+  }
+  // the mouth
+  const my = H * 0.78;
+  g.strokeStyle = col; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath();
+  if (mood === 'happy') { g.arc(W/2, my - 10, 34, 0.15 * Math.PI, 0.85 * Math.PI); }
+  else if (mood === 'sad') { g.arc(W/2, my + 26, 32, 1.15 * Math.PI, 1.85 * Math.PI); }
+  else if (mood === 'angry') { g.moveTo(W/2 - 30, my); g.lineTo(W/2 + 30, my); }
+  else if (mood === 'sleepy') { g.ellipse(W/2, my, 12, 8, 0, 0, Math.PI*2); }
+  else { g.arc(W/2, my - 6, 26, 0.2 * Math.PI, 0.8 * Math.PI); }
+  g.stroke();
+}
+function brLoop(ts){ brDraw(ts); if (!document.getElementById('brain').hidden) requestAnimationFrame(brLoop); }
+async function brainRefresh(){
+  try {
+    const s = await (await fetch('/api/face/state', {cache:'no-store'})).json();
+    _brState = s;
+    const shown = (_brPreview && performance.now() < _brPreview.until) ? _brPreview.mood : s.mood;
+    document.getElementById('brActivity').textContent = s.activity || '—';
+    document.getElementById('brReason').textContent = s.reason || '';
+    document.getElementById('brMood').textContent = (BR_MOODS.find(m => m[0] === shown) || [shown, shown])[1] + ((_brPreview && performance.now() < _brPreview.until) ? ' (anteprima)' : '');
+    const on = (s.act && s.act !== '-') ? s.act : null;
+    document.getElementById('brAct').textContent = on || '—';
+    const flags = [];
+    if (s.night) flags.push('notte');
+    if (s.voiceBusy) flags.push('sta parlando');
+    if (!s.autonomous) flags.push('manuale');
+    document.getElementById('brFlags').textContent = flags.length ? flags.join(', ') : 'normale';
+    brBuildMoods();
+    brMarkMoods(shown);
+    if (!_brActs) {
+      const a = await (await fetch('/api/face/acts', {cache:'no-store'})).json();
+      _brActs = true;
+      const box = document.getElementById('brActs');
+      box.innerHTML = '';
+      for (const it of (a.acts || [])) {
+        const b = document.createElement('button');
+        b.textContent = it.name;
+        b.style.cssText = 'padding:6px 10px;font-size:12px;flex:0 0 auto';
+        b.setAttribute('data-act', it.name);
+        b.onclick = () => brainAct(it.name);
+        box.appendChild(b);
+      }
+    }
+    [...document.getElementById('brActs').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-act') === on));
+    brDraw(performance.now());
+  } catch(e) {
+    document.getElementById('brActivity').textContent = 'errore: ' + e.message;
+  }
+}
+async function brainAct(name){
+  try {
+    await fetch('/api/face/act?name=' + encodeURIComponent(name));
+    await brainRefresh();
+  } catch(e) {}
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
 // ---- the camera streams --------------------------------------------------------------
