@@ -78,12 +78,15 @@ const Sweep *sequence(uint8_t chirp, int &count) {
 // ---- the queue --------------------------------------------------------------------------
 void Player::push16k(const int16_t *pcm, size_t n) {
   if (!ring_) return;
+  size_t written = 0;
   for (size_t i = 0; i < n; i++) {
     uint32_t next = (head_ + 1) & (size_ - 1);
-    if (next == tail_) return;  // full: drop the rest
+    if (next == tail_) break;  // full: drop the rest
     ring_[head_] = pcm[i];
     head_ = next;
+    written++;
   }
+  pushed_ += (uint32_t)written;
 }
 
 // 3 samples in, 2 out: the first as is, the second halfway between the next two.
@@ -105,9 +108,47 @@ void Player::push24k(const int16_t *pcm, size_t n) {
   if (o) push16k(out, o);
 }
 
+// Any rate -> 16 kHz with linear interpolation: one output sample every
+// srcRate/16000 input samples. The position is kept between the calls (pos_, Q16),
+// so a long answer queued in chunks does not click at the joins.
+void Player::pushPcm(const int16_t *pcm, size_t n, int srcRate) {
+  if (!ring_ || !n || srcRate <= 0) return;
+  if (srcRate == 16000) {  // already at the right rate
+    push16k(pcm, n);
+    return;
+  }
+  if (srcRate == 24000) {  // the fast path: 3 in, 2 out
+    push24k(pcm, n);
+    return;
+  }
+  // Q16: how many input samples one output sample consumes.
+  const uint64_t step = ((uint64_t)(uint32_t)srcRate << 16) / 16000ULL;
+  int16_t out[512];
+  size_t o = 0;
+  for (size_t i = 0; i < n; i++) {
+    const uint64_t end = (uint64_t)(i + 1) << 16;
+    while (pos_ < end) {
+      const uint32_t idx = (uint32_t)(pos_ >> 16);
+      const int32_t a = pcm[idx];
+      const int32_t b = (idx + 1 < n) ? pcm[idx + 1] : pcm[idx];
+      const int32_t frac = (int32_t)(pos_ & 0xFFFF);
+      out[o++] = (int16_t)(a + (((b - a) * frac) >> 16));
+      if (o == sizeof(out) / sizeof(out[0])) {
+        push16k(out, o);
+        o = 0;
+      }
+      pos_ += step;
+    }
+  }
+  if (o) push16k(out, o);
+  // The next call starts a new chunk: its sample 0 is the next one here.
+  pos_ -= (uint64_t)n << 16;
+}
+
 void Player::clear() {
   tail_ = head_;
   grpN_ = 0;
+  pos_ = 0;
 }
 
 size_t Player::pop(int16_t *out, size_t n) {
