@@ -145,6 +145,11 @@ class Canvas {
   static float textHeight(int scale);
   void textCentered(float cx, float y, const char *s, int scale, const Paint &p);
 
+  // The emoji of the dot font: the balloon folds an emoji to a marker (0x80 + index) so
+  // the text stays one byte per character; the canvas draws the art of Emoji5x7.h here.
+  // Returns -1 when the codepoint has no art (the balloon drops it).
+  static int emojiMarker(uint32_t cp);
+
   // ---- straight to the pixels -----------------------------------------------------
   void fillRectPx(int x, int y, int w, int h, Rgb color, float alpha = 1.0f);
   // Copies an RGB565 block (an album cover thumbnail) into the frame,

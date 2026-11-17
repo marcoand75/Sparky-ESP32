@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "Font5x7.h"
+#include "Emoji5x7.h"  // the art of the emoji of the balloon
 
 namespace {
 
@@ -797,10 +798,23 @@ float Canvas::textDot(float x, float y, const char *s, int dot, const Paint &p) 
   int px0 = (int)floorf(toPxX(x) + 0.5f), py0 = (int)floorf(toPxY(y) + 0.5f);
   for (; *s; s++, px0 += 6 * dot) {
     unsigned char ch = (unsigned char)*s;
-    if (ch < 0x20 || ch > 0x7E) ch = '?';
-    const uint8_t *g = FONT5X7[ch - 0x20];
+    const uint8_t *g = nullptr;
+    const char *const *art = nullptr;
+    if (ch >= EMOJI_MARKER_BASE && ch < EMOJI_MARKER_BASE + EMOJI5X7_COUNT) {
+      art = EMOJI5X7[ch - EMOJI_MARKER_BASE].rows;
+    }
+    if (!art) {
+      if (ch < 0x20 || ch > 0x7E) ch = '?';
+      g = FONT5X7[ch - 0x20];
+    }
     for (int col = 0; col < 5; col++) {
-      uint8_t bits = g[col];
+      // The emoji art is rows of text: the column is rebuilt as the bits of the 7 rows.
+      uint8_t bits = g ? g[col] : 0;
+      if (art) {
+        bits = 0;
+        for (int row = 0; row < 7; row++)
+          if (art[row][col] == '#') bits |= (uint8_t)(1u << row);
+      }
       int row = 0;
       while (row < 7) {
         if (!(bits & (1 << row))) {
@@ -814,6 +828,30 @@ float Canvas::textDot(float x, float y, const char *s, int dot, const Paint &p) 
     }
   }
   return fromPxX((float)px0);
+}
+
+// The codepoint of an emoji -> its marker (0x80 + the index), or -1. The balloon uses it
+// to fold the emoji: the text then has one byte per character, as the rest of the font.
+int Canvas::emojiMarker(uint32_t cp) {
+  // The aliases: the faces that are drawn like another one, and every colour of heart
+  // that shares the same heart.
+  switch (cp) {
+    case 0x2764: case 0x1F49B: case 0x1F49A: case 0x1F49C: case 0x1F499: case 0x1F9E1:
+    case 0x1F90D: case 0x1F5A4: return 0x8A;  // hearts
+    case 0x1F62D: case 0x1F625: return 0x86;  // crying / sad
+    case 0x1F660: case 0x1F923: return 0x82;  // laughing / rolling on the floor
+    case 0x1F60B: case 0x1F61B: case 0x1F61C: return 0x83;  // the loving faces
+    case 0x1F604: case 0x1F603: case 0x1F600: case 0x1F601: case 0x1F606: case 0x1F605:
+      return 0x80;  // the generic happy face
+    case 0x1F62C: case 0x1F631: return 0x87;  // astonished
+    case 0x1F620: case 0x1F92F: return 0x88;  // angry
+    case 0x1F3B6: return 0x92;  // notes
+    case 0x1F38A: return 0x8E;  // confetti
+    default: break;
+  }
+  for (int i = 0; i < EMOJI5X7_COUNT; i++)
+    if (EMOJI5X7[i].cp == cp) return 0x80 + i;
+  return -1;
 }
 
 float Canvas::text(float x, float y, const char *s, int scale, const Paint &p) {

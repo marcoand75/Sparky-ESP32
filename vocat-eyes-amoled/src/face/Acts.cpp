@@ -203,7 +203,11 @@ static char foldChar(uint32_t c) {
   if (c == 0x00B0) return 'o';                 // °
   if (c == 0x00AD) return 0;                   // soft hyphen: drop it
   if (c < 0x0100) return '?';                  // Latin-1 without a glyph: a question mark is honest
-  return 0;                                    // emoji, CJK, symbols: drop them, not "?"
+  // The emoji: the font has a small art for them (Emoji5x7.h), so they are folded to a
+  // marker (0x80 + index) and drawn in the balloon instead of being dropped.
+  int m = Canvas::emojiMarker(c);
+  if (m >= 0) return (char)m;
+  return 0;                                    // emoji, CJK, symbols with no art: drop them
 }
 
 void setText(const char *text) {
