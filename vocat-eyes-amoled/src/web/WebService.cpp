@@ -3873,6 +3873,12 @@ static size_t pushAnswerPcm(const uint8_t *pcm, size_t nBytes, uint32_t rate, ui
 // Extracts a string field from a (possibly truncated) JSON object: the voice-chat answer
 // puts the chat id and the two texts before the audio, so the prefix can be read while the
 // audio is still streaming. A \" escape is reduced to the character itself.
+// Copies a JSON string value ("...") from src into out, decoding the escapes: \" \\ \/ \b \f
+// \n \r \t and \uXXXX. The last one matters: the server (System.Text.Json) writes the
+// emojis as surrogate pairs (the Italian accents are raw UTF-8, the emoji are not), so
+// without this the balloon would show the literal "\uD83D\uDE0A". The pair becomes the
+// four UTF-8 bytes of the character: the balloon then drops it (no glyph) instead of
+// printing the escape.
 static void jsonStr(const String &j, const char *key, char *out, size_t n) {
   if (!n) return;
   out[0] = 0;
@@ -3881,11 +3887,52 @@ static void jsonStr(const String &j, const char *key, char *out, size_t n) {
   if (p0 < 0) return;
   p0 += pat.length();
   size_t o = 0;
+  uint32_t hi = 0;  // the high surrogate of a pair, 0 when there is none pending
   while (p0 < (int)j.length() && o + 1 < n) {
     char c = j[p0++];
     if (c == '\\' && p0 < (int)j.length()) {
       char e = j[p0++];
-      c = (e == 'n') ? ' ' : e;
+      if (e == 'n' || e == 't') c = ' ';
+      else if (e == 'u' && p0 + 4 <= (int)j.length()) {
+        // \uXXXX (the hex digits are read as they come, no String allocation)
+        uint32_t cp = 0;
+        bool ok = true;
+        for (int k = 0; k < 4; k++) {
+          char h = j[p0++];
+          cp <<= 4;
+          if (h >= '0' && h <= '9') cp |= (uint32_t)(h - '0');
+          else if (h >= 'a' && h <= 'f') cp |= (uint32_t)(h - 'a' + 10);
+          else if (h >= 'A' && h <= 'F') cp |= (uint32_t)(h - 'A' + 10);
+          else { ok = false; break; }
+        }
+        if (!ok) continue;
+        if (cp >= 0xD800 && cp <= 0xDBFF) { hi = cp; continue; }  // the first half of a pair
+        if (cp >= 0xDC00 && cp <= 0xDFFF && hi) {                 // the second half
+          cp = 0x10000 + ((hi - 0xD800) << 10) + (cp - 0xDC00);
+          hi = 0;
+        }
+        // UTF-8, up to 4 bytes
+        if (cp < 0x80) {
+          if (o + 1 >= n) break;
+          out[o++] = (char)cp;
+        } else if (cp < 0x800) {
+          if (o + 2 >= n) break;
+          out[o++] = (char)(0xC0 | (cp >> 6));
+          out[o++] = (char)(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+          if (o + 3 >= n) break;
+          out[o++] = (char)(0xE0 | (cp >> 12));
+          out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+          out[o++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+          if (o + 4 >= n) break;
+          out[o++] = (char)(0xF0 | (cp >> 18));
+          out[o++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+          out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+          out[o++] = (char)(0x80 | (cp & 0x3F));
+        }
+        continue;
+      } else c = e;
     }
     if (c == '"') break;
     out[o++] = c;
