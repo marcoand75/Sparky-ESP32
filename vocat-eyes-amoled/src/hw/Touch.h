@@ -32,6 +32,7 @@ class Touch {
   uint8_t reported_ = 0;  // how many touch events were printed (diagnostics)
   uint8_t releases_ = 0;  // how many releases were printed (diagnostics)
   uint8_t zeroFrames_ = 0;  // consecutive readings with no finger on the glass
+  uint32_t zeroSinceMs_ = 0;  // when the empty readings began (a stuck INT is a release too)
 };
 
 #endif

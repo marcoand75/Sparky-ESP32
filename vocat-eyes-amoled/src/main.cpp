@@ -93,9 +93,19 @@ static uint32_t nextFrame = 0;
 // The push-to-talk on the bottom-right glass button: the phases of the button.
 // PTT_REC = recording (the mic icon is lit), PTT_WAIT = the server is working
 // (the balloon says "elaborazione..."), PTT_ANSWER = the answer is playing and the
-// balloon writes it on the glass, PTT_IDLE = nothing to do.
+// balloon writes the text while the voice speaks it.
 enum PttPhase : uint8_t { PTT_IDLE, PTT_REC, PTT_WAIT, PTT_ANSWER };
 static PttPhase gPttPhase = PTT_IDLE;
+// The name of a phase, for the log: the push-to-talk is a state machine and the serial
+// must say which step it is in when something goes wrong.
+static const char *pttName(PttPhase p) {
+  switch (p) {
+    case PTT_REC: return "REC";
+    case PTT_WAIT: return "WAIT";
+    case PTT_ANSWER: return "ANSWER";
+    default: return "IDLE";
+  }
+}
 static uint32_t gPttT0 = 0;
 static bool gPttWasTouching = false;  // the touch state when the answer started
 static uint32_t infoSince = 0;
@@ -1673,6 +1683,15 @@ void loop() {
     // Skipped when the press just cancelled an answer: otherwise the same touch that
     // stops the voice would start a new recording (and clear the interruption).
     bool rightHeld = (!app && btn == BTN_RIGHT && !answerCancelled);
+    // The phases, on the serial: they are the only way to see why a release does not
+    // stop the recording (the touch can stay "down" on the last point).
+    static PttPhase lastLogged = PTT_IDLE;
+    if (gPttPhase != lastLogged) {
+      Serial.printf("ptt: %s -> %s (btn=%s held=%d)\n", pttName(lastLogged), pttName(gPttPhase),
+                    btn == BTN_RIGHT ? "RIGHT" : btn == BTN_LEFT ? "LEFT" : btn == BTN_OK ? "OK" : "NONE",
+                    (int)rightHeld);
+      lastLogged = gPttPhase;
+    }
     if (gPttPhase == PTT_IDLE) {
       if (rightHeld) {
         gPttPhase = PTT_REC;

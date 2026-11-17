@@ -111,19 +111,32 @@ TouchPoint Touch::read() {
   // are accepted as the release, while an INT high releases immediately.
   bool intLow = (digitalRead(PIN_TOUCH_INT) == LOW);
   if (fingers == 0) {
+    if (zeroFrames_ == 0) {
+      zeroSinceMs_ = millis();
+      // The first empty reading: it can be a read between two reports (a few ms) or the
+      // lift-off the controller never announces. Logged, because the push-to-talk depends
+      // on it: if this line appears and the release never follows, the controller is
+      // repeating the last point with the INT stuck low.
+      Serial.printf("touch: no fingers (int=%d) at %u,%u\n", intLow ? 0 : 1, (unsigned)last_.x,
+                    (unsigned)last_.y);
+    }
     if (zeroFrames_ < 255) zeroFrames_++;
-    if (!intLow || (last_.down && zeroFrames_ >= 2)) {
+    // The empty readings that last are a lift-off: the INT can stay low forever on this
+    // board, so 250 ms of "no finger" is a release even without the second frame.
+    bool stale = (last_.down && (uint32_t)(millis() - zeroSinceMs_) > 250);
+    if (!intLow || (last_.down && zeroFrames_ >= 2) || stale) {
       // LIFTED. The controller reports no coordinates once the finger is gone, but the
       // release frame is exactly when the gesture is classified: returning a zeroed point
       // made every tap look like a swipe from (0,0) and no page ever saw G_TAP. Keep the
       // last real position and only clear the "down" flag.
       if (last_.down && releases_ < 8) {
         releases_++;
-        Serial.printf("touch: release int=%d zero=%u raw=[%02X %02X %02X %02X %02X %02X]\n",
-                      intLow ? 0 : 1, zeroFrames_, b[0], b[1], b[2], b[3], b[4], b[5]);
+        Serial.printf("touch: release int=%d zero=%u stale=%d raw=[%02X %02X %02X %02X %02X %02X]\n",
+                      intLow ? 0 : 1, zeroFrames_, stale ? 1 : 0, b[0], b[1], b[2], b[3], b[4], b[5]);
       }
       last_.down = false;
       zeroFrames_ = 0;
+      zeroSinceMs_ = 0;
       return last_;
     }
     // INT still low but no coordinate report in these registers (a read between two
@@ -133,6 +146,7 @@ TouchPoint Touch::read() {
     return last_;
   }
   zeroFrames_ = 0;
+  zeroSinceMs_ = 0;
 
   p.down = true;
   p.x = (int16_t)(x + TOUCH_X_OFFSET);
