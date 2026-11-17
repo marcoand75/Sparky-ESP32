@@ -4055,7 +4055,13 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
       if (pcm && pcmN >= 8192) {
         pushed += pushAnswerPcm(pcmBuf, pcmN, rate, wavCh);
         pcmN = 0;
-        vTaskDelay(pdMS_TO_TICKS(150));
+        // Pace on the QUEUE, not on a fixed delay: 150 ms of sleep for every ~170 ms of
+        // audio starved the ring at the end of every answer (the speaker clicked between
+        // the chunks). Now the next chunk goes in as soon as the queue is below ~400 ms:
+        // the speaker always has something to play, and the ring cannot grow forever.
+        uint32_t guard = millis() + 3000;
+        while (!gVoiceAbort && player_ && player_->queuedSeconds() > 0.40f && millis() < guard)
+          vTaskDelay(pdMS_TO_TICKS(10));
       }
     }
     if (chunked && need == 0 && chState == 3) break;  // the last chunk
@@ -4063,7 +4069,8 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
   if (pcm && pcmN >= 2) {
     pushed += pushAnswerPcm(pcmBuf, pcmN, rate, wavCh);
   }
-  if (total) pushed = total;
+  // NOTE: do NOT set pushed = total here: "pushed" is what really reached the player,
+  // and the diagnostic must tell the truth when an answer is cancelled halfway.
   wc->stop();
   if (gVoiceAbort) return -2;  // the answer was cancelled: nothing to show
   // The diagnostic of the last answer (visible in /api/voice/status): the rate and the
@@ -5077,7 +5084,10 @@ void WebService::voiceRecordStart() {
 void WebService::voiceRecordStop() {
   if (!gRecOn) return;
   gRecOn = false;
-  gVoiceAbort = false;  // a new answer: no interruption is pending
+  // NOTE: gVoiceAbort is NOT reset here. It is a "the answer on the glass was cancelled"
+  // flag: the press that cancels the answer also starts a new recording (the touch is on
+  // the glass button), and resetting it here let the OLD answer go on playing to the end.
+  // It is reset when the new chain starts (see the voice task).
   if (listener_) {
     listener_->setSinkEnabled(false);
     listener_->setSink(nullptr, nullptr);

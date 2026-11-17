@@ -1461,7 +1461,10 @@ void loop() {
   // ---- the answer of the assistant: a touch or any button stops it ---------------
   // It is checked here, before the buttons are used by the page below: the press
   // that stops the answer is consumed here, so it does not open anything else.
-  if (gPttPhase == PTT_ANSWER) {
+  // It covers the PTT answer (the phase) and the one started from the web page
+  // (voicePlaying): in both cases the audio, the queue and the balloon go away.
+  bool answerCancelled = false;
+  if (gPttPhase == PTT_ANSWER || WebService::voicePlaying()) {
     bool touchNow = s.touching;
     bool touchEvent = (touchNow && !gPttWasTouching) || s.gesture == G_TAP || s.gesture == G_STROKE ||
                       s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN;
@@ -1474,9 +1477,10 @@ void loop() {
       WebService::voiceAbort();
       player.clear();
       brain.cancelSay();        // the balloon goes and the face rests
+      answerCancelled = true;   // this press must not also start a new recording
       Serial.println("voice: the answer was cancelled");
       bootShort = bootLong = bootVery = pwrShort = pwrLong = pwrVery = false;
-    } else if (!player.playing() && (uint32_t)(now - gPttT0) > 400) {
+    } else if (gPttPhase == PTT_ANSWER && !player.playing() && (uint32_t)(now - gPttT0) > 400) {
       // The answer has been read: the balloon ends by itself (its own duration).
       gPttPhase = PTT_IDLE;
     }
@@ -1661,7 +1665,14 @@ void loop() {
   // recording (the microphone icon is lit) -> "elaborazione..." while the server
   // works -> the answer in the balloon, with the audio already playing.
   {
-    bool rightHeld = (!app && btn == BTN_RIGHT);
+    // The push-to-talk on the bottom-right glass button (the face): hold to record,
+    // release to send. ONE call: /v1/voice/chat does the transcription, the answer
+    // and the voice, and it gives back the two texts and the audio. The phases:
+    // recording (the microphone icon is lit) -> "elaborazione..." while the server
+    // works -> the answer in the balloon, with the audio already playing.
+    // Skipped when the press just cancelled an answer: otherwise the same touch that
+    // stops the voice would start a new recording (and clear the interruption).
+    bool rightHeld = (!app && btn == BTN_RIGHT && !answerCancelled);
     if (gPttPhase == PTT_IDLE) {
       if (rightHeld) {
         gPttPhase = PTT_REC;
