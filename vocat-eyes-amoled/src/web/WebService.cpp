@@ -4751,6 +4751,7 @@ static void handleApiFaceExprs() {
     o["name"] = d.name;
     o["mood"] = d.mood;
     o["ink"] = (uint32_t)d.ink;
+    o["decor"] = (uint32_t)d.decor;  // the hearts, the tears, the anger... (the page draws them)
     JsonArray eyes = o["eyes"].to<JsonArray>();
     for (int k = 0; k < 2; k++) {
       const EyeParams &e = d.pose.eye[k];
@@ -4766,6 +4767,24 @@ static void handleApiFaceExprs() {
     const MouthParams &mp = d.pose.mouth;
     m["w"] = mp.w; m["curve"] = mp.curve; m["open"] = mp.open;
     m["y"] = mp.y; m["tilt"] = mp.tilt;
+  }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// The expression graph: the nodes are the expressions, the edges the natural transitions
+// (the same the engine walks to go from a face to another). The page draws it as a net of
+// spheres and lines, with the current expression lit.
+static void handleApiFaceGraph() {
+  JsonDocument doc;
+  JsonArray edges = doc["edges"].to<JsonArray>();
+  for (int i = 0; i < ExpressionGraph::edgeCount(); i++) {
+    const GraphEdge &e = ExpressionGraph::edge(i);
+    JsonObject o = edges.add<JsonObject>();
+    o["a"] = e.a;
+    o["b"] = e.b;
+    o["ms"] = e.ms;
   }
   String out;
   serializeJson(doc, out);
@@ -5189,6 +5208,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/face/state", handleApiFaceState);
   server->on("/api/face/acts", handleApiFaceActs);
   server->on("/api/face/exprs", handleApiFaceExprs);
+  server->on("/api/face/graph", handleApiFaceGraph);
   server->on("/api/face/expr", HTTP_POST, handleApiFaceExpr);
   server->on("/api/face/expr", HTTP_GET, handleApiFaceExpr);
   server->on("/api/face/act", HTTP_POST, handleApiFaceAct);
@@ -5928,20 +5948,26 @@ code{background:#0f131a;padding:2px 6px;border-radius:6px;font-size:12px;word-br
   <div class="card wide">
     <h2>Brain</h2>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
-      <canvas id="brFace" width="368" height="300" style="background:#0d1016;border-radius:14px;width:250px;max-width:100%;height:auto"></canvas>
+      <div>
+        <canvas id="brFace" width="368" height="448" style="background:#000;border-radius:14px;width:230px;max-width:100%;height:auto"></canvas>
+        <div style="color:#9fb0c8;font-size:11px;margin-top:4px">Il viso del robot: occhi, bocca e decorazioni disegnati con i numeri del firmware</div>
+      </div>
       <div style="flex:1 1 240px;min-width:210px">
         <div class="row"><span>Attività</span><b id="brActivity">—</b></div>
         <div class="row"><span>Motivo</span><b id="brReason" style="font-weight:400;color:#9fb0c8;text-align:right">—</b></div>
         <div class="row"><span>Espressione</span><b id="brMood" style="color:#9fd0ff">—</b></div>
         <div class="row"><span>Atto in scena</span><b id="brAct">—</b></div>
         <div class="row"><span>Stato</span><b id="brFlags" style="font-weight:400;color:#9fb0c8">—</b></div>
-        <div style="margin-top:10px;color:#9fb0c8;font-size:12px">Espressioni (clicca: cambia sul robot e sul canvas):</div>
+        <div style="margin-top:10px;color:#9fb0c8;font-size:12px">Espressioni (clicca: cambia sul robot e sul viso qui a fianco):</div>
         <div id="brExprs" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"></div>
       </div>
     </div>
+    <h2>La rete delle espressioni</h2>
+    <canvas id="brGraph" width="368" height="300" style="background:#0b0e13;border-radius:14px;width:420px;max-width:100%;height:auto"></canvas>
+    <p style="color:#9fb0c8;font-size:12px">Le sfere sono le espressioni, le linee i passaggi naturali: quella accesa è l'espressione del robot adesso. Clicca una sfera per chiedere quella faccia.</p>
     <h2>Animazioni</h2>
     <div id="brActs" style="display:flex;flex-wrap:wrap;gap:6px"></div>
-    <p style="color:#9fb0c8;font-size:12px">Clicca un atto: viene eseguito subito sul robot (lo stato qui sopra si aggiorna da solo). Il viso è disegnato nel browser con gli stessi occhi e la stessa bocca del robot.</p>
+    <p style="color:#9fb0c8;font-size:12px">Clicca un atto: viene eseguito subito sul robot (lo stato qui sopra si aggiorna da solo).</p>
   </div>
 </section>
 
@@ -5975,16 +6001,18 @@ function showTab(t){
 // robot: the canvas below is vector (rectangles and arcs), it is not an image and it is
 // not a static drawing - it follows the mood, the gaze and the blink of the device.
 let _brActs = false;
-let _brExprs = null;     // the expression table of the robot: name -> definition
+let _brExprs = null;
+let _brGraph = null;
 let _brState = null;
-let _brInk = '#dfe8f5';  // the colour of the current expression
+let _brInk = '#dfe8f5';
 let _brT0 = performance.now();
+let _brPos = null;
 
-// The face of the robot is 128 x 104 face units (the same as the glass): the canvas is
-// 368 x 300 px, so one face unit is 368/128 px. Everything below uses those numbers.
-const BR_FU = 368 / 128;
-function brPx(v){ return v * BR_FU; }
-function brHex(rgb){ return '#' + (rgb & 0xFFFFFF).toString(16).padStart(6, '0'); }
+// The face of the robot is 128 face units wide (FU_PX 2.875, the origin 129 px from the
+// top): the canvas is the whole glass (368 x 448), so the mapping is the device one.
+const BR_FU = 2.875, BR_OY = 129;
+const brX = fu => fu * BR_FU;
+const brY = fu => BR_OY + fu * BR_FU;
 
 function brBuildExprs(){
   const box = document.getElementById('brExprs');
@@ -5999,37 +6027,108 @@ function brBuildExprs(){
   }
 }
 function brMarkExpr(name){
-  [...document.getElementById('brExprs').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-expr') === name));
+  const box = document.getElementById('brExprs');
+  if (box) [...box.children].forEach(b => b.classList.toggle('active', b.getAttribute('data-expr') === name));
 }
 async function brExpr(name){
   try { await fetch('/api/face/expr?name=' + encodeURIComponent(name)); await brainRefresh(); } catch(e) {}
 }
 
-// One eye: the white, the pupil and the two lids (the same parameters as the robot).
-function brEye(g, cx, cy, e, t){
-  const hw = brPx(e.w) / 2, hh = brPx(e.h) / 2;
-  g.save();
-  g.beginPath(); g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
-  g.fillStyle = _brInk; g.fill();
-  g.clip();
-  // the pupil (the gaze)
-  if (e.pupil > 0.01) {
-    const r = Math.min(hw, hh) * e.pupil;
-    g.fillStyle = '#10151d';
-    g.beginPath();
-    g.ellipse(cx + e.px * hw * 0.45 + Math.sin(t*0.6)*3, cy + e.py * hh * 0.45 + Math.cos(t*0.43)*2,
-              r * e.pupilW, r, 0, 0, Math.PI*2);
-    g.fill();
+// The outline of an eye: a superellipse (the same as the device), not an ellipse: the
+// exponent is 2 for an oval, 4 for a rounded shape, 8 for almost a box - this is why the
+// eyes of the robot look almost square.
+function brEyePath(g, cx, cy, hw, hh, nTop, nBot){
+  const N = 56;
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const n = (sa < 0) ? nTop : nBot;
+    const x = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / n) * hw;
+    const y = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / n) * hh;
+    if (i === 0) g.moveTo(cx + x, cy + y); else g.lineTo(cx + x, cy + y);
   }
-  // the lids: they close over the eye (0 = open, 1 = closed)
-  g.fillStyle = '#0d1016';
-  const lt = Math.min(1, e.lidT);
-  if (lt > 0.01) g.fillRect(cx - hw - 2, cy - hh - 2, hw*2 + 4, (hh*2 + 4) * lt * 0.55);
-  const lb = Math.min(1, e.lidB);
-  if (lb > 0.01) g.fillRect(cx - hw - 2, cy + hh + 2 - (hh*2 + 4) * lb * 0.55, hw*2 + 4, (hh*2 + 4) * lb * 0.55 + 2);
+  g.closePath();
+}
+
+function brHeart(g, x, y, s){
+  g.beginPath();
+  g.moveTo(x, y + s * 0.35);
+  g.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.35);
+  g.bezierCurveTo(x - s * 0.5, y + s * 0.7, x, y + s * 0.85, x, y + s);
+  g.bezierCurveTo(x, y + s * 0.85, x + s * 0.5, y + s * 0.7, x + s * 0.5, y + s * 0.35);
+  g.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.35);
+  g.fill();
+}
+function brStar(g, x, y, s){
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = (i % 2 === 0) ? s : s * 0.45;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+  }
+  g.closePath(); g.fill();
+}
+
+// The decors of the expression (the same flags the device uses): hearts, tears, anger,
+// sparkles, question, exclaim, blush, notes, zzz, sweat, thinking dots.
+function brDecor(g, bits, t){
+  if (!bits) return;
+  g.save();
+  if (bits & (1 << 4)) {
+    g.fillStyle = '#ff6b81';
+    for (let i = 0; i < 3; i++) brHeart(g, brX(26 + i * 38), brY(16 - ((t * 6 + i * 7) % 20)), 13);
+  }
+  if (bits & (1 << 1)) {
+    g.fillStyle = '#8fb6ff';
+    for (const s of [-1, 1]) {
+      g.beginPath(); g.ellipse(brX(64 + s * 22), brY(44 + ((t * 9) % 10)), 3, 5, 0, 0, Math.PI * 2); g.fill();
+    }
+  }
+  if (bits & (1 << 3)) {
+    g.strokeStyle = '#ff6b6b'; g.lineWidth = 3;
+    for (const s of [-1, 1]) {
+      const x = brX(64 + s * 42), y = brY(20);
+      g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5);
+      g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke();
+    }
+  }
+  if (bits & ((1 << 5) | (1 << 10))) {
+    g.fillStyle = '#ffe27a';
+    for (let i = 0; i < 3; i++) brStar(g, brX(16 + i * 48), brY(12 + (i % 2) * 6), 5 + (i % 2) * 2);
+  }
+  if (bits & (1 << 6)) {
+    g.fillStyle = '#9fd0ff'; g.font = 'bold 40px system-ui'; g.textAlign = 'center';
+    g.fillText('?', brX(108), brY(18));
+  }
+  if (bits & (1 << 7)) {
+    g.fillStyle = '#ffe27a'; g.font = 'bold 40px system-ui'; g.textAlign = 'center';
+    g.fillText('!', brX(108), brY(18));
+  }
+  if (bits & (1 << 8)) {
+    g.fillStyle = 'rgba(255,120,140,0.55)';
+    for (const s of [-1, 1]) { g.beginPath(); g.ellipse(brX(64 + s * 30), brY(52), 11, 5, 0, 0, Math.PI * 2); g.fill(); }
+  }
+  if (bits & (1 << 9)) {
+    g.fillStyle = '#9df0c0'; g.font = '30px system-ui'; g.textAlign = 'center';
+    g.fillText('♪', brX(106), brY(18)); g.fillText('♫', brX(18), brY(26));
+  }
+  if (bits & (1 << 0)) {
+    g.fillStyle = '#9fb0c8'; g.textAlign = 'center';
+    g.font = 'bold 24px system-ui'; g.fillText('z', brX(102), brY(14));
+    g.font = 'bold 17px system-ui'; g.fillText('z', brX(110), brY(8));
+  }
+  if (bits & (1 << 2)) {
+    g.fillStyle = '#8fb6ff';
+    g.beginPath(); g.ellipse(brX(100), brY(30 + Math.sin(t * 2) * 3), 4, 6, 0, 0, Math.PI * 2); g.fill();
+  }
+  if (bits & (1 << 14)) {
+    g.fillStyle = '#9fb0c8';
+    for (let i = 0; i < 3; i++) {
+      if ((t * 2) % 3 > i) { g.beginPath(); g.arc(brX(56 + i * 8), brY(60), 2.4, 0, Math.PI * 2); g.fill(); }
+    }
+  }
   g.restore();
-  g.beginPath(); g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI*2);
-  g.strokeStyle = _brInk; g.lineWidth = 3; g.stroke();
 }
 
 function brDraw(ts){
@@ -6039,40 +6138,119 @@ function brDraw(ts){
   const g = c.getContext('2d');
   const W = c.width, H = c.height;
   const t = (ts - _brT0) / 1000;
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const name = (_brState && _brState.expr) || 'Normal';
   const def = _brExprs ? _brExprs.find(d => d.name === name) : null;
-  g.fillStyle = '#0d1016'; g.fillRect(0, 0, W, H);
   if (!def) {
-    // still no table (the robot is not reachable): a hint, not a broken canvas
     g.fillStyle = '#3a4557'; g.font = '16px system-ui'; g.textAlign = 'center';
     g.fillText('nessun dato dal robot', W/2, H/2);
     return;
   }
-  _brInk = brHex(def.ink);
+  _brInk = '#' + (def.ink & 0xFFFFFF).toString(16).padStart(6, '0');
   const blink = (t % 4.2) < 0.14;
   const anchors = [40, 88];
   for (let k = 0; k < 2; k++) {
-    const e = JSON.parse(JSON.stringify(def.eyes[k]));
-    if (blink) { e.lidT = 1; }
-    const cx = brPx(anchors[k] + e.x), cy = brPx(32 + e.y);
-    brEye(g, cx, cy, e, t);
+    const e = def.eyes[k];
+    const cx = brX(anchors[k] + e.x), cy = brY(32 + e.y);
+    const hw = e.w * BR_FU / 2, hh = e.h * BR_FU / 2;
+    const lidT = Math.min(1, e.lidT + (blink ? 1 : 0));
+    const lidB = Math.min(1, e.lidB);
+    const top = cy - hh + 2 * hh * lidT * 0.55;
+    const bot = cy + hh - 2 * hh * lidB * 0.55;
+    g.save();
+    g.beginPath();
+    brEyePath(g, cx, cy, hw, hh, e.nTop, e.nBot);
+    g.clip();
+    g.fillStyle = _brInk; g.fillRect(cx - hw - 2, cy - hh - 2, hw * 2 + 4, hh * 2 + 4);
+    if (e.pupil > 0.01) {
+      const r = Math.min(hw, hh) * e.pupil * 0.5;
+      const px = cx + e.px * hw * 0.45 + Math.sin(t * 0.6 + k) * 3;
+      const py = cy + e.py * hh * 0.45 + Math.cos(t * 0.43 + k) * 2;
+      g.fillStyle = '#10151d';
+      g.beginPath(); g.ellipse(px, py, Math.max(1.5, r * e.pupilW), Math.max(1.5, r), 0, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#000';
+    if (lidT > 0.01) g.fillRect(cx - hw - 2, cy - hh - 2, hw * 2 + 4, top - (cy - hh) + 2);
+    if (lidB > 0.01) g.fillRect(cx - hw - 2, bot, hw * 2 + 4, (cy + hh) - bot + 2);
+    g.restore();
+    g.beginPath(); brEyePath(g, cx, cy, hw, hh, e.nTop, e.nBot);
+    g.strokeStyle = _brInk; g.lineWidth = 3; g.stroke();
   }
-  // the mouth
   const m = def.mouth;
   if (m && m.w >= 2) {
-    const cx = brPx(64), cy = brPx(m.y), w = brPx(m.w);
+    const cx = brX(64), cy = brY(m.y), w = m.w * BR_FU;
     g.strokeStyle = _brInk; g.lineWidth = 4; g.lineCap = 'round';
     g.beginPath();
     if (m.open > 0.1) {
-      g.ellipse(cx, cy, Math.max(6, w/2), Math.max(4, brPx(m.open * 8)), 0, 0, Math.PI*2);
+      g.ellipse(cx, cy, Math.max(5, w * 0.5), Math.max(4, m.open * 16), 0, 0, Math.PI * 2);
     } else {
-      g.moveTo(cx - w/2, cy);
-      g.quadraticCurveTo(cx, cy - brPx(m.curve * 8), cx + w/2, cy);
+      g.moveTo(cx - w * 0.5, cy);
+      g.quadraticCurveTo(cx, cy - m.curve * 18, cx + w * 0.5, cy);
     }
     g.stroke();
   }
+  brDecor(g, def.decor, t);
 }
-function brLoop(ts){ brDraw(ts); if (!document.getElementById('brain').hidden) requestAnimationFrame(brLoop); }
+
+// ---- the net of the expressions -------------------------------------------------------
+function brLayout(){
+  const byMood = {};
+  for (const d of _brExprs) { (byMood[d.mood] = byMood[d.mood] || []).push(d); }
+  const moods = Object.keys(byMood).map(Number);
+  const pos = new Array(_brExprs.length + 8);
+  const cx = 184, cy = 150, R = 100;
+  moods.forEach((m, mi) => {
+    const a = (mi / Math.max(1, moods.length)) * Math.PI * 2 - Math.PI / 2;
+    const hx = cx + Math.cos(a) * R, hy = cy + Math.sin(a) * R;
+    const list = byMood[m];
+    list.forEach((d, i) => {
+      if (list.length === 1) { pos[d.i] = { x: hx, y: hy }; return; }
+      const aa = (i / list.length) * Math.PI * 2 + a;
+      const rr = 24 + (i % 2) * 10;
+      pos[d.i] = { x: hx + Math.cos(aa) * rr, y: hy + Math.sin(aa) * rr };
+    });
+  });
+  _brPos = pos;
+}
+
+function brGraph(ts){
+  const c = document.getElementById('brGraph');
+  if (!c || !c.getContext || !_brGraph || !_brPos) return;
+  if (document.getElementById('brain').hidden) return;
+  const g = c.getContext('2d');
+  const W = c.width, H = c.height;
+  g.fillStyle = '#0b0e13'; g.fillRect(0, 0, W, H);
+  const cur = (_brState && _brState.expr) || 'Normal';
+  g.lineWidth = 1;
+  for (const e of _brGraph.edges) {
+    const a = _brPos[e.a], b = _brPos[e.b];
+    if (!a || !b) continue;
+    g.strokeStyle = 'rgba(120,150,190,0.30)';
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  for (const d of _brExprs) {
+    const p = _brPos[d.i];
+    if (!p) continue;
+    const on = d.name === cur;
+    g.beginPath();
+    g.arc(p.x, p.y, on ? 9 : 6, 0, Math.PI * 2);
+    if (on) {
+      g.fillStyle = '#' + (d.ink & 0xFFFFFF).toString(16).padStart(6, '0');
+      g.shadowColor = g.fillStyle; g.shadowBlur = 12;
+    } else {
+      g.fillStyle = 'rgba(150,175,205,0.55)'; g.shadowBlur = 0;
+    }
+    g.fill();
+    g.shadowBlur = 0;
+    if (on) {
+      g.fillStyle = '#0b0e13'; g.font = '11px system-ui'; g.textAlign = 'center';
+      const tw = g.measureText(d.name).width;
+      g.fillText(d.name, Math.max(tw/2 + 2, Math.min(W - tw/2 - 2, p.x)), p.y - 14);
+    }
+  }
+}
+
+function brLoop(ts){ brDraw(ts); brGraph(ts); if (!document.getElementById('brain').hidden) requestAnimationFrame(brLoop); }
 
 async function brainRefresh(){
   try {
@@ -6105,20 +6283,23 @@ async function brainRefresh(){
     [...document.getElementById('brActs').children].forEach(b => b.classList.toggle('active', b.getAttribute('data-act') === on));
     if (!_brExprs) {
       const e = await (await fetch('/api/face/exprs', {cache:'no-store'})).json();
-      _brExprs = e.exprs || [];
+      _brExprs = (e.exprs || []).map((d, i) => Object.assign({ i }, d));
       brBuildExprs();
+      brLayout();
+    }
+    if (!_brGraph) {
+      const gr = await (await fetch('/api/face/graph', {cache:'no-store'})).json();
+      _brGraph = gr;
     }
     brMarkExpr(s.expr);
     brDraw(performance.now());
+    brGraph(performance.now());
   } catch(e) {
     document.getElementById('brActivity').textContent = 'errore: ' + e.message;
   }
 }
 async function brainAct(name){
-  try {
-    await fetch('/api/face/act?name=' + encodeURIComponent(name));
-    await brainRefresh();
-  } catch(e) {}
+  try { await fetch('/api/face/act?name=' + encodeURIComponent(name)); await brainRefresh(); } catch(e) {}
 }
 function flash(){const e=document.getElementById('saved');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1200);}
 // ---- the camera streams --------------------------------------------------------------
