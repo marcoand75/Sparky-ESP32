@@ -549,25 +549,11 @@ void actBubblesDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t lay
 
 // ---- Say: a speech balloon with a short text ------------------------------------------
 namespace {
-// The glass is round, a long text goes in two lines. Returns the line count.
-int splitText(const char *txt, char *a, char *b, size_t size, int &scale) {
-  size_t n = strlen(txt);
-  scale = n <= 7 ? 2 : 1;
-  a[0] = b[0] = 0;
-  if (n <= 12) {
-    snprintf(a, size, "%s", txt);
-    return 1;
-  }
-  // break at the blank closest to the middle
-  size_t best = n / 2;
-  bool found = false;
-  for (size_t d = 0; d < n / 2 && !found; d++) {
-    if (txt[n / 2 + d] == ' ') best = n / 2 + d, found = true;
-    else if (txt[n / 2 - d] == ' ') best = n / 2 - d, found = true;
-  }
-  snprintf(a, size, "%.*s", (int)best, txt);
-  snprintf(b, size, "%s", txt + best + (found ? 1 : 0));
-  return 2;
+// The width of a text with an explicit dot size (the Canvas only knows the scales).
+float textWidthDot(const char *s, int dot) {
+  int n = (int)strlen(s);
+  if (n <= 0) return 0.0f;
+  return (float)((n * 6 - 1) * dot) / FU_PX;
 }
 }  // namespace
 
@@ -580,10 +566,10 @@ void actSayPose(ActFrame &f) {
     f.pose.eye[e].lidB += 0.20f * k;
     f.pose.eye[e].lidBBend += 0.25f * k;
   }
-  // talks
-  int n = (int)strlen(Acts::text());
-  float typing = seg(f.t, 0.4f, 0.4f + n * 0.09f);
-  bool talking = typing > 0.0f && typing < 1.0f;
+  // talks while the letters come out
+  Acts::SayLayout L = Acts::sayLayout(nullptr);
+  float typing = (f.t - L.pre + L.sync) * L.charsPerSec;
+  bool talking = typing > 0.0f && typing < (float)L.chars;
   f.pose.mouth.w = 12.0f * k;
   f.pose.mouth.y = 38.0f;
   f.pose.mouth.curve = 2.5f;
@@ -598,33 +584,77 @@ void actSayDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) 
   if (layer != ACT_FRONT) return;
   float k = outBack(seg(f.t, 0.15f, 0.45f)) * (1.0f - inOut(seg(f.t, f.duration - 0.35f, f.duration)));
   if (k < 0.1f) return;
-  char a[24], b[24];
-  int scale;
-  int lines = splitText(Acts::text(), a, b, sizeof(a), scale);
-  float tw = fmaxf(Canvas::textWidth(a, scale), Canvas::textWidth(b, scale));
-  float th = Canvas::textHeight(scale), gap = 2.5f;
-  float bw = (tw + 12.0f) * clamp01(k), bh = (th * lines + gap * (lines - 1) + 8.0f) * fminf(k, 1.06f);
-  if (bw < 8.0f || bh < 6.0f) return;
+  static char rows[Acts::SAY_MAX_ROWS][Acts::SAY_LINE_MAX];
+  Acts::SayLayout L = Acts::sayLayout(rows);
+  if (L.rows <= 0) return;
+
+  // The letters written so far: they come out one by one, at the speed of the voice.
+  // The sync is the audio already played when the balloon appeared: the letters start
+  // where the voice is, so the text follows the voice instead of running after it.
+  int rev = (int)((f.t - L.pre + L.sync) * L.charsPerSec);
+  if (rev < 0) rev = 0;
+  if (rev > L.chars) rev = L.chars;
+
+  // The characters of every row (the blank between two rows counts as one).
+  int rowChars[Acts::SAY_MAX_ROWS];
+  int acc = 0;
+  for (int i = 0; i < L.rows; i++) {
+    rowChars[i] = (int)strlen(rows[i]) + (i + 1 < L.rows ? 1 : 0);
+    acc += rowChars[i];
+  }
+  if (rev > acc) rev = acc;
+
+  // The row that is being written, and the page (the group of rows) it belongs to.
+  int r = 0, start = 0;
+  for (int i = 0; i < L.rows; i++) {
+    if (rev < start + rowChars[i]) {
+      r = i;
+      break;
+    }
+    start += rowChars[i];
+    r = i;
+  }
+  int first = (r / L.pageRows) * L.pageRows;
+  int last = first + L.pageRows;
+  if (last > L.rows) last = L.rows;
+  int visibleRows = L.rows < L.pageRows ? L.rows : L.pageRows;
+
+  // The balloon keeps the same size on every page: the widest row of the text and
+  // the rows of a full page.
+  float tw = 0.0f;
+  for (int i = 0; i < L.rows; i++) {
+    float w = textWidthDot(rows[i], L.dot);
+    if (w > tw) tw = w;
+  }
+  float th = (float)(7 * L.dot) / FU_PX, gap = 2.5f;
+  float bw = tw + 12.0f, bh = th * visibleRows + gap * (visibleRows - 1) + 8.0f;
   float bottom = 22.0f, y0 = bottom - bh, x0 = 64.0f - bw * 0.5f;
-  // balloon
+  // balloon (it grows from its center)
+  float grow = clamp01(k), tall = fminf(k, 1.06f);
   c.pathBegin();
   float tail[6] = {58.0f, bottom - 1.0f, 69.0f, bottom - 1.0f, 60.0f, bottom + 7.0f};
   c.pathAdd(tail, 3);
   c.pathFill(INK_WHITE);
-  c.fillRoundRect(x0, y0, bw, bh, 5.0f, INK_WHITE);
+  c.fillRoundRect(64.0f - bw * 0.5f * grow, bottom - bh * tall, bw * grow, bh * tall, 5.0f, INK_WHITE);
   if (k < 0.9f) return;
-  // letters, one by one
-  int shown = (int)((f.t - 0.4f) / 0.09f);
-  if (shown <= 0) return;
-  int la = (int)strlen(a), lb = (int)strlen(b);
-  char part[24];
-  int na = shown < la ? shown : la;
-  snprintf(part, sizeof(part), "%.*s", na, a);
-  c.text(64.0f - Canvas::textWidth(a, scale) * 0.5f, y0 + 4.0f, part, scale, Rgb(0x14202C));
-  if (lines > 1 && shown > la) {
-    int nb = shown - la < lb ? shown - la : lb;
-    snprintf(part, sizeof(part), "%.*s", nb, b);
-    c.text(64.0f - Canvas::textWidth(b, scale) * 0.5f, y0 + 4.0f + th + gap, part, scale, Rgb(0x14202C));
+
+  // The letters of the page, one by one: the rows are filled in order, so the text
+  // is written as it is spoken.
+  int left = rev;
+  for (int i = 0; i < first; i++) left -= rowChars[i];
+  if (left < 0) left = 0;
+  for (int i = first; i < last; i++) {
+    int len = (int)strlen(rows[i]);
+    int n = left > len ? len : left;
+    if (n > 0) {
+      char part[Acts::SAY_LINE_MAX];
+      memcpy(part, rows[i], n);
+      part[n] = 0;
+      float w = textWidthDot(part, L.dot);
+      c.textDot(64.0f - w * 0.5f, y0 + 4.0f + (i - first) * (th + gap), part, L.dot, Rgb(0x14202C));
+    }
+    left -= len + 1;
+    if (left < 0) left = 0;
   }
 }
 

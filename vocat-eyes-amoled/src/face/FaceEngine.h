@@ -143,6 +143,7 @@ class FaceEngine {
   int pendingAct_ = -1;
   uint8_t afterShow_ = EX_NONE;
   uint32_t actStartMs_ = 0;
+  float actDur_ = 0.0f;  // the duration of the running act (the "Say" one grows with the text)
   float actPrevT_ = -1;
   ActFrame actFrame_;
 

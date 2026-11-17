@@ -73,7 +73,48 @@ const ActDef TABLE[] = {
   ACT(Spin, 5.4f, EX_NORMAL, CALM | GLAD),
 };
 
-static char sayText[21] = "HOLA!";
+static char sayText[SAY_TEXT_MAX + 1] = "HOLA!";
+// The timing of the balloon: how fast the letters come out and how long the whole
+// show lasts. The voice chat replaces them with the real timing of the audio, so the
+// text follows the voice.
+static float gSayCps = 1.0f / SAY_CHAR_SEC;
+static float gSayTotal = -1.0f;
+static int gSayIndex = -1;
+// The silence before the first letter and how much of the audio has already been
+// played when the balloon appears: with a voice the letters start where it is.
+static float gSayPre = 0.15f;
+static float gSaySync = 0.0f;
+
+// How many characters fit on a row with the given dot size (the 5x7 font takes six
+// dots per character).
+static int charsPerDot(int dot) {
+  float pxWidth = 112.0f * FU_PX;  // the width of the text in the face
+  return (int)((pxWidth / (float)dot + 1.0f) / 6.0f);
+}
+
+// Splits the text into rows, broken at the blanks (a word longer than the row is
+// split). Returns the number of rows.
+static int wrapText(const char *txt, char rows[SAY_MAX_ROWS][SAY_LINE_MAX], int maxc) {
+  int count = 0;
+  const char *p = txt;
+  while (*p && count < SAY_MAX_ROWS) {
+    int take = 0;
+    while (p[take] && take < maxc) take++;
+    int cut = take;
+    if (p[take]) {
+      // There is more text: break at the last blank of the window.
+      int b = take;
+      while (b > 0 && p[b] != ' ') b--;
+      if (b > 0) cut = b;  // the blank itself is dropped
+    }
+    memcpy(rows[count], p, cut);
+    rows[count][cut] = 0;
+    count++;
+    p += cut;
+    while (*p == ' ') p++;
+  }
+  return count;
+}
 
 int count() { return (int)(sizeof(TABLE) / sizeof(TABLE[0])); }
 
@@ -99,5 +140,69 @@ void setText(const char *text) {
 }
 
 const char *text() { return sayText; }
+
+void setSayTiming(float charsPerSec, float durationSec, float preSec) {
+  gSayCps = charsPerSec > 0.0f ? charsPerSec : (1.0f / SAY_CHAR_SEC);
+  gSayTotal = durationSec;
+  gSayPre = preSec >= 0.0f ? preSec : 0.15f;
+}
+
+void setSaySync(float seconds) { gSaySync = seconds > 0.0f ? seconds : 0.0f; }
+
+SayLayout sayLayout(char (*rows)[SAY_LINE_MAX]) {
+  SayLayout L;
+  if (gSayIndex < 0) gSayIndex = find("Say");
+  const char *txt = text();
+  int n = (int)strlen(txt);
+  L.chars = n;
+  if (n <= 0) return L;
+  // A short text is written with big letters (6 px dots, two rows on a page): they
+  // stay big even when the answer needs two pages. A long one goes to smaller but
+  // still readable letters (3 px dots, three rows on a page) that scroll by
+  // themselves: one page at a time.
+  L.dot = 6;
+  L.pageRows = 2;
+  int maxc = charsPerDot(6);
+  static char tmp[SAY_MAX_ROWS][SAY_LINE_MAX];
+  int count = wrapText(txt, tmp, maxc);
+  if ((count + L.pageRows - 1) / L.pageRows > 2) {
+    // More than two pages with the big letters: the small ones fit more text.
+    L.dot = 3;
+    L.pageRows = 3;
+    maxc = charsPerDot(3);
+    count = wrapText(txt, tmp, maxc);
+  }
+  L.rows = count;
+  L.pages = (count + L.pageRows - 1) / L.pageRows;
+  L.charsPerSec = gSayCps;
+  L.pre = gSayPre;
+  L.sync = gSaySync;
+  // The show lasts as long as the letters take, plus a pause to read the last page.
+  // When the voice is already playing (the sync), the letters that it has already
+  // said are not written again: only the rest of the text is left.
+  float done = gSaySync * gSayCps;
+  if (done > (float)n) done = (float)n;
+  float d = gSayPre + ((float)n - done) / L.charsPerSec + 0.8f;
+  if (gSayTotal > 0.0f) {
+    // The audio lasts gSayTotal: the balloon stays until the voice is over.
+    float rem = gSayTotal - gSaySync;
+    if (rem < 0.0f) rem = 0.0f;
+    if (rem + 0.6f > d) d = rem + 0.6f;
+  }
+  if (gSayIndex >= 0 && TABLE[gSayIndex].duration > d) d = TABLE[gSayIndex].duration;
+  L.duration = d;
+  if (rows) memcpy(rows, tmp, sizeof(tmp));
+  return L;
+}
+
+// The "Say" act lasts as long as its text needs: the letters come out one by one
+// (SAY_CHAR_SEC each, or the speed of the voice when the answer has audio) and then
+// the balloon stays a second to be read.
+float duration(int i) {
+  if (i < 0 || i >= count()) return 0.0f;
+  if (gSayIndex < 0) gSayIndex = find("Say");
+  if (i != gSayIndex) return TABLE[i].duration;
+  return sayLayout(nullptr).duration;
+}
 
 }  // namespace Acts

@@ -157,6 +157,8 @@ bool FaceEngine::playAct(int actIndex, uint8_t thenExpr) {
 void FaceEngine::startPending() {
   if (pendingAct_ >= 0) {
     act_ = &Acts::get(pendingAct_);
+    // The duration can depend on the act (the "Say" one on the length of its text).
+    actDur_ = Acts::duration(pendingAct_);
     pendingAct_ = -1;
     actStartMs_ = nowMs_;
     actPrevT_ = -1.0f;
@@ -220,7 +222,7 @@ void FaceEngine::update(uint32_t nowMs) {
 
   if (act_) {
     float t = (float)(nowMs - actStartMs_) * 0.001f;
-    if (t < act_->duration) {
+    if (t < actDur_) {
       actFrame_.t = t;
       updateAct(dt);
       return;
@@ -272,7 +274,7 @@ void FaceEngine::updateAct(float dt) {
   ActFrame &f = actFrame_;
   const ExpressionDef &d = Expressions::get(cur_);
   f.tPrev = actPrevT_;
-  f.duration = act_->duration;
+  f.duration = actDur_;
   f.pose = d.pose;
   for (int e = 0; e < 2; e++) {
     f.kind[e] = d.kind[e];

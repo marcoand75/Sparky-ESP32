@@ -16,14 +16,50 @@
 // are all defined in FaceCommon.h
 
 namespace Acts {
+// How long a character takes to appear in the Say balloon (seconds).
+constexpr float SAY_CHAR_SEC = 0.06f;
+// The balloon is full at this point: the text is copied, up to 200 characters.
+constexpr int SAY_TEXT_MAX = 200;
+// The longest row of the balloon (the font is at most 3 px dots) and the rows of the
+// longest text.
+constexpr int SAY_LINE_MAX = 24;
+constexpr int SAY_MAX_ROWS = 24;
 int count();
 const ActDef &get(int i);
 inline const ActDef &get(uint8_t i) { return get((int)i); }
 // -1 when not found (case insensitive)
 int find(const char *name);
-// Text shown by the act "Say" (copied, up to 20 characters).
+// Text shown by the act "Say" (copied, up to 200 characters).
 void setText(const char *text);
 const char *text();
+// The layout of the speech balloon: the size of the dots of the font, the rows of the
+// whole text and the pages. The balloon shows one page at a time and goes on by
+// itself, so a long answer stays readable instead of turning into tiny letters.
+struct SayLayout {
+  int dot = 3;             // the size of the dots of the font (3 or 6)
+  int chars = 0;           // the characters of the text
+  int rows = 0;            // the rows of the whole text
+  int pageRows = 3;        // the rows on one page
+  int pages = 0;           // the number of pages
+  float charsPerSec = 16.0f;  // how fast the letters come out
+  float duration = 0.0f;      // the seconds of the whole show
+  float pre = 0.15f;          // the silence before the first letter
+  float sync = 0.0f;          // the audio already played when the balloon appears
+};
+// Fills `rows` (when it is not null) with the rows of the text, broken at the blanks,
+// and returns the layout of the balloon.
+SayLayout sayLayout(char (*rows)[SAY_LINE_MAX]);
+// The timing of the balloon: the voice chat sets it from the real audio, so the
+// letters follow the voice. With charsPerSec <= 0 the default speed is used and
+// with durationSec <= 0 the duration comes from the text. preSec is the silence
+// before the first letter (it is almost zero when the voice is already playing).
+void setSayTiming(float charsPerSec, float durationSec, float preSec = 0.15f);
+// How much of the audio has already been played when the balloon appears: the
+// letters then start where the voice is, instead of a letter late.
+void setSaySync(float seconds);
+// The duration of an act: the "Say" one grows with the text, so the balloon stays
+// on the glass long enough to read it.
+float duration(int i);
 }  // namespace Acts
 
 #endif
