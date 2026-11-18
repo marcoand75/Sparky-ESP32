@@ -72,6 +72,30 @@ class FaceEngine {
   float eyeW(int e) const { return eye_[e].w; }
   float eyeH(int e) const { return eye_[e].h; }
 
+  // ---- the frame that is on the glass right now ---------------------------------
+  // Everything the renderer is about to draw, in face units: the composed eyes (the
+  // ones with the perspective, the blink and the gaze already applied), the mouth,
+  // the colour and the weight of every decoration. The web page draws this frame, so
+  // the browser shows the face of the robot and not an approximation of it.
+  struct Snapshot {
+    float eyeX[2], eyeY[2];   // centres of the eyes
+    EyeParams eye[2];         // the composed eyes (shape, lids, pupil)
+    uint8_t kind[2];          // EK_SHAPE, EK_HEART, ...
+    float blink[2];           // 0 open .. 1 shut
+    MouthParams mouth;
+    float mouthX, mouthY;
+    Rgb ink;                  // the colour of the eyes and the mouth
+    float gazeX, gazeY;       // -1..1
+    float decor[DECOR_COUNT]; // the weight of every decoration (0..1)
+    float time;               // the animation clock of the engine
+    uint8_t current, next;    // the expression on screen and the one it goes to
+    bool moving;
+    float blend;              // 0..1 between current and next
+    bool actActive;
+    const char *actName;
+  };
+  void snapshot(Snapshot &out) const;
+
   // Wobble layer for life motion
   struct Layer { float dx, dy, sw, sh, lid; };
   Layer wobble(const WobbleDef &w) const;

@@ -81,6 +81,8 @@ class Brain {
   float annoy() const { return annoy_; }
   uint32_t aloneMs() const { return alone_; }
   bool night() const { return night_; }
+  // The face engine (the web page reads the frame that is on the glass).
+  const FaceEngine *face() const { return face_; }
   // True while the clock screen must be drawn instead of the face.
   bool showInfo() const;
   // Sound to play now (CH_NONE most of the time).

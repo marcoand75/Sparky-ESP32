@@ -4740,6 +4740,31 @@ static void handleApiFaceExpr() {
 
 // The expression table: the page draws the faces with these numbers (the same the robot
 // uses), so the canvas shows the same face and not an approximation chosen by the browser.
+static const char *faceEyeKindName(uint8_t k) {
+  switch (k) {
+    case EK_HEART: return "HEART";
+    case EK_SPIRAL: return "SPIRAL";
+    case EK_CROSS: return "CROSS";
+    case EK_CHEVRON: return "CHEVRON";
+    case EK_STAR: return "STAR";
+    case EK_RING: return "RING";
+    default: return "SHAPE";
+  }
+}
+
+static const char *faceWobbleName(uint8_t k) {
+  switch (k) {
+    case WB_BREATHE: return "BREATHE";
+    case WB_BOUNCE: return "BOUNCE";
+    case WB_SHAKE: return "SHAKE";
+    case WB_TREMBLE: return "TREMBLE";
+    case WB_SWAY: return "SWAY";
+    case WB_PULSE: return "PULSE";
+    case WB_NOD: return "NOD";
+    default: return "NONE";
+  }
+}
+
 static void handleApiFaceExprs() {
   JsonDocument doc;
   JsonArray list = doc["exprs"].to<JsonArray>();
@@ -4752,22 +4777,85 @@ static void handleApiFaceExprs() {
     o["mood"] = d.mood;
     o["ink"] = (uint32_t)d.ink;
     o["decor"] = (uint32_t)d.decor;  // the hearts, the tears, the anger... (the page draws them)
+    // The life motion of the expression (the breathing, the sway): the page replays it.
+    JsonArray wob = o["wobble"].to<JsonArray>();
+    wob.add(faceWobbleName(d.wobble.kind));
+    wob.add(d.wobble.amp);
+    wob.add(d.wobble.hz);
+    o["gazeRange"] = d.gazeRange;  // 0 = the eyes are locked to the front
+    o["blinkRate"] = d.blinkRate;  // 0 = it never blinks
     JsonArray eyes = o["eyes"].to<JsonArray>();
     for (int k = 0; k < 2; k++) {
       const EyeParams &e = d.pose.eye[k];
       JsonObject eo = eyes.add<JsonObject>();
       eo["x"] = e.x; eo["y"] = e.y; eo["w"] = e.w; eo["h"] = e.h;
       eo["nTop"] = e.nTop; eo["nBot"] = e.nBot;
-      eo["lidT"] = e.lidT; eo["lidTAng"] = e.lidTAng;
-      eo["lidB"] = e.lidB; eo["lidBAng"] = e.lidBAng;
+      eo["lidT"] = e.lidT; eo["lidTAng"] = e.lidTAng; eo["lidTBend"] = e.lidTBend;
+      eo["lidB"] = e.lidB; eo["lidBAng"] = e.lidBAng; eo["lidBBend"] = e.lidBBend;
       eo["pupil"] = e.pupil; eo["pupilW"] = e.pupilW;
       eo["px"] = e.px; eo["py"] = e.py;
+      eo["kind"] = faceEyeKindName(d.kind[k]);
     }
     JsonObject m = o["mouth"].to<JsonObject>();
     const MouthParams &mp = d.pose.mouth;
     m["w"] = mp.w; m["curve"] = mp.curve; m["open"] = mp.open;
     m["y"] = mp.y; m["tilt"] = mp.tilt;
   }
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// The frame that is on the glass right now: the composed eyes, the mouth, the colour
+// and the decorations, with the blink, the gaze and the act already applied. The page
+// draws this, so what the browser shows is what the robot shows - even during an act
+// (the acts move the face by themselves, the browser cannot guess them).
+static void handleApiFaceLive() {
+  NetActivity::wifi();
+  JsonDocument doc;
+  const FaceEngine *fe = brain.face();
+  if (!fe) {
+    doc["ok"] = false;
+    doc["error"] = "no face";
+    String out;
+    serializeJson(doc, out);
+    sendJson(503, out);
+    return;
+  }
+  FaceEngine::Snapshot s;
+  fe->snapshot(s);
+
+  doc["ok"] = true;
+  doc["time"] = s.time;
+  doc["ink"] = (uint32_t)s.ink;
+  doc["gazeX"] = s.gazeX;
+  doc["gazeY"] = s.gazeY;
+  doc["expr"] = String(Expressions::name(s.current));
+  doc["next"] = String(Expressions::name(s.next));
+  doc["moving"] = s.moving;
+  doc["blend"] = s.blend;
+  doc["act"] = String(s.actName ? s.actName : "");
+  doc["mouthX"] = s.mouthX;
+  doc["mouthY"] = s.mouthY;
+  JsonObject mo = doc["mouth"].to<JsonObject>();
+  mo["w"] = s.mouth.w; mo["curve"] = s.mouth.curve; mo["open"] = s.mouth.open;
+  mo["y"] = s.mouth.y; mo["tilt"] = s.mouth.tilt;
+  JsonArray eyes = doc["eyes"].to<JsonArray>();
+  for (int e = 0; e < 2; e++) {
+    const EyeParams &p = s.eye[e];
+    JsonObject eo = eyes.add<JsonObject>();
+    eo["x"] = s.eyeX[e]; eo["y"] = s.eyeY[e];
+    eo["w"] = p.w; eo["h"] = p.h;
+    eo["nTop"] = p.nTop; eo["nBot"] = p.nBot;
+    eo["lidT"] = p.lidT; eo["lidTAng"] = p.lidTAng; eo["lidTBend"] = p.lidTBend;
+    eo["lidB"] = p.lidB; eo["lidBAng"] = p.lidBAng; eo["lidBBend"] = p.lidBBend;
+    eo["pupil"] = p.pupil; eo["pupilW"] = p.pupilW;
+    eo["px"] = p.px; eo["py"] = p.py;
+    eo["kind"] = faceEyeKindName(s.kind[e]);
+    eo["blink"] = s.blink[e];
+  }
+  JsonArray decor = doc["decor"].to<JsonArray>();
+  for (int i = 0; i < DECOR_COUNT; i++) decor.add(s.decor[i]);
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -5208,6 +5296,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/face/state", handleApiFaceState);
   server->on("/api/face/acts", handleApiFaceActs);
   server->on("/api/face/exprs", handleApiFaceExprs);
+  server->on("/api/face/live", handleApiFaceLive);
   server->on("/api/face/graph", handleApiFaceGraph);
   server->on("/api/face/expr", HTTP_POST, handleApiFaceExpr);
   server->on("/api/face/expr", HTTP_GET, handleApiFaceExpr);

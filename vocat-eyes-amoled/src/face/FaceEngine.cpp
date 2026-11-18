@@ -552,6 +552,31 @@ void FaceEngine::compose() {
   }
 }
 
+// The frame that is on the glass right now (see FaceEngine.h).
+void FaceEngine::snapshot(Snapshot &out) const {
+  for (int e = 0; e < 2; e++) {
+    out.eyeX[e] = eyeX_[e];
+    out.eyeY[e] = eyeY_[e];
+    out.eye[e] = eye_[e];
+    out.kind[e] = baseKind_[e];
+    out.blink[e] = blinkNow_[e];
+  }
+  out.mouth = mouth_;
+  out.mouthX = mouthX_;
+  out.mouthY = mouthY_;
+  out.ink = ink_;
+  out.gazeX = gx_.pos;
+  out.gazeY = gy_.pos;
+  for (int i = 0; i < DECOR_COUNT; i++) out.decor[i] = decor_[i];
+  out.time = time_;
+  out.current = cur_;
+  out.next = next_;
+  out.moving = moving_;
+  out.blend = blend_;
+  out.actActive = act_ != nullptr;
+  out.actName = act_ ? act_->name : "";
+}
+
 void FaceEngine::render(Canvas &c) {
   c.clear();
 
