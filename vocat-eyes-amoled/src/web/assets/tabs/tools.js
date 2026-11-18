@@ -80,15 +80,17 @@ curl -X POST -d '{"name":"clip","volume":60}' \\
           nm.textContent = n;
           const btns = document.createElement('span');
           btns.className = 'btns';
-          const play = document.createElement('button');
-          play.className = 'sm';
-          play.textContent = 'Play';
-          play.addEventListener('click', () => play(n));
+          // NB: this button is NOT called `play`, otherwise it shadows the async
+          // play(name) function below and the click throws "play is not a function".
+          const playBtn = document.createElement('button');
+          playBtn.className = 'sm';
+          playBtn.textContent = 'Play';
+          playBtn.addEventListener('click', () => play(n));
           const del = document.createElement('button');
           del.className = 'sm danger';
           del.textContent = 'Elimina';
           del.addEventListener('click', () => remove(n));
-          btns.append(play, del);
+          btns.append(playBtn, del);
           row.append(nm, btns);
           list.appendChild(row);
         }

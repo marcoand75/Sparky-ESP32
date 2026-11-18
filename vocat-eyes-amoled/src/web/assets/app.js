@@ -335,6 +335,13 @@ const App = {
         const lb = $('#mp3VolVal');
         if (lb) lb.textContent = d.volume + '%';
       }
+      // the stop button lights up while something is playing (info only: no poll)
+      const stop = $('#btnMp3Stop');
+      if (stop) {
+        const playing = !!(d && (d.playing || d.paused));
+        stop.classList.toggle('on', playing);
+        stop.title = playing ? 'Ferma MP3' : 'Nessun brano in riproduzione';
+      }
     } catch (e) { /* nothing to show */ }
   },
 
@@ -345,6 +352,16 @@ const App = {
       App.state.screenOn = !!d.on;
       await App.refreshHdrOne();
       App.toast(d.on ? 'Schermo acceso' : 'Schermo spento', '', 1200);
+    } catch (e) { App.toast('errore: ' + e.message, 'err'); }
+  },
+
+  // The always-visible MP3 stop button in the top bar: stops whatever the player is
+  // playing, from any tab, without needing to open the MP3 page.
+  async stopMusic() {
+    try {
+      await App.post('/api/music/stop');
+      App.toast('MP3 fermato', '', 1200);
+      await App.refreshPlayerOne();
     } catch (e) { App.toast('errore: ' + e.message, 'err'); }
   },
 
@@ -405,6 +422,7 @@ const App = {
         <input id="mp3Vol" type="range" min="0" max="100" value="60" aria-label="Volume MP3">
         <span class="quick-val" id="mp3VolVal">60%</span>
       </div>
+      <button id="btnMp3Stop" class="icon" title="Ferma MP3">${icon('stop')}</button>
       <span class="pill" id="hdrStatus"><span class="dot"></span>…</span>
       <button id="btnScreen" class="icon" title="Schermo">${icon('screen')}</button>
       <button id="btnLink">${icon('unlink')} Disconnetti</button>
@@ -413,6 +431,7 @@ const App = {
     $('#vol').addEventListener('input', (e) => App.levelInput('volume', e.target.value));
     $('#b').addEventListener('input', (e) => App.levelInput('brightness', e.target.value));
     $('#mp3Vol').addEventListener('input', (e) => App.levelInput('mp3Volume', e.target.value));
+    $('#btnMp3Stop').addEventListener('click', () => App.stopMusic());
     $('#btnScreen').addEventListener('click', () => App.screenToggle());
     $('#btnLink').addEventListener('click', () => App.setLinked(!App.state.linked));
   },
