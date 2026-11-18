@@ -4035,9 +4035,9 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
     int n = wc->read(rbuf, sizeof(rbuf));
     if (n <= 0) {
       if (!wc->connected()) break;
-      // The client timed out (no data for 30 s): the server is too slow. Say so in the
+      // The client timed out (no data for 60 s): the server is too slow. Say so in the
       // balloon instead of waiting silently until the 240 s guard.
-      if (millis() - lastData > 30000) {
+      if (millis() - lastData > 60000) {
         snprintf(gVoice.err, sizeof(gVoice.err), "timeout: nessuna risposta dal server");
         wc->stop();
         return -1;
@@ -4217,7 +4217,7 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
 static bool readHttpHead(Client *wc, String &hdr, int &code) {
   hdr = "";
   uint32_t t0 = millis();
-  while (!hdr.endsWith("\r\n\r\n") && millis() - t0 < 30000) {
+  while (!hdr.endsWith("\r\n\r\n") && millis() - t0 < 60000) {
     if (!wc->connected()) break;
     int c = wc->read();
     if (c < 0) {
@@ -4256,7 +4256,7 @@ static int ttsStream(const String &base, const String &path, const String &paylo
     wc = &secure;
   } else
     wc = &plain;
-  wc->setTimeout(30000);
+  wc->setTimeout(60000);
   NetActivity::wifi();
   if (!wc->connect(host.c_str(), port)) {
     snprintf(gVoice.err, sizeof(gVoice.err), "tts: connessione");
@@ -4313,7 +4313,7 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
     wc = &secure;
   } else
     wc = &plain;
-  wc->setTimeout(30000);
+  wc->setTimeout(60000);
   NetActivity::wifi();
   if (!wc->connect(host.c_str(), port)) {
     snprintf(gVoice.err, sizeof(gVoice.err), "voice: connessione");
