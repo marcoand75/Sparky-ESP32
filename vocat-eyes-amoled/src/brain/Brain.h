@@ -121,6 +121,7 @@ class Brain {
   float social_ = 0.0f, annoy_ = 0.0f;
 
   uint32_t until_ = 0, hold_ = 0;  // end and length of the current reaction / step
+  uint32_t holdUntil_ = 0;         // a forced expression/act is held: ignore events until now
   uint32_t idleNext_ = 0;
   uint8_t dozeStep_ = 0;
   uint32_t darkSince_ = 0;

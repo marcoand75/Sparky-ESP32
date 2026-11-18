@@ -60,6 +60,7 @@ void Brain::enter(Activity a, const char *why) {
   why_ = why;
   since_ = now_;
   changes_++;
+  holdUntil_ = 0;  // any state change (a reaction, a cancel, ...) overrides a pending hold
 }
 
 void Brain::holdFor(uint32_t ms) {
@@ -180,6 +181,7 @@ void Brain::force(uint8_t expr, uint32_t holdMs) {
   face_->goTo(expr, false);
   enter(MANUAL, "a face was requested");
   holdFor(holdMs);
+  holdUntil_ = now_ + holdMs;  // the requested face is held: no events until it is over
   voice_ = true;
 }
 
@@ -224,6 +226,9 @@ void Brain::forceAct(int act) {
   if (face_->playAct(act, asleep ? (uint8_t)EX_ASLEEP : restFace())) {
     enter(SHOW, "an act was requested");
     voice_ = true;
+    // The requested act is held: no events (sound, ...) until it is over, so the
+    // user can see it. The hold lasts the act's own duration (+ 1 s of margin).
+    holdUntil_ = now_ + (uint32_t)(Acts::duration(act) * 1000.0f) + 1000;
   }
 }
 
@@ -411,6 +416,15 @@ void Brain::update(const SensorState &s, uint32_t nowMs) {
 
     default:
       break;
+  }
+
+  // A forced expression/act is on the glass: ignore the events (sound, etc.) until it
+  // completes, so the user can see it. The MANUAL case already returns above; this
+  // covers SHOW (acts) and any other state reached with a pending hold.
+  if (nowMs < holdUntil_) {
+    updateMood();
+    if (act_ == SHOW && !face_->busy()) goRest("the show ended");
+    return;
   }
 
   // ---- AWAKE / REACTING / SHOW: events first ---------------------------------------
