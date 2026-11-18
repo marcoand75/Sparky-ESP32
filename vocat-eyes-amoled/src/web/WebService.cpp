@@ -4450,16 +4450,10 @@ static void voiceTtsTask(void *) {
       bool voiced = false;
       if (base.length() && gRec && gRecN >= 4000) {
         uint32_t wavLen = 44 + (uint32_t)gRecN * 2u;
-        // The profile can carry a voice id (0..9) or the name of a Voicebox profile: the
-        // server understands the id and "default", which means "the voice chosen in the web
-        // page of the server". Anything else becomes "default".
+        // The voice is passed through as-is: the server accepts Qwen preset names
+        // (ryan, serena, ...), numeric ids, clone:<profile>/<sample>.wav, and "default"
+        // (the server's chosen voice). Only an empty value becomes "default".
         String voice = vp.ttsModel;
-        if (voice.length() && voice != "default") {
-          bool numeric = true;
-          for (size_t k = 0; k < voice.length(); k++)
-            if (voice[k] < '0' || voice[k] > '9') { numeric = false; break; }
-          if (!numeric) voice = "default";
-        }
         if (!voice.length()) voice = "default";
         gChat.text[0] = 0;  // no stale reply from a previous chat
         int vc = voiceChatOnce(base, String(gVoice.chatId), gRec, wavLen, voice);
