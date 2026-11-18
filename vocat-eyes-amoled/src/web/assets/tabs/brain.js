@@ -96,6 +96,17 @@ export default App.register({
     let raf = 0;
     let lastGraph = 0;
 
+    // The gallery thumbnails are not static images: each one is a FaceSim advanced in
+    // the browser (like the live face), so the tiles blink, breathe and float. A single
+    // rAF loop redraws them at ~15 fps, at half speed, only while the tab is open and
+    // only the tiles actually visible in the (scrollable) gallery.
+    const tileSims = [];        // { sim, ctx, canvas }
+    const visibleTiles = new Set();
+    let galleryRaf = 0;
+    let galleryLast = 0;
+    let galleryIO = null;
+    const GALLERY_DT = 1 / 15;  // seconds between redraws
+
     // ---- the live face ----
     const faceCtx = face.getContext('2d');
 
@@ -159,8 +170,59 @@ export default App.register({
     };
 
     // ---- the catalogue and the gallery ----
+    const paintTile = (t) => {
+      const c = t.canvas;
+      t.ctx.fillStyle = '#000';
+      t.ctx.fillRect(0, 0, c.width, c.height);
+      drawFrame(t.ctx, t.sim.frame(), { scale: c.width / 368 });
+    };
+
+    // One loop for every thumbnail: advances each FaceSim at half speed (so the motion
+    // is graceful and the whole expression is visible) and redraws at ~15 fps. Tiles
+    // scrolled out of the gallery are skipped (IntersectionObserver below).
+    const galleryLoop = (now) => {
+      galleryRaf = requestAnimationFrame(galleryLoop);
+      if (now - galleryLast < GALLERY_DT * 1000) return;
+      const dt = Math.min(0.12, (now - galleryLast) / 1000 || GALLERY_DT);
+      galleryLast = now;
+      for (const t of tileSims) {
+        if (galleryIO && !visibleTiles.has(t)) continue;
+        t.sim.update(dt * 0.5);
+        paintTile(t);
+      }
+    };
+
+    const startGalleryAnim = () => {
+      if (galleryRaf || !tileSims.length) return;
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      // assume all visible until the observer says otherwise (avoids a blank first frame)
+      if ('IntersectionObserver' in window) {
+        galleryIO = new IntersectionObserver((entries) => {
+          for (const e of entries) {
+            const t = e.target.__tile;
+            if (!t) continue;
+            if (e.isIntersecting) visibleTiles.add(t); else visibleTiles.delete(t);
+          }
+        }, { root: gallery, rootMargin: '60px' });
+        for (const t of tileSims) { visibleTiles.add(t); galleryIO.observe(t.canvas); }
+      } else {
+        for (const t of tileSims) visibleTiles.add(t);
+      }
+      galleryLast = performance.now();
+      galleryRaf = requestAnimationFrame(galleryLoop);
+    };
+
+    const stopGalleryAnim = () => {
+      if (galleryRaf) cancelAnimationFrame(galleryRaf);
+      galleryRaf = 0;
+      if (galleryIO) { galleryIO.disconnect(); galleryIO = null; }
+      visibleTiles.clear();
+    };
+
     const buildGallery = () => {
       gallery.innerHTML = '';
+      tileSims.length = 0;
+      visibleTiles.clear();
       exprs.forEach((d, idx) => {
         const tile = document.createElement('div');
         tile.className = 'tile';
@@ -187,12 +249,14 @@ export default App.register({
         sim.gx.vel = sim.gy.vel = 0;
         sim.blink = 0;
         const ctx = c.getContext('2d');
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, c.width, c.height);
-        drawFrame(ctx, sim.frame(), { scale: c.width / 368 });
+        const t = { sim, ctx, canvas: c };
+        c.__tile = t;   // the IntersectionObserver maps the canvas back to its tile
+        tileSims.push(t);
+        paintTile(t);
       });
       $id('brCount').textContent = exprs.length + ' espressioni';
       markActive((live && live.expr) || '');
+      startGalleryAnim();
     };
 
     const markActive = (name) => {
@@ -358,9 +422,21 @@ export default App.register({
     };
 
     // ---- the boot ----
+    // The expression catalogue is static firmware data (~23 KB). Cache it per firmware
+    // version, so opening the Brain tab again does not re-download it from the device.
+    const EXPRS_CACHE = 'voki:face:exprs';
     try {
-      const e = await App.get('/api/face/exprs');
-      exprs = (e.exprs || []).map((d, i) => Object.assign({ i }, d));
+      const info = await App.get('/api/info').catch(() => ({}));
+      const fw = (info && info.fw) || '';
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(EXPRS_CACHE) || 'null'); } catch (_) {}
+      if (cached && cached.fw === fw && Array.isArray(cached.exprs) && cached.exprs.length) {
+        exprs = cached.exprs;
+      } else {
+        const e = await App.get('/api/face/exprs');
+        exprs = (e.exprs || []).map((d, i) => Object.assign({ i }, d));
+        try { localStorage.setItem(EXPRS_CACHE, JSON.stringify({ fw, exprs })); } catch (_) {}
+      }
     } catch (err) {
       gallery.innerHTML = '<p class="muted">errore: ' + esc(err.message) + '</p>';
       return;
@@ -408,12 +484,15 @@ export default App.register({
 
     App._brSetLive = setBtn;
     App._brTheme = () => drawGraph();
+    App._brGalleryStop = () => stopGalleryAnim();
   },
 
   unmount() {
     if (App._brSetLive) App._brSetLive(false);
+    if (App._brGalleryStop) App._brGalleryStop();
     AppConn.unregister && AppConn.unregister('brain');
     delete App._brSetLive;
+    delete App._brGalleryStop;
     if (App._brResize) window.removeEventListener('resize', App._brResize);
     App._brResize = null;
     App._brTheme = null;
