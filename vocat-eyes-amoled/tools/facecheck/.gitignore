@@ -1,0 +1,5 @@
+# built here, not part of the project
+host_face.exe
+*.obj
+*.bmp
+exprs.json

@@ -58,8 +58,9 @@ finiscono sotto il badge.
 
 - Porta **80**, sempre attivo, un client per volta.
 - Le route in `5-API-HTTP.md`.
-- La pagina è in `PROGMEM` (HTML/CSS/JS dentro `WebService.cpp`), Chart.js incluso, più la
-  seconda pagina `/control` (telecomando).
+- La pagina è fatta di file (`src/web/assets/`) cotti in `PROGMEM` da `extra_script.py`
+  (`src/web/WebAssets.h`) e serviti uno per richiesta sotto `/app/`, più la seconda pagina
+  `/control` (telecomando) e Chart.js.
 - `WEB_POLL_MS = 10`: il poll non deve girare a ogni frame (il loop può girare più veloce del
   frame e affamerebbe vetro e audio).
 - **L'indirizzo è DHCP** e può cambiare fra un riavvio e l'altro (visto: `.59` → `.73`). Non

@@ -216,9 +216,12 @@ Per ogni modifica che tocca l'UI o un servizio:
 
 - **Stats**: intervallo selezionabile (1 h … 30 giorni, default **24 ore**). Con
   `GET /api/stats?hours=24` si vede il totale e i bucket; 24 h ≈ 1,5 s.
-- **`/faces`**: le 51 espressioni; selezionarne una mostra il render animato (battito,
-  blink, decorazioni) con gli stessi parametri del firmware. Verifica veloce: "Love" deve
-  mostrare gli occhi a cuore e la decorazione HEARTS.
+- **Brain** (era `/faces`, che ora è un 302 a `/?tab=brain`): il viso dal vivo
+  (`/api/face/live`, ~8 richieste al secondo), la galleria delle 56 espressioni e la rete
+  dei passaggi. Verifica veloce: "Love" deve mostrare gli occhi a cuore e la decorazione
+  HEARTS; "Dizzy" le spirali che girano; "Hypno" gli anelli concentrici.
+- **La pagina contro il vetro**: `tools/facecheck/` compila il renderer del firmware e
+  confronta i due fotogrammi (vedi il README dello strumento).
 - **Disconnetti / Riconnetti** nell'header: da disconnessi la pagina non manda **nessuna**
   richiesta (verificato: 0 richieste in 6 s); Riconnetti riparte. Dopo **Riavvia** la
   pagina interroga `/api/info` ogni 5 s e si riconnette da sola al ritorno del robot.

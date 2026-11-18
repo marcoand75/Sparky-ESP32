@@ -79,9 +79,12 @@ Comandi della console (`runCommand` in `main.cpp`):
 
 ## 3.6 Il file `data/` e il web
 
-`platformio.ini` non ha `board_build.filesystem`, quindi **`data/` non viene flashato**: il
-web è servito da `WebService.cpp` (HTML in `PROGMEM`), Chart.js incluso
-(`src/web/ChartJs.h`, `kChartJs`). `data/app/chart.umd.min.js` è un duplicato morto.
+`platformio.ini` non ha `board_build.filesystem`, quindi **`data/` non viene flashato**.
+La pagina però non è più dentro `WebService.cpp`: vive in `src/web/assets/` (shell, CSS,
+nucleo, una scheda per file, il viso in `face/face.js`) e `extra_script.py` la cuoce a ogni
+build in `src/web/WebAssets.h` (stringhe `PROGMEM` + tabella delle route). Chart.js resta
+in `src/web/ChartJs.h` (`kChartJs`), servito su `/app/chart.umd.min.js`.
+`data/app/chart.umd.min.js` è la sorgente da cui quel file è stato ricavato.
 
 ## 3.7 Aggiornare il device da remoto
 

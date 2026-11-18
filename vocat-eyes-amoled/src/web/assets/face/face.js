@@ -319,10 +319,11 @@ function addEllipsePath(ctx, cx, cy, rx, ry) {
 
 // A thick line: the device adds a capsule for every segment (round ends), which is
 // what a canvas stroke with round caps and joins draws.
-function strokeLines(ctx, lines, width) {
+function strokeLines(ctx, lines, width, paint) {
   ctx.lineWidth = width;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  if (paint) ctx.strokeStyle = paint;
   ctx.beginPath();
   for (const [x0, y0, x1, y1] of lines) {
     ctx.moveTo(x0, y0);
@@ -353,15 +354,19 @@ function star5Path(ctx, cx, cy, rx, ry, rot) {
   ctx.closePath();
 }
 
-// Adds the outline of an eye of any kind to the path being built.
-// Returns false when there is nothing to draw.
-function pathEye(ctx, cx, cy, p, kind, inner, time, grow) {
+// Draws an eye of any kind with the given paint (a colour or a gradient).
+// A superellipse is left to the caller (it also paints the halo and the pupil), so
+// this returns false for SHAPE and true for everything else.
+function pathEye(ctx, cx, cy, p, kind, inner, time, grow, paint) {
   const hw = (p.w < 2 ? 2 : p.w) * 0.5;
   const hh = (p.h < 2 ? 2 : p.h) * 0.5;
   switch (kind) {
     case 'HEART':
-      if (hw + grow < 0.3 || hh + grow < 0.3) return false;
+      if (hw + grow < 0.3 || hh + grow < 0.3) return true;
+      ctx.beginPath();
       heartPath(ctx, cx, cy, hw + grow, hh + grow);
+      ctx.fillStyle = paint;
+      ctx.fill();
       return true;
     case 'CROSS': {
       const th = Math.max(2, Math.min(hw, hh) * 0.45);
@@ -369,7 +374,7 @@ function pathEye(ctx, cx, cy, p, kind, inner, time, grow) {
       strokeLines(ctx, [
         [cx - ex, cy - ey, cx + ex, cy + ey],
         [cx - ex, cy + ey, cx + ex, cy - ey],
-      ], th + grow * 2);
+      ], th + grow * 2, paint);
       return true;
     }
     case 'CHEVRON': {
@@ -380,7 +385,7 @@ function pathEye(ctx, cx, cy, p, kind, inner, time, grow) {
       strokeLines(ctx, [
         [backX, cy - ey, tipX, cy],
         [backX, cy + ey, tipX, cy],
-      ], th + grow * 2);
+      ], th + grow * 2, paint);
       return true;
     }
     case 'SPIRAL': {
@@ -388,53 +393,50 @@ function pathEye(ctx, cx, cy, p, kind, inner, time, grow) {
       const rot = time * 6 * inner;
       const th = Math.min(hw, hh) * 0.13 + 0.4 + grow * 2;
       ctx.beginPath();
-      let px = cx, py = cy;
-      ctx.moveTo(px, py);
+      ctx.moveTo(cx, cy);
       for (let i = 1; i <= steps; i++) {
         const f = i / steps;
         const a = f * turns * TAU + rot;
-        const x = cx + Math.cos(a) * hw * f;
-        const y = cy + Math.sin(a) * hh * f;
-        ctx.lineTo(x, y);
-        px = x;
-        py = y;
+        ctx.lineTo(cx + Math.cos(a) * hw * f, cy + Math.sin(a) * hh * f);
       }
       ctx.lineWidth = th;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      ctx.strokeStyle = paint;
       ctx.stroke();
       return true;
     }
     case 'STAR':
-      if (hw + grow < 0.3 || hh + grow < 0.3) return false;
+      if (hw + grow < 0.3 || hh + grow < 0.3) return true;
+      ctx.beginPath();
       star5Path(ctx, cx, cy, hw + grow, hh + grow, Math.sin(time * 2.4) * 0.22 * inner);
+      ctx.fillStyle = paint;
+      ctx.fill();
       return true;
     case 'RING': {
+      ctx.beginPath();
       if (grow !== 0) {
         addEllipsePath(ctx, cx, cy, hw + grow, hh + grow);
-        return true;
-      }
-      if (hh < 2.5) {
+      } else if (hh < 2.5) {
         addEllipsePath(ctx, cx, cy, hw, hh);
-        return true;
+      } else {
+        const spacing = 0.34;
+        const shift = fract(time * 0.55);
+        for (let k = -1; k < 4; k++) {
+          const r0 = (k + shift) * spacing;
+          let r1 = r0 + spacing * 0.5;
+          if (r1 <= 0.02 || r0 >= 1) continue;
+          if (r1 > 1) r1 = 1;
+          addEllipsePath(ctx, cx, cy, hw * r1, hh * r1);
+          if (r0 > 0.02) addEllipsePath(ctx, cx, cy, hw * r0, hh * r0);
+        }
       }
-      const spacing = 0.34;
-      let shift = fract(time * 0.55);
-      for (let k = -1; k < 4; k++) {
-        let r0 = (k + shift) * spacing, r1 = r0 + spacing * 0.5;
-        if (r1 <= 0.02 || r0 >= 1) continue;
-        if (r1 > 1) r1 = 1;
-        addEllipsePath(ctx, cx, cy, hw * r1, hh * r1);
-        if (r0 > 0.02) addEllipsePath(ctx, cx, cy, hw * r0, hh * r0);
-      }
+      ctx.fillStyle = paint;
+      ctx.fill('evenodd');
       return true;
     }
-    default: {
-      const xy = eyeOutline(cx, cy, p, inner, grow);
-      if (!xy) return false;
-      addPoly(ctx, xy, xy.length / 2);
-      return true;
-    }
+    default:
+      return false;  // the superellipse: the caller draws it
   }
 }
 
@@ -541,11 +543,7 @@ export function drawEye(ctx, cx, cy, p, kind, left, time, ink, grow = 0, lit = t
   const hh = (p.h < 2 ? 2 : p.h) * 0.5;
 
   if (!lit) {
-    ctx.beginPath();
-    if (pathEye(ctx, cx, cy, p, kind, inner, time, grow)) {
-      ctx.fillStyle = css(ink);
-      ctx.fill();
-    }
+    pathEye(ctx, cx, cy, p, kind, inner, time, grow, css(ink));
     return;
   }
 
@@ -578,18 +576,10 @@ export function drawEye(ctx, cx, cy, p, kind, left, time, ink, grow = 0, lit = t
 
   if (shine > 0.01) {
     for (let i = 1; i < 3 && shine > 0.01; i++) {
-      ctx.beginPath();
-      if (pathEye(ctx, cx, cy, p, kind, inner, time, grow + REACH[i] * reach)) {
-        ctx.fillStyle = css(ink, LIGHT[i] * shine);
-        ctx.fill();
-      }
+      pathEye(ctx, cx, cy, p, kind, inner, time, grow + REACH[i] * reach, css(ink, LIGHT[i] * shine));
     }
   }
-  ctx.beginPath();
-  if (pathEye(ctx, cx, cy, p, kind, inner, time, grow)) {
-    ctx.fillStyle = body;
-    ctx.fill();
-  }
+  pathEye(ctx, cx, cy, p, kind, inner, time, grow, body);
 }
 
 // ---- the mouth --------------------------------------------------------------------
@@ -1142,10 +1132,15 @@ export class FaceSim {
   }
 
   // The layer of life motion of the expression (FaceEngine::wobble).
+  // The device sends the wobble as [name, amplitude, hertz]; an object with the same
+  // three fields is accepted too (the gallery of the page builds it that way).
   layer() {
-    const w = this.def.wobble || { kind: 'NONE', amp: 0, hz: 1 };
+    const raw = this.def.wobble;
+    const w = Array.isArray(raw)
+      ? { kind: raw[0], amp: raw[1], hz: raw[2] }
+      : (raw || { kind: 'NONE', amp: 0, hz: 1 });
     const l = { dx: 0, dy: 0, sw: 1, sh: 1, lid: 0 };
-    const ph = this.t * w.hz;
+    const ph = this.t * (w.hz || 1);
     switch (w.kind) {
       case 'BREATHE': {
         const s = Math.sin(TAU * ph);

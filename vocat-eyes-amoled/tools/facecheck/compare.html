@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Il viso: firmware | browser</title>
+<style>
+  body { margin: 0; background: #11141a; color: #dfe7f3; font: 13px/1.4 system-ui, sans-serif; }
+  .row { display: flex; gap: 10px; padding: 10px; }
+  .cell { text-align: center; }
+  .cell canvas { display: block; border: 1px solid #2a3344; background: #000; }
+  .cell b { display: block; padding: 5px 0; font-size: 12px; color: #9fb0c8; font-weight: 500; }
+  #report { padding: 0 10px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #9df0c0; }
+  a { color: #8cc8ff; }
+</style>
+</head>
+<body>
+<div class="row">
+  <div class="cell"><b>firmware (C++)</b><canvas id="dev" width="368" height="448"></canvas></div>
+  <div class="cell"><b>pagina (face.js)</b><canvas id="js" width="368" height="448"></canvas></div>
+  <div class="cell"><b>differenza ×4</b><canvas id="diff" width="368" height="448"></canvas></div>
+</div>
+<div class="row" id="zoomrow">
+  <div class="cell"><b>firmware ×3</b><canvas id="zdev" width="736" height="440"></canvas></div>
+  <div class="cell"><b>pagina ×3</b><canvas id="zjs" width="736" height="440"></canvas></div>
+</div>
+<div id="report">…</div>
+
+<script type="module">
+// Draws one expression twice - with the firmware (a BMP made by host_face.exe) and
+// with the page's renderer - and measures how far apart they are.
+//   python serve.py   ->  http://127.0.0.1:8124/?expr=Happy
+import { FaceSim, drawFrame } from '/face/face.js';
+
+const q = new URLSearchParams(location.search);
+const name = q.get('expr') || 'Normal';
+const time = Number(q.get('t') || 0);
+
+const defs = await (await fetch('/exprs.json')).json();
+const def = defs.exprs.find((d) => d.name === name);
+const report = document.getElementById('report');
+if (!def) {
+  report.textContent = 'espressione non trovata: ' + name;
+} else {
+  const js = document.getElementById('js');
+  const jctx = js.getContext('2d');
+  jctx.fillStyle = '#000';
+  jctx.fillRect(0, 0, js.width, js.height);
+  const sim = new FaceSim(def);
+  sim.t = time;
+  sim.gx.pos = sim.gy.pos = 0;
+  sim.gx.vel = sim.gy.vel = 0;
+  sim.blink = 0;
+  drawFrame(jctx, sim.frame(), { scale: 1 });
+
+  const dev = document.getElementById('dev');
+  const dctx = dev.getContext('2d');
+  dctx.fillStyle = '#000';
+  dctx.fillRect(0, 0, dev.width, dev.height);
+  const img = new Image();
+  img.src = '/face-' + name.toLowerCase() + '.bmp';
+  let missing = false;
+  try {
+    await img.decode();
+    dctx.drawImage(img, 0, 0);
+  } catch (e) {
+    missing = true;
+  }
+
+  const a = dctx.getImageData(0, 0, dev.width, dev.height);
+  const b = jctx.getImageData(0, 0, js.width, js.height);
+  const d = dctx.createImageData(dev.width, dev.height);
+  let sum = 0, lit = 0, big = 0;
+  const n = dev.width * dev.height;
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const da = a.data[o] * 0.3 + a.data[o + 1] * 0.6 + a.data[o + 2] * 0.1;
+    const db = b.data[o] * 0.3 + b.data[o + 1] * 0.6 + b.data[o + 2] * 0.1;
+    const diff = Math.abs(da - db);
+    sum += diff;
+    if (Math.max(da, db) > 8) lit++;
+    if (diff > 24) big++;
+    const v = Math.min(255, diff * 4);
+    d.data[o] = v > 40 ? v : 0;
+    d.data[o + 1] = v > 40 ? v * 0.25 : 0;
+    d.data[o + 2] = 0;
+    d.data[o + 3] = 255;
+  }
+  document.getElementById('diff').getContext('2d').putImageData(d, 0, 0);
+
+  for (const [src, dstId] of [[dev, 'zdev'], [js, 'zjs']]) {
+    const dst = document.getElementById(dstId);
+    const dx = dst.getContext('2d');
+    dx.imageSmoothingEnabled = false;
+    dx.fillStyle = '#000';
+    dx.fillRect(0, 0, dst.width, dst.height);
+    dx.drawImage(src, 0, 120, 368, 220, 0, 0, dst.width, dst.height);
+  }
+
+  const mean = (sum / n).toFixed(2);
+  const pctBig = ((big * 100) / n).toFixed(2);
+  const pctLit = ((lit * 100) / n).toFixed(2);
+  report.textContent = missing
+    ? 'manca face-' + name.toLowerCase() + '.bmp: lancia host_face.exe ' + name + ' face-' + name.toLowerCase() + '.bmp'
+    : `${name} · t=${time}s · differenza media ${mean}/255 · pixel con scarto > 24: ${pctBig}% · pixel accesi: ${pctLit}%`;
+  window.__report = { name, time, mean, pctBig, pctLit, missing };
+}
+</script>
+</body>
+</html>

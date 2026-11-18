@@ -219,10 +219,55 @@ Il corpo degli errori è `{"ok":false,"error":"…"}`.
 
 ## 5.12 Il web UI
 
-Una sola pagina (`handleRoot`) con le schede: **Schermo**, **Musica**, **Foto**, **File**,
-**Impostazioni**, **Connettività**, **Diagnostica**, **API**. Chart.js è servito da
-`PROGMEM` (`src/web/ChartJs.h`). Il web non usa `/api/app/*`: le pagine leggono le
-`/api/*` dedicate e il framebuffer per l'anteprima.
+La pagina non è più una stringa dentro `WebService.cpp`: vive in **`src/web/assets/`** come
+file veri e viene cotta nel firmware da `extra_script.py`, che a ogni build genera
+`src/web/WebAssets.h` (stringhe PROGMEM + tabella delle route). Il server la serve **un
+file per richiesta** sotto `/app/`, con `Cache-Control: no-store`: la pagina cambia con il
+firmware, quindi non si mette in cache.
+
+| File | Cosa |
+|---|---|
+| `index.html` | il guscio: rail delle icone, barra in alto, contenuto |
+| `app.css` | il sistema di design: variabili, pannelli, campi, switch, chip, stati, tema chiaro/scuro |
+| `app.js` | il nucleo: router delle schede, client dell'API, toast, icone, livelli rapidi |
+| `tabs/index.js` | l'elenco delle schede (l'ordine del rail) |
+| `tabs/<nome>.js` | **una scheda per file**: brain, assistant, chat, info, settings, stats, mp3, tools, news, streams, files, conn, api |
+| `face/face.js` | il viso: port riga per riga del renderer del firmware |
+
+Ogni scheda è un modulo che si registra con `App.register({id, label, icon, group, hint,
+render(), mount(root), unmount()})`: `render()` restituisce l'HTML, `mount()` aggancia gli
+eventi e carica i dati, `unmount()` ferma i timer. Nessuna scheda sa come è fatta la
+pagina, e `app.js` non sa cosa fa una scheda.
+
+### Il viso nella pagina
+
+`face/face.js` è il port di `FaceRenderer.cpp`, `Decor.cpp` e `FaceEngine.cpp`: stessa
+superellisse (tabella degli esponenti), stesse palpebre con inclinazione e curvatura,
+stessa pupilla con il riflesso, stessa bocca con il tilt e la lente aperta, stesso alone,
+stesse 18 decorazioni, stesso soffio/battito. I numeri **non li inventa il browser**: li
+manda il device.
+
+| Route | Cosa |
+|---|---|
+| `GET /api/face/exprs` | il catalogo delle 56 espressioni: occhi (con `kind`, `lidTBend`, `lidBBend`), bocca, colore, `decor`, `wobble`, `gazeRange`, `blinkRate` |
+| `GET /api/face/live` | il fotogramma **che il vetro sta disegnando adesso**: occhi già composti (prospettiva, battito di ciglia, sguardo), bocca, colore, pesi delle decorazioni, tempo del motore |
+| `GET /api/face/state` | espressione, attività, motivo, atto, notte/voce/autonomo |
+| `GET /api/face/graph` | gli archi tra le espressioni (`a`, `b`, `ms`) |
+| `GET /api/face/acts` | gli atti disponibili |
+| `GET /api/face/expr?name=` | chiede un'espressione |
+| `GET /api/face/act?name=` | esegue un atto subito (interrompe quello in corso) |
+
+La scheda Brain disegna `/api/face/live` (chiesto ~8 volte al secondo: la parte di vita
+ambientale — cuori che salgono, lacrime che cadono — prosegue con l'orologio del device fra
+un fotogramma e l'altro), più la galleria di tutte le espressioni e la rete dei passaggi.
+
+### Verifica: la pagina contro il vetro
+
+`tools/facecheck/` compila il **vero** renderer del firmware su Windows (`cl.exe`), salva
+un fotogramma in BMP e lo mette accanto a quello della pagina, pixel per pixel, con la
+differenza e la misura. Sulle 56 espressioni la differenza media resta sotto 1,6/255 e i
+pixel con scarto maggiore di 24 sono ≤ 0,3% (antialiasing dei due rasterizzatori). Vedi
+`tools/facecheck/README.md`.
 
 ### `/control` — il telecomando
 
@@ -235,12 +280,14 @@ Seconda pagina, sempre in PROGMEM (`kControlPage`), stesso origin dell'API:
 - pannello con uptime, heap/min, SSID/RSSI e ora;
 - parte **disconnessa**: nessuna richiesta finché non si preme **Start**; **Stop** ferma
   anteprima e tasti e riporta la pagina a "disconnesso".
-### Pagine aggiuntive servite dal firmware
+
+### Altre route
 
 | Route | Cosa |
 |---|---|
-| `/faces` | le 51 espressioni della faccia, con un renderer JS che usa **la stessa geometria** del vetro (dati generati dalla tabella `Expressions.cpp` e inclusi in PROGMEM) |
+| `/faces` | **302** a `/?tab=brain`: la vecchia pagina delle facce è ora la scheda Brain (disegnata dal vivo, non più da una tabella cotta) |
 | `/control` | il telecomando (anteprima a 1 fps, tasti, tap) |
+| `/app/chart.umd.min.js` | Chart.js in PROGMEM (`src/web/ChartJs.h`) |
 
 ### Statistiche a intervallo
 
