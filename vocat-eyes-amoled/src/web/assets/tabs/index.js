@@ -1,15 +1,15 @@
 // One file per tab: importing them registers them with App.register(), in the order
-// they appear in the rail. The groups (Robot, Dispositivo, Media, Sistema) become the
-// separators of the rail.
+// they appear in the rail. The groups (Dispositivo, Robot, Media, Sistema) become the
+// separators of the rail. Info is first: it is the default landing tab.
+
+import './info.js';
+import './settings.js';
+import './stats.js';
 
 import './brain.js';
 import './assistant.js';
 import './chat.js';
 import './control.js';
-
-import './info.js';
-import './settings.js';
-import './stats.js';
 
 import './mp3.js';
 import './tools.js';

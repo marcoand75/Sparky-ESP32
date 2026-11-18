@@ -473,9 +473,9 @@ const App = {
     App.refreshHdrOne();
     App.refreshPlayerOne();
 
-    // the route: #tab, ?tab=, or the Brain
+    // the route: #tab, ?tab=, or the first tab (Info, the default landing)
     const params = new URLSearchParams(location.search);
-    const wanted = (location.hash || '').replace('#', '') || params.get('tab') || 'brain';
+    const wanted = (location.hash || '').replace('#', '') || params.get('tab') || App.tabs[0].id;
     App.go(App.tabs.some((t) => t.id === wanted) ? wanted : App.tabs[0].id, { silent: true, force: true });
 
     window.addEventListener('hashchange', () => {
