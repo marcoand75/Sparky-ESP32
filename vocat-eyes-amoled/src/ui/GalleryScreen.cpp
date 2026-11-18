@@ -84,7 +84,7 @@ void GalleryScreen::scan() {
   count_ = 0;
   // Only the photo folders: scanning the root would walk the whole music library
   // and the SD keeps a limited number of open file descriptors.
-  const char *dirs[5] = {"/voki/photos", "/voki", "/photos", "/DCIM", "/Pictures"};
+  const char *dirs[5] = {"/sparky/photos", "/sparky", "/photos", "/DCIM", "/Pictures"};
   for (int d = 0; d < 5 && count_ < MAXF; d++) {
     File dir = SD_MMC.open(dirs[d]);
     if (!dir) continue;
@@ -459,7 +459,7 @@ void GalleryScreen::draw(Canvas &c, uint32_t nowMs) {
     UiKit::icon(c, UiKit::ICON_ANDROID, UiTheme::W * 0.5f, 10.0f, 12.0f, UiTheme::MUTED, 0.6f);
     const char *msg = count_ ? (failed_ ? (fail_[0] ? fail_ : "immagine non valida") : "lettura...") : "nessuna foto";
     c.textCentered(UiTheme::W * 0.5f, 26.0f, msg, UiTheme::TEXT_MD, Paint(failed_ ? UiTheme::WARN : UiTheme::MUTED));
-    if (count_ == 0) c.textCentered(UiTheme::W * 0.5f, 34.0f, "/voki/photos", UiTheme::TEXT_MD,
+    if (count_ == 0) c.textCentered(UiTheme::W * 0.5f, 34.0f, "/sparky/photos", UiTheme::TEXT_MD,
                                     Paint(UiTheme::MUTED, 0.8f));
   }
 

@@ -149,7 +149,7 @@ non è ottenibile.
 - Telecomando `/control`: anteprima 92×112, **1,3–1,8 fps**, frame 230–600 ms.
 - News: 2 sorgenti (HN + BBC) → **24 titoli** in 10–14 s; il fetch costa ~10 KB di heap
   interno nel punto più basso (guardia a 30 KB contigui).
-- Foto: 64; brani: 62 (la cartella `/voki/music` ha 90 file: 62 mp3 + copertine).
+- Foto: 64; brani: 62 (la cartella `/sparky/music` ha 90 file: 62 mp3 + copertine).
 
 ## 8.6 Dove guardare i dettagli
 

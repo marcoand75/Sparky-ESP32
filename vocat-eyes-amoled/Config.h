@@ -184,7 +184,7 @@
 #define WAKE_WORD_MODEL  0
 
 // ---- Talking (Gemini Live) -------------------------------------------------------
-#define ROBOT_NAME       "Voki"
+#define ROBOT_NAME       "Sparky"
 #define GEMINI_MODEL     "gemini-2.0-flash-exp"   // the Live model (both models give 403: the key/API is the blocker)
 #define GEMINI_VOICE     "Puck"
 #define TALK_IDLE_END_MS 20000UL

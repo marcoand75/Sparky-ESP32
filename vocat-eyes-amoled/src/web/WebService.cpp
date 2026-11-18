@@ -95,9 +95,9 @@ static volatile int gConvState = 0;  // 0 idle, 1 converting, 2 done, 3 error
 static volatile int gConvPct = 0;    // 0..100
 static char gConvName[28] = {0};
 
-// Dedicated SD folders: /voki/audio (uploaded clips), /voki/music (SD library).
-static const char *AUD_DIR = "/voki/audio";
-static const char *MUS_DIR = "/voki/music";
+// Dedicated SD folders: /sparky/audio (uploaded clips), /sparky/music (SD library).
+static const char *AUD_DIR = "/sparky/audio";
+static const char *MUS_DIR = "/sparky/music";
 
 static void sendJson(int code, const String &body) {
   if (!server) return;
@@ -608,7 +608,7 @@ static void handleApiInfo() {
   }
   const SensorState &s = sensors_->state();
   JsonDocument doc;
-  doc["device"] = "voki-esp32s3";
+  doc["device"] = "sparky";
   doc["fw"] = BUILD_VERSION;
   doc["uptime"] = (uint32_t)(millis() / 1000);
   // Bytes are useless on a page: the heap goes out in KB and the card in MB,
@@ -2195,7 +2195,7 @@ static bool isMp3Name(const String &n) {
   return l.endsWith(".mp3");
 }
 
-// /voki/music is the canonical folder; /musics is the legacy one and is only
+// /sparky/music is the canonical folder; /musics is the legacy one and is only
 // consulted when the new one has nothing in it.
 static void musScan() {
   gMusCount = 0;
@@ -2825,7 +2825,7 @@ static void handleMusicVolume() {
 // ---- photos: the same idea as the music library, for the gallery -------------------
 // The gallery scans these folders, in this order, and stops at the first one with
 // pictures (see GalleryScreen::scan): the API must agree with the glass.
-static const char *const PHOTO_DIRS[] = {"/voki/photos", "/voki", "/photos", "/DCIM", "/Pictures"};
+static const char *const PHOTO_DIRS[] = {"/sparky/photos", "/sparky", "/photos", "/DCIM", "/Pictures"};
 static const int PHOTO_DIR_N = 5;
 
 static bool isPhotoName(const char *n) {
@@ -3060,12 +3060,12 @@ static bool httpGetJson(const String &url, const String &path, const String &key
   }
   if (keyInQuery)
     wc->printf(
-        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: application/json\r\nConnection: "
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nAccept: application/json\r\nConnection: "
         "close\r\n\r\n",
         full.c_str(), host.c_str());
   else
     wc->printf(
-        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAuthorization: Bearer %s\r\nAccept: "
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nAuthorization: Bearer %s\r\nAccept: "
         "application/json\r\nConnection: close\r\n\r\n",
         full.c_str(), host.c_str(), key.c_str());
   unsigned long t0 = millis();
@@ -3223,11 +3223,11 @@ static bool httpPostJson(const ChatProfile &p, const String &path, const String 
     return false;
   }
   if (p.google)
-    wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\n"
+    wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nContent-Type: application/json\r\n"
                "Accept: application/json\r\nConnection: close\r\nContent-Length: %u\r\n\r\n%s",
                full.c_str(), host.c_str(), (unsigned)payload.length(), payload.c_str());
   else
-    wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\n"
+    wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nContent-Type: application/json\r\n"
                "Accept: application/json\r\nAuthorization: Bearer %s\r\nConnection: close\r\n"
                "Content-Length: %u\r\n\r\n%s",
                full.c_str(), host.c_str(), p.key.c_str(), (unsigned)payload.length(), payload.c_str());
@@ -3305,13 +3305,13 @@ static void chatTask(void *) {
       req["contents"][0]["role"] = "user";
       req["contents"][0]["parts"][0]["text"] = String(gChat.ask);
       req["systemInstruction"]["parts"][0]["text"] =
-          "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+          "Sei l'assistente del robot Sparky: rispondi in italiano, in modo breve e diretto.";
       path = "/models/" + p.model + ":generateContent";
     } else {
       req["model"] = p.model.length() ? p.model : "local-llm";
       req["messages"][0]["role"] = "system";
       req["messages"][0]["content"] =
-          "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+          "Sei l'assistente del robot Sparky: rispondi in italiano, in modo breve e diretto.";
       req["messages"][1]["role"] = "user";
       req["messages"][1]["content"] = String(gChat.ask);
       // The chat URL is the base (e.g. http://host:1234/v1): the endpoint is
@@ -3623,7 +3623,7 @@ static bool httpPostWav(const String &url, const String &path, const uint8_t *wa
     code = 0;
     return false;
   }
-  const char *B = "----vokiVoice";
+  const char *B = "----sparkyVoice";
   String pre = String("--") + B + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + model + "\r\n" +
                "--" + B + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.wav\"\r\n"
                "Content-Type: audio/wav\r\n\r\n";
@@ -3672,13 +3672,13 @@ static bool chatOnce(const String &text, String &reply) {
     req["contents"][0]["role"] = "user";
     req["contents"][0]["parts"][0]["text"] = text;
     req["systemInstruction"]["parts"][0]["text"] =
-        "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+        "Sei l'assistente del robot Sparky: rispondi in italiano, in modo breve e diretto.";
     path = "/models/" + p.model + ":generateContent";
   } else {
     req["model"] = p.model.length() ? p.model : "local-llm";
     req["messages"][0]["role"] = "system";
     req["messages"][0]["content"] =
-        "Sei l'assistente del robot ESP32: rispondi in italiano, in modo breve e diretto.";
+        "Sei l'assistente del robot Sparky: rispondi in italiano, in modo breve e diretto.";
     req["messages"][1]["role"] = "user";
     req["messages"][1]["content"] = text;
     // The OpenAI-compatible endpoint is /v1/chat/completions. A profile URL that already
@@ -4237,7 +4237,7 @@ static int ttsStream(const String &base, const String &path, const String &paylo
     snprintf(gVoice.err, sizeof(gVoice.err), "tts: connessione");
     return -1;
   }
-  wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nContent-Type: application/json\r\n"
+  wc->printf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nContent-Type: application/json\r\n"
              "Accept: */*\r\nConnection: close\r\nContent-Length: %u\r\n\r\n%s",
              path.c_str(), host.c_str(), (unsigned)payload.length(), payload.c_str());
   String hdr;
@@ -4294,7 +4294,7 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
     snprintf(gVoice.err, sizeof(gVoice.err), "voice: connessione");
     return -1;
   }
-  const char *B = "----vokiVoice";
+  const char *B = "----sparkyVoice";
   String pre = String("--") + B + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.wav\"\r\n"
                "Content-Type: audio/wav\r\n\r\n";
   String mid = "\r\n--" + String(B) + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nauto\r\n--" +
@@ -4947,7 +4947,7 @@ static bool vbHttpGet(const String &base, const String &path, String &body) {
   wc->setTimeout(8000);
   NetActivity::wifi();
   if (!wc->connect(host.c_str(), port)) return false;
-  wc->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: application/json\r\n"
+  wc->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nAccept: application/json\r\n"
              "Connection: close\r\n\r\n",
              path.c_str(), host.c_str());
   String resp;
@@ -5145,11 +5145,13 @@ static void handleAssistantStop() {
 // loop on the ESP32. The Assistant config/verify/models/start/stop remain.
 // The Chat tab is a placeholder for a future non-blocking streaming client.
 
-// One-time migration: uploaded clips LittleFS -> SD /voki/audio, and the SD
-// music library /musics -> /voki/music.
+// One-time migration: uploaded clips LittleFS -> SD /sparky/audio, and the SD
+// music library /musics -> /sparky/music. The old /voki folder is renamed to
+// /sparky (the robot was renamed from Voki to Sparky), so existing files survive.
 static void migrateToSd() {
   if (!SD_MMC.cardSize()) return;
-  SD_MMC.mkdir("/voki");
+  if (SD_MMC.exists("/voki") && !SD_MMC.exists("/sparky")) SD_MMC.rename("/voki", "/sparky");
+  SD_MMC.mkdir("/sparky");
   SD_MMC.mkdir(AUD_DIR);
   SD_MMC.mkdir(MUS_DIR);
 
@@ -5620,7 +5622,7 @@ const char kControlPage[] = R"CTRLPAGE_7f3(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Voki &mdash; controllo remoto</title>
+<title>Sparky &mdash; controllo remoto</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#0b0f14;--card:#121924;--line:#1e2b3a;--ink:#e8f1ff;--muted:#7d8fa6;--cyan:#41e6c3;--amber:#ffb84d}

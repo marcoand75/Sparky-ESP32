@@ -42,7 +42,7 @@ risultato è fragile ma funzionante. `platformio.ini` viene riscritto da `pio pk
 ## 3.4 Flash e primo avvio
 
 1. `pio run -t upload --upload-port COM10` (USB CDC, il reset lo fa esptool).
-2. La prima volta: formattare la SD in FAT32, creare `/voki/music`, `/voki/photos`.
+2. La prima volta: formattare la SD in FAT32, creare `/sparky/music`, `/sparky/photos`.
 3. La config: `/config.json` in root (creato dal firmware al primo salvataggio) con sezioni
    `net`, `audio`, `display`, `assistant`, `apps`; la cache dei valori critici resta in NVS.
 

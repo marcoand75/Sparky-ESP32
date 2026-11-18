@@ -1,6 +1,6 @@
-# Voki — documentazione
+# Sparky — documentazione
 
-Firmware del robot **Voki**: ESP32-S3, pannello AMOLED 1.8" 368×448, voce (Gemini o
+Firmware del robot **Sparky**: ESP32-S3, pannello AMOLED 1.8" 368×448, voce (Gemini o
 LM Studio), lettore MP3, galleria foto, assistente, diagnostica. Una faccia (gli occhi)
 come schermata a riposo e una sola app alla volta sopra.
 

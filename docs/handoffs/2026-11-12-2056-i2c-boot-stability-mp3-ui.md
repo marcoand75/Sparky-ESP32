@@ -82,7 +82,7 @@ cd E:\PWA\AIesp32\vocat-eyes-amoled
 ```
 
 Serial 115200: `perf`, `tasks`, `csv`, `status`, `mem`, `net`, `apps`, `launcher`, `music`, `mtoggle`, `mnext`, `gallery`, `home`, `diag`, `assistant`, `settings`.
-Web: `POST /api/music/play {"path":"/voki/music/<file>.mp3","volume":40}`, `/api/music/status`, `/api/diag` (attenzione: `/api/audio/diag` **non esiste**, restituisce HTML).
+Web: `POST /api/music/play {"path":"/sparky/music/<file>.mp3","volume":40}`, `/api/music/status`, `/api/diag` (attenzione: `/api/audio/diag` **non esiste**, restituisce HTML).
 
 Ultimi risultati noti:
 - `perf` player: frame 66 ms (15 fps), draw 1.3 ms, push 21-27 ms.

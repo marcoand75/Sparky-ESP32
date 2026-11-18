@@ -217,7 +217,7 @@ only while it is used.**
 | gallery tables, thumbnail (56x56) | PSRAM | while the page is open / the cover is shown |
 | MP3 decoder (context + minimp3 scratch) | PSRAM | while the music task exists |
 | decoder task stack | internal, heap | 8 KB (2.9 KB used), freed at the stop |
-| convert MP3->voki (whole file, scratch) | PSRAM | during the conversion |
+| convert MP3->sparky (whole file, scratch) | PSRAM | during the conversion |
 | BLE buffers | internal, static | always (5 KB) |
 
 Measured on the device: static RAM 95.152 B (29.0%, was 127.640 B / 39.0%), boot heap

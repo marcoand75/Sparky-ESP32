@@ -42,7 +42,7 @@ export default App.register({
     const $id = (id) => root.querySelector('#' + id);
     const list = $id('fsList');
     const msg = $id('fsMsg');
-    let path = App.state.fsPath || '/voki';
+    let path = App.state.fsPath || '/sparky';
 
     const say = (text, kind) => {
       msg.className = 'msg' + (kind ? ' ' + kind : '');

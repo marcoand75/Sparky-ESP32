@@ -117,17 +117,17 @@ imuEnabled, audioEnabled, csvLog, bleEnabled`.
 
 | Route | Metodo | Cosa |
 |---|---|---|
-| `/api/music/list` | GET | i brani (`?path=/voki/music`) |
+| `/api/music/list` | GET | i brani (`?path=/sparky/music`) |
 | `/api/music/status` | GET | `playing, paused, pos, dur, cover, music, volume` |
 | `/api/music/play` | POST | `{"path":"…"}` (o `{"index":n}`) |
 | `/api/music/stop` | POST | stop |
 | `/api/music/volume` | POST | `{"volume":0..100}` (il volume del MP3) |
-| `/api/audio/list` | GET | i file audio generati (`/voki/audio`) |
+| `/api/audio/list` | GET | i file audio generati (`/sparky/audio`) |
 | `/api/audio/play` | POST | `{"name":"…"}` — un file audio in coda |
 | `/api/audio/delete` | POST | `{"name":"…"}` |
 | `/api/audio/cover` | GET | `?name=…` — la copertina di un brano |
 | `/api/audio/status` | GET | `state, pct, name` del lettore di clip |
-| `/api/photos` | GET | la lista delle foto (`/voki/photos`) |
+| `/api/photos` | GET | la lista delle foto (`/sparky/photos`) |
 | `/api/photos/list` | GET | lo stesso |
 | `/api/photos/show` | POST | `?path=…` apre la galleria su quella foto |
 
@@ -188,7 +188,7 @@ un **singolo JPEG** non è uno stream: il parser MJPEG non riceve frame (è il c
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/fs/list` | GET | `?path=/` |
-| `/api/fs/download` | GET | `?path=/voki/photos/x.jpg` |
+| `/api/fs/download` | GET | `?path=/sparky/photos/x.jpg` |
 | `/api/fs/upload` | POST | upload a chunk (`?path=`) + `done` |
 | `/api/fs/delete` | POST | `{"path":"…"}` |
 | `/api/fs/mkdir` | POST | `{"path":"…"}` |

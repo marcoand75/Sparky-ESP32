@@ -40,7 +40,7 @@ export default App.register({
           <div class="rows">
             <div class="row stack">
               <span class="r-label">Test TTS</span>
-              <input id="ttsText" type="text" placeholder="Ciao, sono il robot ESP32">
+              <input id="ttsText" type="text" placeholder="Ciao, sono il robot Sparky">
             </div>
           </div>
           <div class="btns" style="margin-top:10px">
@@ -194,7 +194,7 @@ export default App.register({
     });
 
     $id('btnSpeak').addEventListener('click', async () => {
-      const t = ($id('ttsText').value || 'Ciao, sono il robot ESP32').trim();
+      const t = ($id('ttsText').value || 'Ciao, sono il robot Sparky').trim();
       ttsStatus.textContent = '...';
       try {
         const r = await App.get('/api/voice/tts?text=' + encodeURIComponent(t));

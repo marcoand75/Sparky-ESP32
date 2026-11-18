@@ -153,7 +153,7 @@ int httpGet(const String &host, int port, bool https, const String &path, const 
     b64enc((const uint8_t *)raw, (int)strlen(raw), enc);
     basicAuth = "Authorization: Basic " + String(enc) + "\r\n";
   }
-  c->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
+  c->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
             path.c_str(), host.c_str(), basicAuth.c_str());
   head = "";
   uint32_t t0 = millis();
@@ -194,7 +194,7 @@ int httpGet(const String &host, int port, bool https, const String &path, const 
         c->stop();
         if (!c->connect(host.c_str(), port)) return 0;
 
-        c->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
+        c->printf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
                   path.c_str(), host.c_str(), digestAuth.c_str());
         head = "";
         t0 = millis();

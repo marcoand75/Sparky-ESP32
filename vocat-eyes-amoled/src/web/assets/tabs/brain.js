@@ -480,7 +480,7 @@ export default App.register({
     // ---- the boot ----
     // The expression catalogue is static firmware data (~23 KB). Cache it per firmware
     // version, so opening the Brain tab again does not re-download it from the device.
-    const EXPRS_CACHE = 'voki:face:exprs';
+    const EXPRS_CACHE = 'sparky:face:exprs';
     try {
       const info = await App.get('/api/info').catch(() => ({}));
       const fw = (info && info.fw) || '';

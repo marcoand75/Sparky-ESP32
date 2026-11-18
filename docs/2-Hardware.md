@@ -74,7 +74,7 @@ alimentazione (`/api/info`).
 | CLK | GPIO 2 |
 | CMD | GPIO 1 |
 | D0 | GPIO 3 |
-| Filesystem | LittleFS (6 MB) per il web, FAT per `/voki` |
+| Filesystem | LittleFS (6 MB) per il web, FAT per `/sparky` |
 
 **Attenzione**: GPIO1/2 sono le linee SD: **non si usano come tasti capacitivi interni**
 (`USE_INTERNAL_TOUCH_PADS 0`).

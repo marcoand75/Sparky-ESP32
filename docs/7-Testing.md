@@ -141,7 +141,7 @@ anche in fullscreen. Se la canzone non ha copertina resta l'icona con titolo e s
 
 ## 7.8 La galleria
 
-- `GET /api/app/gallery` → `state=photo`, `index`, `count` (64 foto su `/voki/photos`).
+- `GET /api/app/gallery` → `state=photo`, `index`, `count` (64 foto su `/sparky/photos`).
 - **Tap sulla foto** → zoom **1x → 2x → 3x → 1x** (sempre centrato); il **pan** è il
   trascinamento con la foto ingrandita.
 - **Doppio tap** (due tap entro 400 ms, stesso punto) → schermo intero; un tap esce.

@@ -258,7 +258,7 @@ const App = {
     const cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     const next = cur === 'light' ? 'dark' : 'light';
     document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('voki-theme', next); } catch (e) {}
+    try { localStorage.setItem('sparky-theme', next); } catch (e) {}
     App.state.theme = next;
     if (App.current && App.current.theme) App.current.theme();
   },
@@ -448,7 +448,7 @@ const App = {
 
     // the theme before anything else, so there is no white flash
     let theme = 'dark';
-    try { theme = localStorage.getItem('voki-theme') || 'dark'; } catch (e) {}
+    try { theme = localStorage.getItem('sparky-theme') || 'dark'; } catch (e) {}
     document.documentElement.dataset.theme = theme;
     App.state.theme = theme;
 

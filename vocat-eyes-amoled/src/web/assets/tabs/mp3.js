@@ -16,7 +16,7 @@ export default App.register({
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('mp3')}</span><h2>Libreria</h2>
           <span class="h-actions">
-            <input id="mp3Path" type="text" value="/voki/music" style="width:130px;padding:4px 8px" aria-label="Cartella">
+            <input id="mp3Path" type="text" value="/sparky/music" style="width:130px;padding:4px 8px" aria-label="Cartella">
             <button class="sm" id="btnLoad">Carica</button>
           </span>
         </div>
@@ -53,9 +53,9 @@ export default App.register({
 
     const load = async () => {
       list.innerHTML = '<p class="muted">carico...</p>';
-      // The firmware stores tracks in /voki/music by default. Let the user pick another
+      // The firmware stores tracks in /sparky/music by default. Let the user pick another
       // folder through the input box, but start from the one the device actually uses.
-      let p = $id('mp3Path').value || '/voki/music';
+      let p = $id('mp3Path').value || '/sparky/music';
       let d = null;
       try {
         const r = await App.get('/api/music/list?path=' + encodeURIComponent(p));

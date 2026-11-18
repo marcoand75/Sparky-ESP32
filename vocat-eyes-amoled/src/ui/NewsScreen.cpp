@@ -254,7 +254,7 @@ bool httpGet(const char *url, HttpResult &out) {
   size_t len = 0;
   if (connected) {
     c->printf(
-        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: voki\r\nAccept: application/rss+xml,"
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: sparky\r\nAccept: application/rss+xml,"
         "application/atom+xml,text/xml,*/*\r\nConnection: close\r\n\r\n",
         path.c_str(), host.c_str());
     uint32_t t0 = millis();
