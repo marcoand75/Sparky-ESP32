@@ -35,6 +35,10 @@ export class PollGroup {
     this._onceMs = onceMs;
     this._onceFn = onceFn;
     this._running = true;
+    // Both loops run now, each on its own timer: the fast "idle" loop (idleFn, e.g.
+    // the live face) and the slower "once" loop (onceFn, e.g. the graph). Starting
+    // only one of them was the bug that left the live view frozen.
+    this._runIdle();
     this._runOnce();
   }
 

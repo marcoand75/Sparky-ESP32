@@ -99,17 +99,23 @@ export default App.register({
     // ---- the live face ----
     const faceCtx = face.getContext('2d');
 
-    const drawLive = (now) => {
-      App._brRaf = requestAnimationFrame(drawLive);
+    // Draws one frame from the latest live snapshot. `now` is the rAF timestamp when
+    // the live loop is running (so the ambient motion advances), or 0/omitted for a
+    // single static redraw (e.g. the one-shot on mount, before the user enables live).
+    const renderFace = (now) => {
       if (!live) return;
-      // the ambient motion goes on with the clock of the device, so the hearts float
-      // and the tears fall smoothly between one frame and the next
-      const t = (live.time || 0) + (now - liveAt) / 1000;
+      const t = (live.time || 0) + (now ? (now - liveAt) / 1000 : 0);
       faceCtx.setTransform(1, 0, 0, 1, 0, 0);
       faceCtx.clearRect(0, 0, face.width, face.height);
       faceCtx.fillStyle = '#000';
       faceCtx.fillRect(0, 0, face.width, face.height);
       drawFrame(faceCtx, Object.assign({}, live, { time: t }), { scale: face.width / 368 });
+    };
+
+    // The live loop: redraw the face every animation frame while live is on.
+    const drawLive = (now) => {
+      App._brRaf = requestAnimationFrame(drawLive);
+      renderFace(now);
     };
 
     const pollLive = async () => {
@@ -375,6 +381,11 @@ export default App.register({
     const brGroup = new PollGroup('brain-live');
     AppConn.register('brain', brGroup);
 
+    // One-shot: show the face the robot is drawing right now, without starting any
+    // continuous polling. This is a single fetch, not background polling.
+    await pollLive();
+    renderFace(0);
+
     const btn = $id('brLiveBtn');
     const setBtn = (on) => {
       liveRunning = on;
@@ -384,7 +395,9 @@ export default App.register({
         btn.classList.toggle('on', on);
       }
       if (on) {
-        brGroup.start(200, pollLive, 500, () => { if (nodes.length) drawGraph(); });
+        // pollLive every 200 ms; paintLiveRows already redraws the graph on each frame,
+        // so there is no separate slower loop.
+        brGroup.start(200, pollLive, 0, null);
         App._brRaf = requestAnimationFrame(drawLive);
       } else {
         brGroup.stop();
