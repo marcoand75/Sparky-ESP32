@@ -129,14 +129,15 @@
 
 // ---- IMU reaction thresholds ----------------------------------------------------
 // Delta pitch angle (degrees) that triggers a reaction (changed from static position).
-#define TILT_DELTA_DEG     8.0f
+// Raised so a slow lean or a bump does not fire: it takes a deliberate tilt.
+#define TILT_DELTA_DEG     15.0f
 // Minimum sustained tilt from upright that also triggers a slow-cooldown reaction.
 #define TILT_REACT_DEG     40.0f
 // Cooldown between IMU reactions in ms.
 #define TILT_REACT_COOLDOWN_MS 3500
-// Gyro magnitude threshold (dps) for detecting a shake/movement — kept low so even
-// gentle taps register; combined with a minimum delta so tiny vibrations don't fire.
-#define GYRO_SHAKE_THR     18.0f
+// Gyro magnitude threshold (dps) for detecting a shake/movement. Raised so desk
+// vibration and typing do not fire: a real shake is well above this.
+#define GYRO_SHAKE_THR     40.0f
 // Linear-acceleration delta used as secondary shake validator (g-force units).
 #define SHAKE_DELTA_G      0.25f
 // Audio-reactive level thresholds (RMS 0..1). Floor typically ~0.005 in quiet room.

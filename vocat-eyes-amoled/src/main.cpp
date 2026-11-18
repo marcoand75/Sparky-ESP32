@@ -1611,14 +1611,14 @@ void loop() {
   // The 600 ms guard keeps the very press that turned it off from turning it back on,
   // and the waking press is consumed (it only lights the glass, the next press acts).
   if (screenMgr.off) {
-    // The IMU wakes the glass when the robot is moved: a shake or being picked up from the
-    // table. The threshold is HIGH on purpose (0.6 g away from the rest): the vibration of
-    // a table or a step must not light the screen.
+    // The IMU wakes the glass when the robot is moved: a real shake or being picked up
+    // from the table. The threshold is HIGH on purpose (1.0 g away from the rest, i.e.
+    // ~2 g total): desk vibration, typing or a knock must not light the screen.
     bool motion = false;
     if (s.imuValid) {
       float ax = s.accelX, ay = s.accelY, az = s.accelZ;
       float mag = sqrtf(ax * ax + ay * ay + az * az);
-      motion = fabsf(mag - 1.0f) > 0.6f;
+      motion = fabsf(mag - 1.0f) > 1.0f;
     }
     bool wake = (now - screenMgr.offAt) > 600 &&
                 (bootShort || bootLong || pwrShort || pwrLong || pwrVery || motion);
