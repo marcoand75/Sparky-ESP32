@@ -31,7 +31,8 @@ export default App.register({
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('brain')}</span><h2>Il viso</h2>
           <span class="h-actions">
-            <button class="sm" id="brLiveBtn" title="Avvia / ferma il rendering dal vivo dal vetro">▶ vivo</button>
+            <button class="sm" id="brLiveBtn" title="Avvia / ferma il rendering dal vivo (viso vettoriale, senza accessori)">▶ vivo</button>
+            <button class="sm" id="brGlassBtn" title="Mostra il vetro vero: il fotogramma reale con gli accessori degli atti (tazza, glifi, ...)">▣ vetro</button>
           </span>
         </div>
         <div class="panel-b">
@@ -47,7 +48,7 @@ export default App.register({
                 <div class="row"><span class="r-label">Atto in scena</span><span class="r-value" id="brAct">—</span></div>
                 <div class="row"><span class="r-label">Stato</span><span class="r-value small" id="brFlags">—</span></div>
               </div>
-              <p class="small muted" style="margin-top:10px">Il viso è il fotogramma che il robot sta disegnando sul vetro: occhi, bocca e decorazioni sono i suoi numeri, non un'approssimazione.</p>
+              <p class="small muted" style="margin-top:10px"><b>vivo</b> = il viso vettoriale (occhi, bocca, decorazioni), senza gli accessori. <b>vetro</b> = il fotogramma reale del display, con gli accessori degli atti (tazza, glifi, cuffie...).</p>
             </div>
           </div>
         </div>
@@ -152,6 +153,61 @@ export default App.register({
       $id('brAct').textContent = act || '—';
       markAct(act);
       if (graph && nowGraphReady()) drawGraph();
+    };
+
+    // ---- the real glass (framebuffer) ----
+    // The vector face above is the composition of eyes, mouth and decorations, but the
+    // acts draw their own props (the cup of Drink, the glyphs of Matrix, headphones, ...)
+    // straight on the glass. Those are not in /api/face/live, so "vetro" polls the actual
+    // framebuffer (/api/screen.vlq, a small BMP) and shows exactly what the robot shows.
+    const tmpGlass = document.createElement('canvas');
+    let glassRunning = false;
+    let glassTimer = 0;
+    let glassBusy = false;
+    let glassTick = 0;
+
+    const glassFrame = () =>
+      fetch('/api/screen.vlq?step=3&t=' + Date.now(), { cache: 'no-store' })
+        .then((r) => { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
+        .then((buf) => {
+          const b = new Uint8Array(buf);
+          const dv = new DataView(buf);
+          const off = dv.getUint32(10, true);
+          const w = dv.getInt32(18, true);
+          const h = dv.getInt32(22, true);
+          const pitch = (w * 3 + 3) & ~3;
+          tmpGlass.width = w;
+          tmpGlass.height = h;
+          const tctx = tmpGlass.getContext('2d');
+          const img = tctx.createImageData(w, h);
+          const d = img.data;
+          for (let y = 0; y < h; y++) {
+            const s0 = off + (h - 1 - y) * pitch;
+            for (let x = 0; x < w; x++) {
+              const s = s0 + x * 3;
+              const o = (y * w + x) * 4;
+              d[o] = b[s + 2]; d[o + 1] = b[s + 1]; d[o + 2] = b[s]; d[o + 3] = 255;
+            }
+          }
+          tctx.putImageData(img, 0, 0);
+          faceCtx.setTransform(1, 0, 0, 1, 0, 0);
+          faceCtx.imageSmoothingEnabled = false;
+          faceCtx.clearRect(0, 0, face.width, face.height);
+          faceCtx.fillStyle = '#000';
+          faceCtx.fillRect(0, 0, face.width, face.height);
+          faceCtx.drawImage(tmpGlass, 0, 0, face.width, face.height);
+        });
+
+    const glassLoop = () => {
+      if (!glassRunning || glassBusy) return;
+      glassBusy = true;
+      glassFrame()
+        .then(() => { if (++glassTick % 4 === 0) return pollLive(); })  // info rows ~1.5 s
+        .catch(() => { /* the robot is not there */ })
+        .then(() => {
+          glassBusy = false;
+          if (glassRunning) glassTimer = setTimeout(glassLoop, 150);
+        });
     };
 
     // ---- the state (activity, reason, flags) ----
@@ -463,32 +519,45 @@ export default App.register({
     renderFace(0);
 
     const btn = $id('brLiveBtn');
-    const setBtn = (on) => {
-      liveRunning = on;
+    const btnGlass = $id('brGlassBtn');
+    // Two mutually exclusive live modes: 'face' (the vector composition) and 'glass'
+    // (the real framebuffer, with the act props). 'off' stops everything.
+    const setMode = (mode) => {
+      liveRunning = mode === 'face';
       if (btn) {
-        btn.textContent = on ? '⏸ vivo' : '▶ vivo';
-        btn.title = on ? 'Ferma il rendering dal vivo' : 'Avvia il rendering dal vivo (richiede /api/face/live)';
-        btn.classList.toggle('on', on);
+        btn.textContent = mode === 'face' ? '⏸ vivo' : '▶ vivo';
+        btn.title = mode === 'face' ? 'Ferma il viso vettoriale' : 'Avvia il viso vettoriale (senza accessori)';
+        btn.classList.toggle('on', mode === 'face');
       }
-      if (on) {
-        // pollLive every 200 ms; paintLiveRows already redraws the graph on each frame,
-        // so there is no separate slower loop.
+      if (btnGlass) {
+        btnGlass.textContent = mode === 'glass' ? '▣ vetro ✓' : '▣ vetro';
+        btnGlass.classList.toggle('on', mode === 'glass');
+      }
+      // stop everything, then start the chosen mode
+      brGroup.stop();
+      if (App._brRaf) { cancelAnimationFrame(App._brRaf); App._brRaf = null; }
+      clearTimeout(glassTimer); glassTimer = 0; glassRunning = false; glassBusy = false;
+      if (mode === 'face') {
         brGroup.start(200, pollLive, 0, null);
         App._brRaf = requestAnimationFrame(drawLive);
+      } else if (mode === 'glass') {
+        glassRunning = true;
+        glassLoop();
       } else {
-        brGroup.stop();
-        if (App._brRaf) { cancelAnimationFrame(App._brRaf); App._brRaf = null; }
+        // off: back to the one-shot vector face
+        pollLive().then(() => renderFace(0));
       }
     };
-    if (btn) btn.addEventListener('click', () => setBtn(!liveRunning));
+    if (btn) btn.addEventListener('click', () => setMode(liveRunning ? 'off' : 'face'));
+    if (btnGlass) btnGlass.addEventListener('click', () => setMode((btnGlass.classList.contains('on')) ? 'off' : 'glass'));
 
-    App._brSetLive = setBtn;
+    App._brSetLive = setMode;
     App._brTheme = () => drawGraph();
     App._brGalleryStop = () => stopGalleryAnim();
   },
 
   unmount() {
-    if (App._brSetLive) App._brSetLive(false);
+    if (App._brSetLive) App._brSetLive('off');
     if (App._brGalleryStop) App._brGalleryStop();
     AppConn.unregister && AppConn.unregister('brain');
     delete App._brSetLive;
