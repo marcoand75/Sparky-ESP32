@@ -92,10 +92,10 @@ export default App.register({
         label.innerHTML = `<b>${esc(x.name || 'camera')}</b> <span class="meta">${esc(host)}</span>`;
         const btns = document.createElement('span');
         btns.className = 'btns';
-        const play = document.createElement('button');
-        play.className = 'sm';
-        play.textContent = 'Play';
-        play.addEventListener('click', () => play(i));
+        const btnPlay = document.createElement('button');
+        btnPlay.className = 'sm';
+        btnPlay.textContent = 'Play';
+        btnPlay.addEventListener('click', () => play(i));
         const ed = document.createElement('button');
         ed.className = 'sm';
         ed.textContent = 'Modifica';
@@ -104,7 +104,7 @@ export default App.register({
         del.className = 'sm danger';
         del.textContent = 'Elimina';
         del.addEventListener('click', () => remove(i));
-        btns.append(play, ed, del);
+        btns.append(btnPlay, ed, del);
         row.append(label, btns);
         list.appendChild(row);
       });
