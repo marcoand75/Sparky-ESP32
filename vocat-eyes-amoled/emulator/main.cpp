@@ -252,10 +252,14 @@ static Vector2 ringPoint(float dirDeg, float r) {
 }
 
 static void drawRobot(int viewW, int viewH) {
-  float size = (float)fminf(viewW - 150.0f, viewH - 120.0f);
+  // fit the glass (portrait 368x448) in the view: the height drives the size, so the
+  // panel is never taller than the window (the old size ignored the aspect ratio and
+  // the glass overflowed the bottom, looking wrong / rotated).
+  float size = (float)fminf(viewW - 170.0f, (viewH - 150.0f) * LCD_W / LCD_H);
   if (size < 200.0f) size = 200.0f;
+  float h = size * (float)LCD_H / (float)LCD_W;
   lcdScale = size / (float)LCD_W;
-  lcdRect = {(viewW - size) * 0.5f, (viewH - size) * 0.5f + 8.0f, size, size * (float)LCD_H / (float)LCD_W};
+  lcdRect = {(viewW - size) * 0.5f, (viewH - h) * 0.5f + 6.0f, size, h};
   Vector2 c = {lcdRect.x + lcdRect.width * 0.5f, lcdRect.y + lcdRect.height * 0.5f};
 
   // the ring of directions
@@ -306,6 +310,18 @@ static void drawRobot(int viewW, int viewH) {
     DrawCircleLinesV(p, 16, Fade(WHITE, 0.6f));
   }
   label("click screen = tap   drag = pet   hold = clock   click ring = talk from there", 18, viewH - 36, DIM);
+
+  // the physical side buttons: BOOT (left) and PWR (right), short or long (2 s)
+  {
+    const float bw = 48, bh = 34;
+    float lx = lcdRect.x - bw - 12;
+    float rx = lcdRect.x + lcdRect.width + 12;
+    float cy = lcdRect.y + lcdRect.height * 0.5f - bh - 3;
+    if (button({lx, cy, bw, bh}, "BOOT")) sensors.injectSide(true, false);
+    if (button({lx, cy + bh + 6, bw, bh}, "BOOT 2s")) sensors.injectSide(true, true);
+    if (button({rx, cy, bw, bh}, "PWR")) sensors.injectSide(false, false);
+    if (button({rx, cy + bh + 6, bw, bh}, "PWR 2s")) sensors.injectSide(false, true);
+  }
 }
 
 static void drawPanel(int x0, int winH) {
@@ -415,7 +431,7 @@ static void drawPanel(int x0, int winH) {
   y += 8;
   label("1-9 faces  TAB next  [ ] act  0 play  Y yes  U no  H hola  A auto  V talk  S bang  W wake word", x, y, DIM);
   y += 13;
-  label("I clock  C charger  Q states  R record GIF  P shot  F fast  ENTER pause", x, y, DIM);
+  label("B BOOT  N PWR  (Shift = long)   I clock  C charger  Q states  R record  P shot  F fast  ENTER pause", x, y, DIM);
   y += 13;
   label("LEFT/RIGHT: move voice dir  UP/DOWN: speed  SHIFT+TAB: prev face", x, y, DIM);
 }
@@ -558,6 +574,9 @@ static void handleKeys() {
   if (IsKeyPressed(KEY_ENTER)) sim.paused = !sim.paused;
   if (IsKeyPressed(KEY_LEFT)) talk(sim.voiceDir - 30.0f < -180.0f ? sim.voiceDir + 330.0f : sim.voiceDir - 30.0f, 0.8);
   if (IsKeyPressed(KEY_RIGHT)) talk(sim.voiceDir + 30.0f > 180.0f ? sim.voiceDir - 330.0f : sim.voiceDir + 30.0f, 0.8);
+  // the physical side buttons: B = BOOT, N = PWR; hold Shift for the long press
+  if (IsKeyPressed(KEY_B)) sensors.injectSide(true, IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
+  if (IsKeyPressed(KEY_N)) sensors.injectSide(false, IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
 }
 
 // -------------------------------------------------------------------------------------------------
