@@ -77,6 +77,7 @@ struct Settings {
   bool sounds = true;               // the chirps of the face
   bool autonomous = true;           // looks around, plays, sleeps on its own
   uint8_t talkEnd = 1;              // index in Settings::TALK_END_S
+  uint8_t pttMax = 2;               // index in Settings::PTT_MAX_S (max PTT recording)
   bool imuEnabled = false;          // react to tilt / shake (default off for testing)
   bool audioEnabled = true;         // react to sounds / voice (default on)
   // Two different volumes: the face has its own, the MP3 player has another one,
@@ -108,6 +109,8 @@ struct Settings {
   static const int VOICE_COUNT;
   static const uint8_t TALK_END_S[];
   static const int TALK_END_COUNT;
+  static const uint8_t PTT_MAX_S[];   // 10, 20, 30, 60 seconds (max PTT recording)
+  static const int PTT_MAX_COUNT;
   static const uint16_t IDLE_DIM_MIN[];  // 0, 1, 2, 5, 10, 15 minutes (0 = mai)
   static const int IDLE_DIM_COUNT;
   static const uint16_t IDLE_OFF_MIN[];  // 0, 5, 10, 30, 60 minutes (0 = mai)
@@ -117,6 +120,7 @@ struct Settings {
 
   const char *voiceName() const { return VOICES[voice % VOICE_COUNT]; }
   uint32_t talkEndMs() const { return TALK_END_S[talkEnd % TALK_END_COUNT] * 1000UL; }
+  uint32_t pttMaxMs() const { return PTT_MAX_S[pttMax % PTT_MAX_COUNT] * 1000UL; }
   uint32_t idleDimMs() const { return (uint32_t)IDLE_DIM_MIN[idleDim % IDLE_DIM_COUNT] * 60000UL; }
   uint32_t idleOffMs() const { return (uint32_t)IDLE_OFF_MIN[idleOff % IDLE_OFF_COUNT] * 60000UL; }
   void load();  // defaults, then /system.json
@@ -128,7 +132,7 @@ struct Settings {
 class SettingsScreen {
  public:
   enum Item : uint8_t {
-    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, CSV, BLE, DIM, SCREEN_OFF,
+    VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, PTT_MAX, CSV, BLE, DIM, SCREEN_OFF,
     ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, ITEM_COUNT
   };  // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);

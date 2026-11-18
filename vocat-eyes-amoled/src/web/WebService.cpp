@@ -1909,6 +1909,7 @@ static String settingsJson() {
   doc["sounds"] = s.sounds;
   doc["autonomous"] = s.autonomous;
   doc["talkEnd"] = (int)s.talkEnd;
+  doc["pttMax"] = (int)s.pttMax;
   doc["imuEnabled"] = s.imuEnabled;
   doc["audioEnabled"] = s.audioEnabled;
   doc["mp3Volume"] = s.mp3Volume;
@@ -3514,8 +3515,11 @@ static void chatTaskStart() {
   }
 }
 
-// ---- the recording: 4 s of the microphone, 16 kHz mono, into PSRAM ------------
-constexpr size_t REC_SAMPLES = 16000u * 4u;
+// ---- the recording: up to 60 s of the microphone, 16 kHz mono, into PSRAM ----------
+// The buffer is the maximum (60 s); the voice task stops earlier based on the PTT max
+// setting (settings.pttMaxMs()), so a hold records for the whole duration and the answer
+// only starts when the button is released (or the max is reached).
+constexpr size_t REC_SAMPLES = 16000u * 60u;
 static uint8_t *gRec = nullptr;  // the WAV: 44 bytes of header + the PCM
 static volatile size_t gRecN = 0;
 static volatile bool gRecOn = false;
@@ -3631,6 +3635,7 @@ static bool httpPostWav(const String &url, const String &path, const uint8_t *wa
   wc->print(pre);
   size_t sent = 0;
   while (sent < wavLen) {
+    if (gVoiceAbort) { wc->stop(); return -1; }  // cancelled: close the connection now
     size_t c = wavLen - sent;
     if (c > 4096) c = 4096;
     size_t w = wc->write(wav + sent, c);
@@ -4410,9 +4415,10 @@ static void voiceTtsTask(void *) {
       gRecOn = true;
       listener_->setSink(recSink, nullptr);
       listener_->setSinkEnabled(true);
-      Serial.println("voice: recording 4 s");
+      Serial.println("voice: recording");
       uint32_t tRec = millis();
-      while (gRecOn && (uint32_t)(millis() - tRec) < 4500) vTaskDelay(pdMS_TO_TICKS(50));
+      uint32_t recMs = settings.pttMaxMs();
+      while (gRecOn && (uint32_t)(millis() - tRec) < recMs) vTaskDelay(pdMS_TO_TICKS(50));
       gRecOn = false;
       listener_->setSinkEnabled(false);
       listener_->setSink(nullptr, nullptr);
@@ -5444,6 +5450,14 @@ void WebService::voiceRecordStop() {
     return;
   }
   writeWavHeader((uint32_t)gRecN);
+  // A previous request is still in flight: do not overwrite it. Setting busy=true now and
+  // chain=true would be lost when the old request ends with busy=false, so the recording
+  // would never be sent. The PTT waits for idle before recording again; this is a safety net.
+  if (gVoice.busy) {
+    Serial.println("voice: busy, the recording is dropped");
+    gVoice.err[0] = 0;
+    return;
+  }
   gVoice.seq++;
   gVoice.ok = false;
   gVoice.err[0] = 0;

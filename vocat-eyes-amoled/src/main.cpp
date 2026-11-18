@@ -1595,8 +1595,11 @@ void loop() {
       answerCancelled = true;   // this press must not also start a new recording
       Serial.println("voice: the answer was cancelled");
       bootShort = bootLong = bootVery = pwrShort = pwrLong = pwrVery = false;
-    } else if (gPttPhase == PTT_ANSWER && !player.playing() && (uint32_t)(now - gPttT0) > 400) {
-      // The answer has been read: the balloon ends by itself (its own duration).
+    } else if (gPttPhase == PTT_ANSWER && !player.playing() && !WebService::voiceBusy() && (uint32_t)(now - gPttT0) > 400) {
+      // The answer has been read AND the voice task is done: the balloon ends by itself
+      // (its own duration). Waiting for !voiceBusy() avoids starting a new recording while
+      // the previous request is still streaming (which would be dropped: busy=false would
+      // overwrite the new busy=true).
       gPttPhase = PTT_IDLE;
     }
   }
@@ -1798,8 +1801,8 @@ void loop() {
         gPttT0 = now;
     brain.forceAct(Acts::find("Wait"));  // the ASCII spinner while the answer is prepared
         WebService::voiceRecordStop();
-      } else if ((uint32_t)(now - gPttT0) > 30000UL) {
-        // 30 s of recording are enough: stop and send what was said.
+      } else if ((uint32_t)(now - gPttT0) > settings.pttMaxMs()) {
+        // The PTT max recording time: stop and send what was said.
         gPttPhase = PTT_WAIT;
         gPttT0 = now;
         WebService::voiceRecordStop();

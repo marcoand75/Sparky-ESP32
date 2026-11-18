@@ -15,6 +15,8 @@ const char *const Settings::VOICES[] = {"Puck", "Charon", "Kore", "Fenrir", "Aoe
 const int Settings::VOICE_COUNT = 8;
 const uint8_t Settings::TALK_END_S[] = {10, 20, 30, 60};
 const int Settings::TALK_END_COUNT = 4;
+const uint8_t Settings::PTT_MAX_S[] = {10, 20, 30, 60};
+const int Settings::PTT_MAX_COUNT = 4;
 // Power management: the first entry is "never" in both tables.
 const uint16_t Settings::IDLE_DIM_MIN[] = {0, 1, 2, 5, 10, 15};
 const int Settings::IDLE_DIM_COUNT = 6;
@@ -65,6 +67,7 @@ const RowDef kRows[] = {
     {SettingsScreen::BRIGHTNESS, "Bright"},
     {SettingsScreen::SOUNDS, "Sounds"},
     {SettingsScreen::TALK_END, "Talk end"},
+    {SettingsScreen::PTT_MAX, "PTT max"},
     {-1, "Assistente"},
     {SettingsScreen::VOICE, "Voice"},
     {SettingsScreen::WAKE, "Hi ESP"},
@@ -167,6 +170,7 @@ void SettingsScreen::change(int item, int dir) {
     case IMU: c.imuEnabled = !c.imuEnabled; break;
     case AUDIO: c.audioEnabled = !c.audioEnabled; break;
     case TALK_END: c.talkEnd = (uint8_t)((c.talkEnd + Settings::TALK_END_COUNT + dir) % Settings::TALK_END_COUNT); break;
+    case PTT_MAX: c.pttMax = (uint8_t)((c.pttMax + Settings::PTT_MAX_COUNT + dir) % Settings::PTT_MAX_COUNT); break;
     case CSV: c.csvLog = !c.csvLog; break;
     case BLE: c.bleEnabled = !c.bleEnabled; break;
     case DIM:
@@ -237,6 +241,7 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case IMU: snprintf(out, n, "%s", c.imuEnabled ? "yes" : "no"); break;
     case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "yes" : "no"); break;
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
+    case PTT_MAX: snprintf(out, n, "%d s", Settings::PTT_MAX_S[c.pttMax % Settings::PTT_MAX_COUNT]); break;
     case CSV: snprintf(out, n, "%s", c.csvLog ? "yes" : "no"); break;
     case BLE: snprintf(out, n, "%s", c.bleEnabled ? "on" : "off"); break;
     case DIM: {

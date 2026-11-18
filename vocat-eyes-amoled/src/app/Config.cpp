@@ -37,6 +37,7 @@ const Key kNum[] = {
     {"brightness", &Settings::brightness, nullptr},
     {"voice", &Settings::voice, nullptr},
     {"talkEnd", &Settings::talkEnd, nullptr},
+    {"pttMax", &Settings::pttMax, nullptr},
     {"mp3Volume", &Settings::mp3Volume, nullptr},
     {"idleDim", &Settings::idleDim, nullptr},
     {"idleOff", &Settings::idleOff, nullptr},
@@ -142,6 +143,7 @@ void clampSettings(Settings &s) {
   s.mp3Volume = (uint8_t)constrain((int)s.mp3Volume, 0, 100);
   s.voice = (uint8_t)(s.voice % Settings::VOICE_COUNT);
   s.talkEnd = (uint8_t)(s.talkEnd % Settings::TALK_END_COUNT);
+  s.pttMax = (uint8_t)(s.pttMax % Settings::PTT_MAX_COUNT);
   s.idleDim = (uint8_t)(s.idleDim % Settings::IDLE_DIM_COUNT);
   s.idleOff = (uint8_t)(s.idleOff % Settings::IDLE_OFF_COUNT);
 }
@@ -223,7 +225,7 @@ constexpr size_t kHeaderV2 = 20;
 // The payload layout of that firmware (the scalars in the order below, then the switches,
 // the three counts, wifiLast, the networks, the feeds, the streams).
 struct LegacyConfig {
-  uint8_t volume, brightness, voice, talkEnd, mp3Volume, idleDim, idleOff;
+  uint8_t volume, brightness, voice, talkEnd, pttMax, mp3Volume, idleDim, idleOff;
   bool wakeWord, sounds, autonomous, imuEnabled, audioEnabled, csvLog, bleEnabled;
   bool statusBattery, statusNet, statusActivity, statusPower, micAlways, eco, wifiSleep;
   uint8_t networkCount = 0, feedCount = 0, streamCount = 0;
@@ -257,7 +259,7 @@ bool decodeLegacy(const uint8_t *p, size_t length, LegacyConfig &c) {
     pos += n;
     return true;
   };
-  if (!u8(&c.volume) || !u8(&c.brightness) || !u8(&c.voice) || !u8(&c.talkEnd) ||
+  if (!u8(&c.volume) || !u8(&c.brightness) || !u8(&c.voice) || !u8(&c.talkEnd) || !u8(&c.pttMax) ||
       !u8(&c.mp3Volume) || !u8(&c.idleDim) || !u8(&c.idleOff))
     return false;
   uint8_t b;
@@ -540,6 +542,7 @@ bool migrateLegacy() {
     s.brightness = lc.brightness;
     s.voice = lc.voice;
     s.talkEnd = lc.talkEnd;
+    s.pttMax = lc.pttMax;
     s.mp3Volume = lc.mp3Volume;
     s.idleDim = lc.idleDim;
     s.idleOff = lc.idleOff;

@@ -5,6 +5,7 @@ import App, { $, esc, icon } from '../app.js';
 
 const VOICES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'];
 const TALK_END = [10, 20, 30, 60];
+const PTT_MAX = [10, 20, 30, 60];
 
 const IDLE_DIM = [[0, 'mai'], [1, '1 min'], [2, '2 min'], [3, '5 min'], [4, '10 min'], [5, '15 min']];
 const IDLE_OFF = [[0, 'mai'], [1, '5 min'], [2, '10 min'], [3, '30 min'], [4, '60 min']];
@@ -47,6 +48,10 @@ export default App.register({
             <div class="row stack">
               <span class="r-label">Fine conversazione dopo</span>
               <div id="wrap-talkEnd">${sel('talkEnd', TALK_END.map((s, i) => [i, s + ' s']), 0)}</div>
+            </div>
+            <div class="row stack">
+              <span class="r-label">Durata max registrazione PTT <small>Push-to-talk: quanto registra al massimo</small></span>
+              <div id="wrap-pttMax">${sel('pttMax', PTT_MAX.map((s, i) => [i, s + ' s']), 0)}</div>
             </div>
             ${sw('wake', 'Wake word (Hi ESP)')}
             ${sw('sounds', 'Suoni del viso')}
@@ -113,6 +118,7 @@ export default App.register({
       const chk = (id, v) => { const e = $id(id); if (e) e.checked = !!v; };
       set('voice', d.voice);
       set('talkEnd', d.talkEnd);
+      set('pttMax', d.pttMax);
       chk('wake', d.wakeWord);
       chk('sounds', d.sounds);
       chk('auto', d.autonomous);
@@ -146,6 +152,7 @@ export default App.register({
       sounds: $id('sounds').checked,
       autonomous: $id('auto').checked,
       talkEnd: Number($id('talkEnd').value),
+      pttMax: Number($id('pttMax').value),
       imuEnabled: $id('imu').checked,
       audioEnabled: $id('aud').checked,
       csvLog: $id('csvLog').checked,
