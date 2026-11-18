@@ -5,6 +5,7 @@
 import './brain.js';
 import './assistant.js';
 import './chat.js';
+import './control.js';
 
 import './info.js';
 import './settings.js';

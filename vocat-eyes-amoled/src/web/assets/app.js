@@ -59,6 +59,8 @@ const ICONS = {
   check: '<path d="M5 12.5 9.5 17 19 7"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   dot: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
+  control:
+    '<rect x="7.5" y="3" width="9" height="18" rx="2"/><circle cx="12" cy="7.5" r="1.4"/><path d="M10.3 11.5h.01M13.7 11.5h.01M10.3 14.5h.01M13.7 14.5h.01M10.3 17.5h.01M13.7 17.5h.01"/>',
 };
 
 // One icon as an SVG string (or an element, with iconEl()).
