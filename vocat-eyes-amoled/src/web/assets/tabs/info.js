@@ -61,6 +61,18 @@ export default App.register({
           </p>
         </div>
       </section>
+
+      <section class="panel" style="grid-column: 1 / -1">
+        <div class="panel-h"><span class="h-icon">${icon('terminal')}</span><h2>Log seriale</h2>
+          <span class="h-actions">
+            <button class="sm" id="btnLogStart">▶ Start</button>
+            <button class="sm" id="btnLogStop" disabled>⏸ Stop</button>
+          </span>
+        </div>
+        <div class="panel-b">
+          <pre id="logView" class="log-view">Premi Start per vedere il log seriale del dispositivo in tempo reale.</pre>
+        </div>
+      </section>
     </div>`;
   },
 
@@ -99,10 +111,55 @@ export default App.register({
 
     $id('btnRefresh').addEventListener('click', load);
     await load();
+
+    // ---- live serial log (stopped by default) ----
+    const logView = $id('logView');
+    const btnLogStart = $id('btnLogStart');
+    const btnLogStop = $id('btnLogStop');
+    let logTimer = 0;
+    let logSince = 0;
+
+    const pollLog = async () => {
+      try {
+        const d = await App.get('/api/serial?since=' + logSince);
+        if (d && d.ok) {
+          logSince = d.size;
+          if (d.data) {
+            logView.textContent += d.data;
+            // keep the last ~100 KB to bound the DOM
+            if (logView.textContent.length > 100000)
+              logView.textContent = logView.textContent.slice(-100000);
+            logView.scrollTop = logView.scrollHeight;
+          }
+        }
+      } catch (e) { /* the device is not there: keep the last lines */ }
+    };
+
+    const startLog = () => {
+      if (logTimer) return;
+      if (btnLogStart) btnLogStart.disabled = true;
+      if (btnLogStop) btnLogStop.disabled = false;
+      logView.textContent = '';
+      logSince = 0;   // the buffer holds ~8 KB: start from the oldest line
+      pollLog();
+      logTimer = setInterval(pollLog, 1000);
+    };
+
+    const stopLog = () => {
+      if (logTimer) { clearInterval(logTimer); logTimer = 0; }
+      if (btnLogStart) btnLogStart.disabled = false;
+      if (btnLogStop) btnLogStop.disabled = true;
+    };
+
+    if (btnLogStart) btnLogStart.addEventListener('click', startLog);
+    if (btnLogStop) btnLogStop.addEventListener('click', stopLog);
+    App._infoLogStop = stopLog;
     // No auto-polling: the user clicks "Aggiorna" or connects from the top bar.
   },
 
   unmount() {
+    if (App._infoLogStop) App._infoLogStop();
+    App._infoLogStop = null;
     // no timer to stop
   },
 });

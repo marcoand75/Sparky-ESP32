@@ -59,6 +59,25 @@
 #include <esp_random.h>
 #endif
 
+#include "core/LogBuffer.h"
+
+// Tee the Serial output to the log buffer, so the web page can show the log live.
+// The real UART is kept in emuRealSerial; the firmware's Serial becomes the tee.
+static HWCDC &emuRealSerial = Serial;
+class LogSerial : public Print {
+ public:
+  void begin(unsigned long baud) { emuRealSerial.begin(baud); }
+  size_t write(uint8_t c) override { LogBuffer::push(&c, 1); return emuRealSerial.write(c); }
+  size_t write(const uint8_t *b, size_t l) override { LogBuffer::push(b, l); return emuRealSerial.write(b, l); }
+  int available() { return emuRealSerial.available(); }
+  int read() { return emuRealSerial.read(); }
+  int peek() { return emuRealSerial.peek(); }
+  void flush() { emuRealSerial.flush(); }
+  void setTxTimeoutMs(uint32_t ms) { emuRealSerial.setTxTimeoutMs(ms); }
+};
+#define Serial LogSerial_
+static LogSerial LogSerial_;
+
 Canvas canvas;
 AmoledLcd lcd;
 FaceEngine face;
@@ -1056,7 +1075,7 @@ static const char *shortError(const char *e) {
   if (!strncmp(e, "registrazione troppo corta", 25)) return "troppo breve";
   if (!strncmp(e, "microfono spento", 16)) return "microfono spento";
   if (!strncmp(e, "nessuna risposta", 16)) return "nessuna risposta";
-  if (!strncmp(e, "timeout", 7)) return "nessuna risposta";
+  if (!strncmp(e, "timeout", 7)) return "tempo scaduto";
   return "errore";
 }
 
@@ -1843,7 +1862,7 @@ void loop() {
         }
       } else if ((uint32_t)(now - gPttT0) > 120000UL) {
         gPttPhase = PTT_IDLE;
-        brain.say("timeout");
+        brain.say("tempo scaduto");
       }
     } else {  // PTT_ANSWER: the answer is playing and the balloon writes it
       // The touch and the buttons are handled above (before the page uses them).

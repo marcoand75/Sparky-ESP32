@@ -20,6 +20,7 @@
 #include <math.h>
 
 #include "../audio/Listener.h"
+#include "../core/LogBuffer.h"
 #include "../brain/Sensors.h"
 #include "../brain/Metrics.h"
 #include "../brain/Brain.h"
@@ -594,6 +595,21 @@ static void handleApiPerf() {
   doc["largest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   doc["psram"] = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   doc["psramLargest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+// The serial log, for the web page's live log panel. ?since=<n> returns the bytes
+// written after the absolute counter n (the client keeps the last n it saw).
+static void handleApiSerial() {
+  NetActivity::wifi();
+  uint32_t since = 0;
+  if (server->hasArg("since")) since = server->arg("since").toInt();
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["size"] = LogBuffer::size();
+  doc["data"] = LogBuffer::text(since);
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
@@ -4014,13 +4030,22 @@ static int streamVoiceBody(Client *wc, bool b64, bool chunked, char *jsonOut, si
   gVoice.speechStartMs = 0;
   gVoice.speechEndMs = 0;
   uint32_t tEnd = millis() + 240000;
+  uint32_t lastData = millis();  // when the last byte arrived (for the client timeout)
   while (millis() < tEnd && state != 2 && !gVoiceAbort) {
     int n = wc->read(rbuf, sizeof(rbuf));
     if (n <= 0) {
       if (!wc->connected()) break;
+      // The client timed out (no data for 30 s): the server is too slow. Say so in the
+      // balloon instead of waiting silently until the 240 s guard.
+      if (millis() - lastData > 30000) {
+        snprintf(gVoice.err, sizeof(gVoice.err), "timeout: nessuna risposta dal server");
+        wc->stop();
+        return -1;
+      }
       delay(2);
       continue;
     }
+    lastData = millis();
     for (int k = 0; k < n && !gVoiceAbort; k++) {
       char ch = (char)rbuf[k];
       if (chunked) {
@@ -4321,7 +4346,7 @@ static int voiceChatOnce(const String &base, const String &chatId, const uint8_t
   int code = 0;
   if (!readHttpHead(wc, hdr, code)) {
     wc->stop();
-    if (!code) snprintf(gVoice.err, sizeof(gVoice.err), "voice: risposta");
+    if (!code) snprintf(gVoice.err, sizeof(gVoice.err), "timeout: nessuna risposta dal server");
     else snprintf(gVoice.err, sizeof(gVoice.err), "voice http %d", code);
     return -1;
   }
@@ -5246,6 +5271,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
     server->on(a.path, HTTP_GET, [a]() { sendAsset(a); });
   }
   server->on("/api/info", handleApiInfo);
+  server->on("/api/serial", handleApiSerial);
   server->on("/api/perf", handleApiPerf);
   server->on("/api/stats", handleApiStats);
   server->on("/api/power", handleApiPower);

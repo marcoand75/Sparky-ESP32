@@ -564,6 +564,23 @@ button.on { background: var(--accent-soft); border-color: color-mix(in srgb, var
 .msg { font-size: 12px; color: var(--muted); min-height: 16px; margin-top: 6px; }
 .msg.ok { color: var(--teal); }
 .msg.err { color: var(--red); }
+
+/* live serial log (Info tab) */
+.log-view {
+  margin: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink);
+  max-height: 420px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }
 .small { font-size: 12px; }
