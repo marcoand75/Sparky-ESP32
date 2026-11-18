@@ -21,9 +21,14 @@
 #include <string>
 #include <vector>
 
+// raylib declares a `Gesture` type that clashes with the firmware's Gesture enum
+// (Sensors.h). Rename raylib's for the duration of its headers, then restore the name
+// so the firmware enum is the one the rest of this file sees.
+#define Gesture RAYLIB_Gesture
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
+#undef Gesture
 
 #include "EmuHw.h"
 
@@ -31,6 +36,13 @@
 #include "../src/brain/Brain.h"
 #include "../src/brain/Sensors.h"
 #include "../src/face/FaceEngine.h"
+
+// The firmware headers do not pull <Arduino.h> (the emulator supplies its own
+// millis()/micros()); give applyInputs() the two constants it needs.
+#ifndef LOW
+#define LOW 0
+#define HIGH 1
+#endif
 
 // ---- the sketch ------------------------------------------------------------------
 extern void setup();
@@ -286,15 +298,8 @@ static void drawRobot(int viewW, int viewH) {
   DrawRectangle(lcdRect.x - 10, lcdRect.y - 10, lcdRect.width + 20, lcdRect.height + 20, {8, 9, 12, 255});
   float light = 0.15f + 0.85f * emuHw.backlight / 255.0f;
   unsigned char k = (unsigned char)(255 * light);
-  rlSetTexture(lcdTex.id);
-  rlBegin(RL_QUADS);
-  rlColor4ub(k, k, k, 255);
-  rlTexCoord2f(0.0f, 0.0f); rlVertex2f(lcdRect.x, lcdRect.y);
-  rlTexCoord2f(1.0f, 0.0f); rlVertex2f(lcdRect.x + lcdRect.width, lcdRect.y);
-  rlTexCoord2f(1.0f, 1.0f); rlVertex2f(lcdRect.x + lcdRect.width, lcdRect.y + lcdRect.height);
-  rlTexCoord2f(0.0f, 1.0f); rlVertex2f(lcdRect.x, lcdRect.y + lcdRect.height);
-  rlEnd();
-  rlSetTexture(0);
+  DrawTexturePro(lcdTex, (Rectangle){0, 0, (float)LCD_W, (float)LCD_H}, lcdRect, (Vector2){0, 0},
+                 0.0f, (Color){k, k, k, 255});
   if (emuHw.touchDown) {
     Vector2 p = {lcdRect.x + emuHw.touchX * lcdScale, lcdRect.y + emuHw.touchY * lcdScale};
     DrawCircleV(p, 16, Fade(WHITE, 0.18f));
@@ -320,11 +325,11 @@ static void drawPanel(int x0, int winH) {
   y += 14;
   uint8_t mood = brain.mood();
   label("mood", x, y, DIM);
-  label(brain.moodName(), x + 40, y, MOOD_COLOR[mood]);
+  label(Expressions::moodName(brain.mood()), x + 40, y, MOOD_COLOR[mood]);
   label("doing", x + 130, y, DIM);
   label(brain.autonomous() ? brain.activityName() : "manual (auto off)", x + 170, y, brain.autonomous() ? TXT : WARN);
-  label("alone", x + 300, y, DIM);
-  label(TextFormat("%us", brain.aloneMs() / 1000), x + 340, y, TXT);
+  label("mode", x + 300, y, DIM);
+  label(TextFormat("#%u", (unsigned)mood), x + 340, y, TXT);
   if (brain.night()) label("NIGHT", x + 420, y, VOICE);
   y += 14;
   label("face", x, y, DIM);
@@ -388,7 +393,7 @@ static void drawPanel(int x0, int winH) {
   if (button({(float)x + 332, (float)y, 80, 20}, "clock  [I]")) brain.requestInfo();
   y += row;
 
-  led(x + 8, y + 10, s.battery.valid, s.batteryLow ? HOT : OK_C);
+  led(x + 8, y + 10, s.battery.valid, s.battery.low ? HOT : OK_C);
   label("Battery", x + 22, y + 5, TXT);
   label("AXP2101", x + 90, y + 5, DIM);
   slider(2, {(float)x + 160, (float)y, 160, 20}, &sim.batteryPct, 0.0f, 100.0f,

@@ -10,6 +10,7 @@ static bool pinOk(int pin) { return pin >= 0 && pin < EMU_PINS; }
 // ---- time: the simulated clock, so the emulator can pause or fast-forward -------
 unsigned long millis() { return (unsigned long)emuHw.clockMs; }
 unsigned long micros() { return (unsigned long)(emuHw.clockMs * 1000.0); }
+uint64_t emuMillis() { return (uint64_t)emuHw.clockMs; }
 void delay(unsigned long ms) { emuHw.clockMs += (double)ms; }
 void delayMicroseconds(unsigned int us) { emuHw.clockMs += us / 1000.0; }
 void yield() {}

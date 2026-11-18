@@ -17,6 +17,8 @@ bool Codec::initDac() { return true; }
 bool Codec::initAdc() { return true; }
 bool Codec::wr(uint8_t, uint8_t, uint8_t) { return true; }
 bool Codec::rd(uint8_t, uint8_t, uint8_t &) { return true; }
+uint8_t Codec::readReg(uint8_t reg) { (void)reg; return 0xFF; }
+uint8_t Codec::readVolume() { return 0xFF; }
 
 #else
 #include <Wire.h>

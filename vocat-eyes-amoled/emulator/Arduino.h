@@ -66,11 +66,21 @@ class HardwareSerial {
     return n + println();
   }
   size_t println(float v, int digits) { return print(v, digits) + println(); }
+  size_t println(double v) { return println((float)v); }
+
+  void setTxTimeoutMs(uint32_t) {}  // no blocking writes on the desktop console
 
  private:
   void out(const char *s);
 };
 
 extern HardwareSerial Serial;
+
+// The emulator's monotonic clock (Arduino.cpp).
+uint64_t emuMillis();
+
+// ---- device mocks (String, Wire, SD_MMC, ESP, heap_caps, ...) ---------------------
+// Pulled in last so every <Arduino.h> consumer sees the whole surface.
+#include "EmuMocks.h"
 
 #endif

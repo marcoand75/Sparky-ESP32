@@ -39,23 +39,23 @@ void GeminiLive::emit(uint8_t kind, const char *name, const char *text) {
   TalkEvent *q = (TalkEvent *)events_;
   q->kind = kind;
   strncpy(q->name, name, sizeof(q->name) - 1);
+  q->name[sizeof(q->name) - 1] = 0;
   strncpy(q->text, text, sizeof(q->text) - 1);
+  q->text[sizeof(q->text) - 1] = 0;
 }
-bool GeminiLive::wifiConnected() const { return reconnect_ && millis() - wifiSinceMs_ > 2500; }
-const char *GeminiLive::wifiInfo() const { return wifiConnected() ? "192.168.1.42" : "no wifi (emu)"; }
+bool GeminiLive::sendText(const char *text) { (void)text; return true; }
+bool GeminiLive::takeText(String &out, uint32_t timeoutMs) {
+  (void)timeoutMs;
+  out = String("");
+  return true;
+}
+bool GeminiLive::wifiConnected() const { return connected_; }
+const char *GeminiLive::wifiInfo() const { return connected_ ? "192.168.1.42" : "no wifi (emu)"; }
 void GeminiLive::requestScan() {}
-int GeminiLive::scanResult(WifiNet *, int) { return 0; }
-void GeminiLive::doScan() {}
-void GeminiLive::setCredentials(const char *ssid, const char *pass) {
-  strncpy(ssid_, ssid, sizeof(ssid_) - 1);
-  strncpy(pass_, pass, sizeof(pass_) - 1);
-  reconnect_ = true;
-  wifiSinceMs_ = millis();
-  Serial.printf("wifi: would join '%s' (%d chars of password)\n", ssid_, (int)strlen(pass_));
-}
+int GeminiLive::scanResult(WifiNet *out, int max) { (void)out; (void)max; return 0; }
 void GeminiLive::taskEntry(void *) {}
 void GeminiLive::task() {}
-void GeminiLive::ensureWifi() {}
+void GeminiLive::startTask() {}
 bool GeminiLive::openSession() { return false; }
 void GeminiLive::closeSession() {}
 void GeminiLive::pumpMic() {}

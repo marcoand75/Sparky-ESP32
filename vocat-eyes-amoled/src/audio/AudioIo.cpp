@@ -21,6 +21,11 @@ size_t AudioIo::writeMono(const int16_t *, size_t n) {
   delay(20);
   return n;
 }
+uint32_t AudioIo::writtenFrames() { return 0; }
+uint32_t AudioIo::writeTimeouts() { return 0; }
+uint32_t AudioIo::readFrames() { return 0; }
+uint32_t AudioIo::peakSample() { return 0; }
+int16_t AudioIo::lastSample() { return 0; }
 
 #else
 #include <driver/i2s_std.h>

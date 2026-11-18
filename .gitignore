@@ -62,3 +62,7 @@ Thumbs.db
 
 # screenshot e analisi del framebuffer (generati)
 tools/out/
+
+# --- Emulator desktop (build artifacts) ---
+*.o
+vocat-eyes-amoled/emulator/robot_emu.exe

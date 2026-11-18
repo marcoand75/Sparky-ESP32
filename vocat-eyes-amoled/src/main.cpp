@@ -1280,8 +1280,9 @@ void setup() {
 // Initialize SD card (SDMMC 1-bit mode: CLK=2, CMD=1, D0=3)
 // Note: SD_CS is controlled by TCA9554 expander (pin 7), set HIGH in hwBoardInit
 // Must set pins first for custom pinout
+#ifndef EMULATOR
 SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
-if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
+  if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
     Serial.println("SD card mount failed (card may be absent)");
   } else {
     Serial.printf("SD card mounted: %llu MB\n", SD_MMC.cardSize() / (1024 * 1024));
@@ -1295,6 +1296,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
     Serial.printf("LittleFS ready: %u bytes free\n", (unsigned)LittleFS.totalBytes());
   }
   Metrics::begin();
+#endif  // EMULATOR
 
   // A different personality on every start.
 #ifdef EMULATOR
