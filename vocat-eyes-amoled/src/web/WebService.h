@@ -53,6 +53,9 @@ void begin(Sensors *sensors, SettingsApplyFn apply = nullptr, GeminiLive *gemini
 // Screen power (the web button and /api/info agree on the state).
 void setScreen(bool on);
 bool screenOn();
+// Mirror-only: the firmware tells the web the glass changed (idle/PWR/BOOT), so
+// /api/info's screenOn matches reality without re-triggering the apply callback.
+void setScreenState(bool on);
 // ---- the configuration file (the same /config.json a human edits on the SD) -----
 void configGet(JsonObject out);              // the current settings as JSON
 bool configPost(const String &body, bool &sd);  // applies and saves; sd = written to the card

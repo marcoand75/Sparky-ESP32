@@ -5524,6 +5524,7 @@ void WebService::setScreen(bool on) {
   gScreenOn = on;
   if (screenApply_) screenApply_(on);
 }
+void WebService::setScreenState(bool on) { gScreenOn = on; }
 bool WebService::screenOn() { return gScreenOn; }
 void WebService::setAppJson(AppJsonFn fn) { appJson_ = fn; }
 void WebService::setAppControl(AppOpenFn open, AppCloseFn close) {

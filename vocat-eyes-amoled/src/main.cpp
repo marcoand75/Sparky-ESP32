@@ -110,7 +110,7 @@ static uint32_t gPttT0 = 0;
 static bool gPttWasTouching = false;  // the touch state when the answer started
 static uint32_t infoSince = 0;
 static bool wasInfo = false;
-static float light = 0.0f;  // backlight, smoothed
+// (backlight smoothing moved into ScreenManager)
 
 // ---- physical side buttons ---------------------------------------------------------
 // BOOT = GPIO0 (active LOW). PWR = TCA9554 EXIO4 (active HIGH), read through the
@@ -127,8 +127,7 @@ struct SideButton {
 
 static SideButton gBootBtn;
 static SideButton gPwrBtn;
-static bool gScreenOff = false;  // display on/off (BOOT short on the face screen)
-static uint32_t gScreenOffAt = 0; // when the screen was turned off (re-wake guard)
+// (screen on/off state moved into ScreenManager)
 static String gIpStr;            // last known IP for the info screen
 static bool gRtcWritten = false; // NTP time copied into the PCF85063A once
 
@@ -483,41 +482,133 @@ static void readSerial() {
 // drops to 80 MHz and the glass dims to a fraction of the configured brightness. Every
 // service (Wi-Fi, web, audio, assistant) stays exactly as it is — only the clock and the
 // light change. The first input restores 240 MHz and the standard brightness. After
-// `idleOff` minutes the screen goes off (and only a physical button brings it back).
-static uint32_t gLastInputMs = 0;
+// `idleOff` minutes the screen goes off (and only a physical button or the IMU brings it
+// back). All of this lives in ONE place, ScreenManager: every entry point (touch, side
+// buttons, IMU, the web) calls a method, nothing else touches the backlight or the flags.
+//
+//   OFF --(button / IMU motion)--> ON (full) --(idle >= idleDim)--> DIM (low power)
+//       --(input)--> ON (full) --(idle >= idleOff)--> OFF
+
 // Not static: the web (/api/info) reports the power state.
 bool gLowPower = false;
 static const uint8_t CPU_FULL_MHZ = 240;
 static const uint8_t CPU_LOW_MHZ = 80;
 
-static void enterLowPower(bool on, const char *why) {
-  if (on == gLowPower) return;
-  gLowPower = on;
-  setCpuFrequencyMhz(on ? CPU_LOW_MHZ : CPU_FULL_MHZ);
-  Serial.printf("power: %s, cpu %u MHz\n", why, (unsigned)(on ? CPU_LOW_MHZ : CPU_FULL_MHZ));
-  Metrics::log("power", on ? "low" : "full");
-  settingsScreen.invalidate();
-  musicScreen.invalidate();
-}
+// The single owner of the display: backlight, screen on/off and low power. The loop calls
+// update() once per frame; the entry points (noteActivity, wake, sleep, setScreenOn,
+// setBrightness) are called by the touch, the buttons, the IMU and the web.
+struct ScreenManager {
+  bool off = false;          // the glass is dark
+  uint32_t offAt = 0;        // when it went off (re-wake guard)
+  uint32_t lastInput = 0;    // last real activity (touch, button, PTT, talk)
+  float light = 0.0f;        // smoothed backlight level (0..BACKLIGHT_MAX)
+  bool dark = false;         // cached from the sensors (night), for setBrightness
+  uint32_t lastUpdate = 0;   // for the time-based smoothing
 
-// Asleep the screen is dim; at night it does not dazzle. In low power the whole scale is
-// brought down with it: the setting stays the "standard" brightness to come back to.
-static void updateBacklight(const SensorState &s) {
-  if (gScreenOff) {
+  void begin() { lastInput = millis(); }
+
+  // A real input (touch, side button, PTT, talk): also restores full CPU/brightness.
+  void noteActivity(uint32_t now) {
+    lastInput = now;
+    if (gLowPower) enterLowPower(false, "input");
+  }
+
+  // Screen on: from a side button, the IMU or the web. Restores full power and jumps
+  // the backlight straight to the target (no ~1 s fade from black).
+  void wake(uint32_t now, const char *why) {
+    bool wasOff = off;
+    off = false;
+    offAt = 0;
+    lastInput = now;
+    if (gLowPower) enterLowPower(false, "wake");
+    if (wasOff) {
+      light = target();
+      applyBacklight(1.0f);
+      WebService::setScreenState(true);  // keep /api/info's screenOn in sync
+      Serial.printf("screen: on (%s)\n", why ? why : "input");
+    }
+  }
+
+  // Screen off: side button, idle timeout or the web.
+  void sleep(uint32_t now, const char *why) {
+    if (off) return;
+    off = true;
+    offAt = now;
     light = 0.0f;
     if (lcd.backlight() != 0) lcd.setBacklight(0);
-    return;
+    WebService::setScreenState(false);  // keep /api/info's screenOn in sync
+    Serial.printf("screen: off (%s)\n", why ? why : "");
+    Metrics::log("power", "screen off");
   }
-  float top = BACKLIGHT_MAX * settings.brightness / 100.0f;
-  float want = top;
-  if (brain.activity() == Brain::SLEEPING) want = fminf(top, BACKLIGHT_ASLEEP);
-  else if (brain.night() || s.dark) want = fminf(top, BACKLIGHT_DARK_ROOM);
-  // Low power: dimmer, but never below a readable floor.
-  if (gLowPower) want = fmaxf(14.0f, want * 0.45f);
-  light += (want - light) * 0.08f;
-  uint8_t level = (uint8_t)(light + 0.5f);
-  if (level != lcd.backlight()) lcd.setBacklight(level);
-}
+
+  // Web /api/screen: on/off.
+  void setScreenOn(bool on) {
+    if (on) wake(millis(), "web");
+    else sleep(millis(), "web");
+  }
+
+  // Web /api/levels or the device: brightness 20..100. Applies immediately, so the
+  // slider feels live instead of ramping over a second.
+  void setBrightness(uint8_t pct) {
+    settings.brightness = (uint8_t)constrain((int)pct, 20, 100);
+    if (!off) {
+      light = target();
+      applyBacklight(1.0f);
+    }
+  }
+
+  // One call per frame: the idle transitions (low power, then screen off) and the
+  // backlight. Idempotent: safe to call from every branch of the loop.
+  void update(uint32_t now, const SensorState &s) {
+    dark = s.dark;
+    uint32_t dt = lastUpdate ? (now - lastUpdate) : 16;
+    if (dt > 200) dt = 200;   // clamp after a stall, so the ramp does not jump
+    lastUpdate = now;
+    uint32_t idleFor = now - lastInput;
+    uint32_t dimMs = settings.idleDimMs();
+    uint32_t offMs = settings.idleOffMs();
+    if (!gLowPower && dimMs && idleFor >= dimMs) enterLowPower(true, "idle");
+    if (offMs && idleFor >= offMs) sleep(now, "idle");
+    applyBacklight(smoothK(dt));
+  }
+
+ private:
+  // The backlight target for the current state (brightness, night, sleep, low power).
+  float target() const {
+    float top = BACKLIGHT_MAX * settings.brightness / 100.0f;
+    float want = top;
+    if (brain.activity() == Brain::SLEEPING) want = fminf(top, BACKLIGHT_ASLEEP);
+    else if (brain.night() || dark) want = fminf(top, BACKLIGHT_DARK_ROOM);
+    if (gLowPower) want = fmaxf(14.0f, want * 0.45f);
+    return want;
+  }
+
+  // Time-based smoothing factor: ~90 ms time constant, frame-rate independent.
+  static float smoothK(uint32_t dt) { return 1.0f - expf(-(float)dt / 90.0f); }
+
+  void applyBacklight(float k) {
+    if (off) {
+      light = 0.0f;
+      if (lcd.backlight() != 0) lcd.setBacklight(0);
+      return;
+    }
+    light += (target() - light) * k;
+    uint8_t level = (uint8_t)(light + 0.5f);
+    if (level != lcd.backlight()) lcd.setBacklight(level);
+  }
+
+  void enterLowPower(bool on, const char *why) {
+    if (on == gLowPower) return;
+    gLowPower = on;
+    setCpuFrequencyMhz(on ? CPU_LOW_MHZ : CPU_FULL_MHZ);
+    Serial.printf("power: %s, cpu %u MHz\n", why, (unsigned)(on ? CPU_LOW_MHZ : CPU_FULL_MHZ));
+    Metrics::log("power", on ? "low" : "full");
+    settingsScreen.invalidate();
+    musicScreen.invalidate();
+  }
+};
+
+static ScreenManager screenMgr;
 
 // Debounce one side button and report a short click, a long press (>=500 ms) and a
 // very long press (>=1.5 s, used for the PWR "power off").
@@ -592,7 +683,8 @@ static void applySetting(SettingsScreen::Item item) {
       }
       Serial.printf("settings: ble %s\n", Ble::stateName());
       break;
-    default: break;  // brightness: updateBacklight reads it every frame
+    case SettingsScreen::BRIGHTNESS: screenMgr.setBrightness(settings.brightness); break;
+    default: break;
   }
 }
 
@@ -636,8 +728,8 @@ static void applyWebSettings(const Settings &s) {
 // re-apply the whole settings set.
 static void applyLevels(const Settings &s) {
   settings.volume = s.volume;
-  settings.brightness = s.brightness;
   settings.mp3Volume = s.mp3Volume;
+  screenMgr.setBrightness(s.brightness);  // sets settings.brightness + applies it now
   // The codec follows the source that is playing: the MP3 has its own level.
   if (WebService::isMusic()) codec.setVolume(settings.mp3Volume);
   else codec.setVolume(settings.volume);
@@ -647,18 +739,7 @@ static void applyLevels(const Settings &s) {
 }
 
 // The screen switch from the web: the same thing as a short press on BOOT.
-static void applyScreen(bool on) {
-  gScreenOff = !on;
-  gScreenOffAt = millis();
-  if (on) {
-    gLastInputMs = millis();  // web-triggered screen-on counts as activity
-    // Jump the smoothed backlight to the target immediately: otherwise the
-    // glass stays black for ~1 s while `light` ramps up from 0 (the web play
-    // looked like "screen off" for a full second).
-    light = BACKLIGHT_MAX * settings.brightness / 100.0f;
-  }
-  Serial.printf("screen: %s (web)\n", on ? "on" : "off");
-}
+static void applyScreen(bool on) { screenMgr.setScreenOn(on); }
 
 // =====================================================================================
 // THE APP TABLE
@@ -861,8 +942,7 @@ static void openApp(AppId id) {
   // Any request that names an app is input, also when the app is already open: the
   // power timers must not fire in the middle of a remote command (the glass went dark
   // the moment a stream was started from the page).
-  gLastInputMs = millis();
-  enterLowPower(false, "app");
+  screenMgr.noteActivity(millis());  // records the activity and restores low power
   // Re-opening the page already on the glass must not close and reopen it: for the
   // player that meant stop the song and release the decoder (POST /api/app/music on an
   // open player killed the music a few seconds after "play").
@@ -1301,7 +1381,7 @@ if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
   Serial.printf("metrics: csv %s\n", settings.csvLog ? "on" : "off");
   Perf::begin();
   nextFrame = millis();
-  gLastInputMs = millis();  // the power timers start from the end of the boot
+  screenMgr.begin();  // the power timers start from the end of the boot
   Serial.printf("heap: %u ready`n", (unsigned)ESP.getFreeHeap());
   Serial.println("robot ready (type 'list')");
 }
@@ -1463,7 +1543,7 @@ void loop() {
         drawPlaybackScreen(canvas, WebService::nowPlaying(), now);
         pushFrame(canvas, true, &s.battery, false);
       }
-      updateBacklight(s);
+      screenMgr.update(now, s);
       return;
     }
   } else {
@@ -1530,7 +1610,7 @@ void loop() {
   // off on purpose and the finger cannot see where it lands) and it must not reach any page.
   // The 600 ms guard keeps the very press that turned it off from turning it back on,
   // and the waking press is consumed (it only lights the glass, the next press acts).
-  if (gScreenOff) {
+  if (screenMgr.off) {
     // The IMU wakes the glass when the robot is moved: a shake or being picked up from the
     // table. The threshold is HIGH on purpose (0.6 g away from the rest): the vibration of
     // a table or a step must not light the screen.
@@ -1540,17 +1620,10 @@ void loop() {
       float mag = sqrtf(ax * ax + ay * ay + az * az);
       motion = fabsf(mag - 1.0f) > 0.6f;
     }
-    bool wake = (now - gScreenOffAt) > 600 &&
+    bool wake = (now - screenMgr.offAt) > 600 &&
                 (bootShort || bootLong || pwrShort || pwrLong || pwrVery || motion);
-    if (wake) {
-      gScreenOff = false;
-      light = 0.0f;
-      gScreenOffAt = 0;
-      gLastInputMs = now;       // the event that wakes also counts as activity
-      enterLowPower(false, "wake");
-      Serial.println(motion ? "screen: on (moved)" : "screen: on");
-    }
-    updateBacklight(s);
+    if (wake) screenMgr.wake(now, motion ? "moved" : "button");
+    screenMgr.update(now, s);
     talk.update(now);  // keep a conversation alive behind a dark screen
     return;
   }
@@ -1567,20 +1640,9 @@ void loop() {
   // ---- power management: idle -> low power -> screen off ---------------------------
   // "Activity" is a real input (a touch, a side button) or a conversation in progress: a
   // page left open is not activity, or the glass would never dim while browsing.
-  if (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery) gLastInputMs = now;
-  if (talk.active()) gLastInputMs = now;
-  uint32_t idleFor = now - gLastInputMs;
-  if (gLowPower && (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery))
-    enterLowPower(false, "input");
-  uint32_t dimMs = settings.idleDimMs();
-  uint32_t offMs = settings.idleOffMs();
-  if (!gLowPower && dimMs && idleFor >= dimMs) enterLowPower(true, "idle");
-  if (offMs && idleFor >= offMs) {
-    gScreenOff = true;
-    gScreenOffAt = now;
-    Metrics::log("power", "screen off idle");
-    Serial.println("screen: off (idle)");
-  }
+  if (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery) screenMgr.noteActivity(now);
+  if (talk.active()) screenMgr.noteActivity(now);
+  screenMgr.update(now, s);  // idle transitions (low power, screen off) + backlight
 
   // ---- which screen is active ------------------------------------------------------
   // The launcher is a screen like the others (it is in kApps with a row of its own):
@@ -1618,10 +1680,8 @@ void loop() {
   // PWR held >= 1.5 s = software power off (display off), on any screen.
   // (The hardware also cuts power at ~6 s; this is the earlier software action.)
   if (pwrVery) {
-    gScreenOff = true;
-    gScreenOffAt = now;
+    screenMgr.sleep(now, "PWR 1.5s");
     Metrics::log("button", "pwr very long: screen off");
-    Serial.println("screen: off (PWR 1.5s)");
   }
 
   // A short press on a side button is "one step of the primary axis" on every screen:
@@ -1632,10 +1692,8 @@ void loop() {
     else if (pwrShort) app->onKey(KEY_DOWN);
   } else if (bootShort) {
     // The face: the left button turns the screen off (it is the "power" of the glass).
-    gScreenOff = true;
-    gScreenOffAt = now;
+    screenMgr.sleep(now, "button");
     Metrics::log("button", "boot short: screen off");
-    Serial.println("screen: off");
   }
 
   // ---- clock: SNTP once the link is up -----------------------------------------------
@@ -1832,7 +1890,7 @@ void loop() {
       drawTouchButtons(canvas, btn, bar, barMode, barOn);
       pushFrame(canvas, bar, &s.battery, false);  // a page: no battery, the title is there
       if (app->frameMs) nextFrame = now + app->frameMs;  // the budget of the page (player 25 fps, gallery 30 fps)
-      updateBacklight(s);
+      screenMgr.update(now, s);
       talk.update(now);  // a conversation keeps running behind any screen
       return;
     }
@@ -1877,7 +1935,7 @@ void loop() {
   }
   drawTouchButtons(canvas, btn, false);  // home: invisible, but the touch areas stay active
   pushFrame(canvas, true, &s.battery, true);  // home: the full status bar, battery included
-  updateBacklight(s);
+  screenMgr.update(now, s);
 
   talk.update(now);  // conversation, wake word, pads; plays the chirps of the face
 }
