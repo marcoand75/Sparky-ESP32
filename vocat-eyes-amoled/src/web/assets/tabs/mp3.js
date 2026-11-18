@@ -16,7 +16,7 @@ export default App.register({
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('mp3')}</span><h2>Libreria</h2>
           <span class="h-actions">
-            <input id="mp3Path" type="text" value="/Music" style="width:120px;padding:4px 8px" aria-label="Cartella">
+            <input id="mp3Path" type="text" value="/voki/music" style="width:130px;padding:4px 8px" aria-label="Cartella">
             <button class="sm" id="btnLoad">Carica</button>
           </span>
         </div>
@@ -50,23 +50,22 @@ export default App.register({
   async mount(root) {
     const $id = (id) => root.querySelector('#' + id);
     const list = $id('mp3List');
-    let path = $id('mp3Path').value || '/Music';
 
     const load = async () => {
       list.innerHTML = '<p class="muted">carico...</p>';
+      // The firmware stores tracks in /voki/music by default. Let the user pick another
+      // folder through the input box, but start from the one the device actually uses.
+      let p = $id('mp3Path').value || '/voki/music';
       let d = null;
-      for (const p of [path, '/Music', '/music', '/']) {
-        try {
-          const r = await App.get('/api/music/list?path=' + encodeURIComponent(p));
-          if (Array.isArray(r) && r.length) { d = r; path = p; break; }
-          if (!d && Array.isArray(r)) d = r;
-        } catch (e) { /* try the next folder */ }
-      }
+      try {
+        const r = await App.get('/api/music/list?path=' + encodeURIComponent(p));
+        d = Array.isArray(r) ? r : null;
+      } catch (e) { /* nothing */ }
       if (!d || !d.length) {
-        list.innerHTML = '<p class="muted">Nessun brano in questa cartella.</p>';
+        list.innerHTML = '<p class="muted">nessun brano in questa cartella.</p>';
         return;
       }
-      $id('mp3Path').value = path;
+      $id('mp3Path').value = p;
       list.innerHTML = '';
       for (const t of d) {
         const row = document.createElement('div');
@@ -79,14 +78,14 @@ export default App.register({
         const play = document.createElement('button');
         play.className = 'sm';
         play.textContent = 'Play';
-        play.addEventListener('click', () => play(path.replace(/\/$/, '') + '/' + t.name));
+        play.addEventListener('click', () => playSong(p.replace(/\/$/, '') + '/' + t.name));
         btns.appendChild(play);
         row.append(nm, btns);
         list.appendChild(row);
       }
     };
 
-    const play = async (p) => {
+    const playSong = async (p) => {
       try {
         const v = Number($id('mp3Vol').value) || 60;
         await App.post('/api/music/play', { path: p, volume: v });
@@ -100,7 +99,7 @@ export default App.register({
       App.levelInput('mp3Volume', e.target.value);
     });
 
-    $id('btnLoad').addEventListener('click', () => { path = $id('mp3Path').value; load(); });
+    $id('btnLoad').addEventListener('click', () => load());
     $id('btnRefresh').addEventListener('click', async () => {
       try { await App.refreshPlayer(); } catch (e) { /* nothing */ }
     });
