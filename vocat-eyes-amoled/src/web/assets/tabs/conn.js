@@ -357,11 +357,11 @@ export default App.register({
     });
 
     await load();
-    App._connTimer = setInterval(streamLoad, 3000);
+    // No auto-polling of the live stream state: the user clicks "Aggiorna" in the
+    // panel header when they want fresh numbers.
   },
 
   unmount() {
-    clearInterval(App._connTimer);
-    App._connTimer = null;
+    // no periodic timer
   },
 });

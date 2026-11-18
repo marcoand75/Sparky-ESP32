@@ -1,13 +1,19 @@
-// The Brain: the face of the robot, live, and everything that makes it.
+// The Brain: the face of the robot, and everything that makes it.
 //
 // The face is not a drawing that resembles the robot: it is the frame the robot is
 // drawing on its glass right now (/api/face/live), rendered by a faithful port of the
 // firmware (face/face.js). The eyes, the mouth and the decorations are the same
 // numbers; what the browser does not have is the 30 fps of the glass, so the live
-// frame is asked ~8 times per second and the ambient motion (the floating hearts,
-// the tears) is carried on with the device's own clock between one frame and the next.
+// frame is asked when the user explicitly enables it (the user decides when to poll,
+// not the page). The ambient motion (the floating hearts, the tears) is carried on
+// with the device's own clock between one fetch and the next.
+//
+// Default state: NO continuous polling. The live view only starts when the user
+// clicks the toggle, and stops when they click it again. The gallery and the graph
+// load once and stay static (no requests).
 
 import App, { icon, esc, inkCss } from '../app.js';
+import { PollGroup } from '../conn.js';
 import { FaceSim, drawFrame } from '../face/face.js';
 
 const TILE_W = 104;
@@ -24,7 +30,9 @@ export default App.register({
     <div class="grid cols-2">
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('brain')}</span><h2>Il viso</h2>
-          <span class="h-actions"><span class="pill on" id="brLive"><span class="dot"></span>vivo</span></span>
+          <span class="h-actions">
+            <button class="sm" id="brLiveBtn" title="Avvia / ferma il rendering dal vivo dal vetro">▶ vivo</button>
+          </span>
         </div>
         <div class="panel-b">
           <div class="face-wrap">
@@ -361,25 +369,41 @@ export default App.register({
     window.addEventListener('resize', App._brResize = () => drawGraph());
 
     await buildActs();
-    await pollLive();
-    await pollState();
-    App._brRaf = requestAnimationFrame(drawLive);
-    App._brLive = setInterval(pollLive, 120);
-    App._brState = setInterval(pollState, 1500);
-    App._brDraw = setInterval(() => { if (nodes.length) drawGraph(); }, 500);
 
+    // ---- manual live feed: starts only when the user presses the button ----
+    let liveRunning = false;
+    const brGroup = new PollGroup('brain-live');
+    AppConn.register('brain', brGroup);
+
+    const btn = $id('brLiveBtn');
+    const setBtn = (on) => {
+      liveRunning = on;
+      if (btn) {
+        btn.textContent = on ? '⏸ vivo' : '▶ vivo';
+        btn.title = on ? 'Ferma il rendering dal vivo' : 'Avvia il rendering dal vivo (richiede /api/face/live)';
+        btn.classList.toggle('on', on);
+      }
+      if (on) {
+        brGroup.start(200, pollLive, 500, () => { if (nodes.length) drawGraph(); });
+        App._brRaf = requestAnimationFrame(drawLive);
+      } else {
+        brGroup.stop();
+        if (App._brRaf) { cancelAnimationFrame(App._brRaf); App._brRaf = null; }
+      }
+    };
+    if (btn) btn.addEventListener('click', () => setBtn(!liveRunning));
+
+    App._brSetLive = setBtn;
     App._brTheme = () => drawGraph();
   },
 
   unmount() {
-    clearInterval(App._brLive);
-    clearInterval(App._brState);
-    clearInterval(App._brDraw);
-    App._brLive = App._brState = App._brDraw = null;
+    if (App._brSetLive) App._brSetLive(false);
+    AppConn.unregister && AppConn.unregister('brain');
+    delete App._brSetLive;
     if (App._brResize) window.removeEventListener('resize', App._brResize);
     App._brResize = null;
     App._brTheme = null;
-    // the animation loop stops with the canvas: the tab is not visible anymore
     if (App._brRaf) cancelAnimationFrame(App._brRaf);
     App._brRaf = null;
   },

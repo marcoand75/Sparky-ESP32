@@ -101,7 +101,7 @@ export default App.register({
 
     $id('btnLoad').addEventListener('click', () => load());
     $id('btnRefresh').addEventListener('click', async () => {
-      try { await App.refreshPlayer(); } catch (e) { /* nothing */ }
+      try { await App.refreshPlayerOne(); } catch (e) { /* nothing */ }
     });
     $id('btnStop').addEventListener('click', async () => {
       try {

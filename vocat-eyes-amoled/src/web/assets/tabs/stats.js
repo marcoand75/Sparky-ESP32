@@ -267,7 +267,8 @@ export default App.register({
       draw();
     });
 
-    App._statsTimer = setInterval(draw, 5000);
+    // One-shot load on mount; charts redraw only when the user changes the range
+    // or the theme switches. No background polling.
     await draw();
 
     // the theme changes the colors of the charts
@@ -275,8 +276,6 @@ export default App.register({
   },
 
   unmount() {
-    clearInterval(App._statsTimer);
-    App._statsTimer = null;
     App._statsTheme = null;
     for (const k of Object.keys(App._charts || {})) {
       try { App._charts[k].destroy(); } catch (e) { /* already gone */ }

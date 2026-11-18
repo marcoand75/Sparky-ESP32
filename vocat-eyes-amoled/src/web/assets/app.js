@@ -269,20 +269,26 @@ const App = {
       b.innerHTML = icon(on ? 'unlink' : 'link') + (on ? ' Disconnetti' : ' Riconnetti');
       b.classList.toggle('on', !on);
     }
-    App.startTimers();
-    const st = $('#hdrStatus');
-    if (!on && st) {
-      st.className = 'pill off';
-      st.innerHTML = '<span class="dot"></span>disconnesso';
+    // No auto-timers: each tab starts its own polls when it needs them.
+    if (!on) {
+      App.stopTimers();
+      const st = $('#hdrStatus');
+      if (st) {
+        st.className = 'pill off';
+        st.innerHTML = '<span class="dot"></span>disconnesso';
+      }
+    } else {
+      // On connect do ONE refresh of the top bar and player, no periodic polling.
+      App.refreshHdrOne();
+      App.refreshPlayerOne();
     }
-    if (on) { App.refreshHdr(); App.refreshPlayer(); }
   },
 
   startTimers() {
     App.stopTimers();
     if (!App.state.linked) return;
-    App._t1 = setInterval(() => App.refreshHdr(), 5000);
-    App._t2 = setInterval(() => App.refreshPlayer(), 2000);
+    App._t1 = setInterval(() => App.refreshHdrOne(), 5000);
+    App._t2 = setInterval(() => App.refreshPlayerOne(), 2000);
   },
 
   stopTimers() {
@@ -291,8 +297,8 @@ const App = {
     App._t1 = App._t2 = null;
   },
 
-  // The header: the address, the time and the screen switch.
-  async refreshHdr() {
+  // One-shot refresh of the top bar: no timer started, just a single fetch.
+  async refreshHdrOne() {
     try {
       const d = await App.get('/api/info');
       App.state.info = d;
@@ -306,7 +312,6 @@ const App = {
         App.state.screenOn = d.screenOn;
         const b = $('#btnScreen');
         if (b) {
-          // icon only: the label is the tooltip, the light says if the glass is on
           b.innerHTML = icon('screen');
           b.classList.toggle('on', d.screenOn);
           b.title = d.screenOn ? 'Spegni lo schermo' : 'Accendi lo schermo';
@@ -316,8 +321,8 @@ const App = {
     } catch (e) { /* the robot is rebooting: the pill keeps the last state */ }
   },
 
-  // The player line of the top bar: the track and the volume stored on the device.
-  async refreshPlayer() {
+  // One-shot refresh of the player line in the top bar.
+  async refreshPlayerOne() {
     if (!App.state.linked) return;
     try {
       const d = await App.get('/api/music/status');
@@ -338,7 +343,7 @@ const App = {
     try {
       const d = await App.post('/api/screen', { on: next });
       App.state.screenOn = !!d.on;
-      await App.refreshHdr();
+      await App.refreshHdrOne();
       App.toast(d.on ? 'Schermo acceso' : 'Schermo spento', '', 1200);
     } catch (e) { App.toast('errore: ' + e.message, 'err'); }
   },
@@ -442,9 +447,10 @@ const App = {
     } catch (e) { /* the device is not there yet */ }
 
     App.buildTopbar();
-    App.startTimers();
-    App.refreshHdr();
-    App.refreshPlayer();
+    // Connection established, but NO background polling starts here: each tab manages
+    // its own polls manually, or triggers them by clicking a refresh button.
+    App.refreshHdrOne();
+    App.refreshPlayerOne();
 
     // the route: #tab, ?tab=, or the Brain
     const params = new URLSearchParams(location.search);

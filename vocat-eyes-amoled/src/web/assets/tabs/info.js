@@ -99,11 +99,10 @@ export default App.register({
 
     $id('btnRefresh').addEventListener('click', load);
     await load();
-    App._infoTimer = setInterval(load, 5000);
+    // No auto-polling: the user clicks "Aggiorna" or connects from the top bar.
   },
 
   unmount() {
-    clearInterval(App._infoTimer);
-    App._infoTimer = null;
+    // no timer to stop
   },
 });
