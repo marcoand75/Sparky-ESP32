@@ -1,0 +1,476 @@
+// The core of the page: the shell (the rail of icons and the top bar), the router
+// between the tabs, the client of the API and the little helpers every tab uses.
+//
+// The tabs are modules - one file per tab in ./tabs - and each one calls
+// App.register(). Nothing here knows what a tab does: it gives it a place, a title
+// and an icon, and shows it.
+//
+// They are imported at the end of start(), not at the top of this file: a tab reads
+// App.register() while it is being evaluated, and App does not exist until this
+// module has been evaluated.
+
+// ---- the icons ---------------------------------------------------------------------
+// Thin, rounded strokes: the same weight everywhere, so the rail reads as one set.
+
+const ICONS = {
+  brain:
+    '<path d="M9.2 9.2a3 3 0 1 1-2.4 4.8"/><path d="M14.8 9.2a3 3 0 1 0 2.4 4.8"/><path d="M12 14.2v1.6"/><path d="M8.2 18.2c1 .9 2.4 1.4 3.8 1.4s2.8-.5 3.8-1.4"/><path d="M9.2 9.2h.01M14.8 9.2h.01"/>',
+  settings:
+    '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  tools:
+    '<path d="M14.7 6.3a3.6 3.6 0 0 0 4.9 4.9l-8 8a2.6 2.6 0 0 1-3.7-3.7z"/><path d="M14.7 6.3 18 3"/>',
+  mp3: '<circle cx="7" cy="18" r="2.4"/><circle cx="17" cy="16" r="2.4"/><path d="M9.4 18V6.6L19.4 4.6V16"/>',
+  stats:
+    '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  files:
+    '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.4h7A1.5 1.5 0 0 1 19 10v7.5A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/>',
+  assistant:
+    '<path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.6l-1.6-5.4L5 10.6 10.4 9z"/><path d="M18.5 16.5 19 18l1.5.5L19 19l-.5 1.5L18 19l-1.5-.5L18 18z"/>',
+  api: '<path d="M8.5 8.5 5 12l3.5 3.5M15.5 8.5 19 12l-3.5 3.5M13.5 5.5l-3 13"/>',
+  chat:
+    '<path d="M20 12.5a7 7 0 0 1-7 7H8l-4 2.5.8-4A7 7 0 0 1 4 12.5 7 7 0 0 1 11 5.5h2a7 7 0 0 1 7 7z"/>',
+  conn: '<path d="M2.5 8.5a15 15 0 0 1 19 0M5.5 12a10.5 10.5 0 0 1 13 0M8.5 15.5a6 6 0 0 1 7 0"/><path d="M12 19h.01"/>',
+  news: '<rect x="3.5" y="5" width="17" height="14.5" rx="1.6"/><path d="M7 9h4M7 12.5h4M7 16h4M14 9.5h3.5M14 13h3.5M14 16h3.5"/>',
+  streams:
+    '<rect x="3" y="6" width="12.5" height="12" rx="2"/><path d="M15.5 10.5 21 7.5v9l-5.5-3z"/>',
+  screen:
+    '<rect x="3.5" y="4.5" width="17" height="11" rx="1.6"/><path d="M9 20h6M12 15.5V20"/>',
+  reboot:
+    '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4.5V10h-5.4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3"/><path d="M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7L13 16.7"/>',
+  unlink: '<path d="M15 7l2-2M9 17l-2 2M4 4l16 16"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
+  volume:
+    '<path d="M4 9.5h3L12 5.5v13L7 14.5H4z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
+  brightness:
+    '<circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
+  music:
+    '<circle cx="7" cy="18" r="2.4"/><circle cx="17" cy="16" r="2.4"/><path d="M9.4 18V6.6L19.4 4.6V16"/>',
+  play: '<path d="M8 5.5v13l11-6.5z"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.4"/>',
+  save: '<path d="M5 4.5h11L19.5 8v11.5h-15z"/><path d="M8.5 4.5v5h7v-5M8.5 19.5v-6h7v6"/>',
+  trash: '<path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12"/>',
+  upload: '<path d="M12 16V4.5M8 8l4-3.5 4 3.5M4.5 15v4.5h15V15"/>',
+  folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.4h7A1.5 1.5 0 0 1 19 10v7.5A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  check: '<path d="M5 12.5 9.5 17 19 7"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  dot: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
+};
+
+// One icon as an SVG string (or an element, with iconEl()).
+export function icon(name, cls = '') {
+  const body = ICONS[name] || ICONS.dot;
+  return `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+// ---- the small helpers -------------------------------------------------------------
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+export function esc(s) {
+  return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+export function bytes(n) {
+  n = Number(n) || 0;
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+  return n + ' B';
+}
+
+export function up(seconds) {
+  seconds = Math.max(0, Math.floor(Number(seconds) || 0));
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (d) return `${d}g ${h}h ${String(m).padStart(2, '0')}m`;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
+  if (m) return `${m}m ${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+}
+
+export function clock(sec) {
+  sec = Math.floor(Number(sec) || 0);
+  return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+}
+
+// The colour of an expression (0xRRGGBB) as a CSS colour.
+export function inkCss(ink) {
+  return '#' + (Number(ink) & 0xffffff).toString(16).padStart(6, '0');
+}
+
+// A promise that waits for the page to be visible again.
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- the app -----------------------------------------------------------------------
+
+const App = {
+  tabs: [],
+  current: null,
+  state: {
+    linked: true,
+    info: null,
+    screenOn: true,
+    player: null,
+  },
+
+  // A tab: { id, label, icon, group, hint, render(), mount(root), unmount() }
+  register(tab) {
+    if (!tab || !tab.id) return;
+    if (App.tabs.some((t) => t.id === tab.id)) return;
+    App.tabs.push(tab);
+    if (App.ready) App.buildRail();
+  },
+
+  // ---- the shell ----
+  buildRail() {
+    const rail = $('#rail');
+    if (!rail) return;
+    rail.innerHTML = '';
+    let group = null;
+    for (const tab of App.tabs) {
+      if (tab.group && tab.group !== group) {
+        group = tab.group;
+        const sep = document.createElement('div');
+        sep.className = 'rail-sep';
+        rail.appendChild(sep);
+      }
+      const b = document.createElement('button');
+      b.className = 'rail-btn';
+      b.type = 'button';
+      b.dataset.tab = tab.id;
+      b.innerHTML = icon(tab.icon) + `<span class="rail-label">${esc(tab.label)}</span>`;
+      b.setAttribute('aria-label', tab.label);
+      b.addEventListener('click', () => App.go(tab.id));
+      rail.appendChild(b);
+    }
+    // the tools that are not tabs, at the bottom
+    const sep = document.createElement('div');
+    sep.className = 'rail-sep';
+    rail.appendChild(sep);
+    rail.appendChild(App.railButton('sun', 'Tema chiaro / scuro', () => App.toggleTheme()));
+    rail.appendChild(App.railButton('reboot', 'Riavvia il robot', () => App.reboot()));
+  },
+
+  railButton(iconName, label, onClick, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rail-btn' + (cls ? ' ' + cls : '');
+    b.innerHTML = icon(iconName) + `<span class="rail-label">${esc(label)}</span>`;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', onClick);
+    return b;
+  },
+
+  // ---- the router ----
+  go(id, opts = {}) {
+    const tab = App.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    if (App.current === tab && !opts.force) return;
+
+    const prev = App.current;
+    if (prev && prev.unmount) {
+      try { prev.unmount(); } catch (e) { console.warn(e); }
+    }
+    if (prev) {
+      const old = $('#tab-' + prev.id);
+      if (old) old.classList.remove('active');
+    }
+
+    let section = $('#tab-' + tab.id);
+    if (!section) {
+      section = document.createElement('section');
+      section.id = 'tab-' + tab.id;
+      section.className = 'tab';
+      $('#content').appendChild(section);
+    }
+    section.innerHTML = tab.render ? tab.render() : '';
+    section.classList.add('active');
+    App.current = tab;
+
+    $$('.rail-btn[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab.id));
+    $('#pageTitle').textContent = tab.label;
+    $('#pageHint').textContent = tab.hint || '';
+    if (!opts.silent) {
+      const h = '#' + tab.id;
+      if (location.hash !== h) history.replaceState(null, '', h);
+    }
+    $('#content').scrollTop = 0;
+
+    if (tab.mount) {
+      try { tab.mount(section); } catch (e) { console.error(e); }
+    }
+    App.state.tab = tab.id;
+  },
+
+  // ---- the api ----
+  async api(path, opts = {}) {
+    const res = await fetch(path, Object.assign({ cache: 'no-store' }, opts));
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+    if (!res.ok) {
+      const msg = (data && data.error) || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return data;
+  },
+
+  get(path) { return App.api(path); },
+
+  async post(path, body) {
+    return App.api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  },
+
+  // ---- the toast ----
+  toast(msg, kind = '', ms = 1600) {
+    let el = $('#toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'toast';
+      el.className = 'toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.className = 'toast show' + (kind ? ' ' + kind : '');
+    clearTimeout(App._toastT);
+    App._toastT = setTimeout(() => { el.className = 'toast' + (kind ? ' ' + kind : ''); }, ms);
+  },
+
+  flash() { App.toast('Salvato', 'ok', 1200); },
+
+  // ---- the theme ----
+  toggleTheme() {
+    const cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    const next = cur === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('voki-theme', next); } catch (e) {}
+    App.state.theme = next;
+    if (App.current && App.current.theme) App.current.theme();
+  },
+
+  // ---- the device link ----
+  setLinked(on) {
+    App.state.linked = !!on;
+    const b = $('#btnLink');
+    if (b) {
+      b.innerHTML = icon(on ? 'unlink' : 'link') + (on ? ' Disconnetti' : ' Riconnetti');
+      b.classList.toggle('on', !on);
+    }
+    App.startTimers();
+    const st = $('#hdrStatus');
+    if (!on && st) {
+      st.className = 'pill off';
+      st.innerHTML = '<span class="dot"></span>disconnesso';
+    }
+    if (on) { App.refreshHdr(); App.refreshPlayer(); }
+  },
+
+  startTimers() {
+    App.stopTimers();
+    if (!App.state.linked) return;
+    App._t1 = setInterval(() => App.refreshHdr(), 5000);
+    App._t2 = setInterval(() => App.refreshPlayer(), 2000);
+  },
+
+  stopTimers() {
+    clearInterval(App._t1);
+    clearInterval(App._t2);
+    App._t1 = App._t2 = null;
+  },
+
+  // The header: the address, the time and the screen switch.
+  async refreshHdr() {
+    try {
+      const d = await App.get('/api/info');
+      App.state.info = d;
+      const el = $('#hdrStatus');
+      if (el) {
+        const ok = navigator.onLine !== false;
+        el.className = 'pill ' + (ok ? 'on' : 'off');
+        el.innerHTML = `<span class="dot"></span>${esc(d.ip || '-')} · ${esc(d.time || '--:--')}`;
+      }
+      if (typeof d.screenOn === 'boolean') {
+        App.state.screenOn = d.screenOn;
+        const b = $('#btnScreen');
+        if (b) {
+          // icon only: the label is the tooltip, the light says if the glass is on
+          b.innerHTML = icon('screen');
+          b.classList.toggle('on', d.screenOn);
+          b.title = d.screenOn ? 'Spegni lo schermo' : 'Accendi lo schermo';
+          b.setAttribute('aria-label', b.title);
+        }
+      }
+    } catch (e) { /* the robot is rebooting: the pill keeps the last state */ }
+  },
+
+  // The player line of the top bar: the track and the volume stored on the device.
+  async refreshPlayer() {
+    if (!App.state.linked) return;
+    try {
+      const d = await App.get('/api/music/status');
+      App.state.player = d;
+      const now = $('#playerNow');
+      if (now) now.textContent = (d && d.music) ? d.music : 'Nessun brano';
+      const el = $('#mp3Vol');
+      if (d && typeof d.volume === 'number' && el && document.activeElement !== el) {
+        el.value = d.volume;
+        const lb = $('#mp3VolVal');
+        if (lb) lb.textContent = d.volume + '%';
+      }
+    } catch (e) { /* nothing to show */ }
+  },
+
+  async screenToggle() {
+    const next = !App.state.screenOn;
+    try {
+      const d = await App.post('/api/screen', { on: next });
+      App.state.screenOn = !!d.on;
+      await App.refreshHdr();
+      App.toast(d.on ? 'Schermo acceso' : 'Schermo spento', '', 1200);
+    } catch (e) { App.toast('errore: ' + e.message, 'err'); }
+  },
+
+  async reboot() {
+    if (!confirm('Riavviare il robot?')) return;
+    App.setLinked(false);
+    const st = $('#hdrStatus');
+    if (st) { st.className = 'pill err'; st.innerHTML = '<span class="dot"></span>riavvio...'; }
+    App.post('/api/reboot').catch(() => {});
+    let tries = 0;
+    const t = setInterval(async () => {
+      tries++;
+      try {
+        const r = await fetch('/api/info', { cache: 'no-store' });
+        if (r.ok) {
+          clearInterval(t);
+          App.setLinked(true);
+          if (App.current && App.current.mount) App.current.mount($('#tab-' + App.current.id));
+          App.toast('Riconnesso', 'ok', 1400);
+        }
+      } catch (e) { /* not yet */ }
+      if (tries > 36) {
+        clearInterval(t);
+        if (st) { st.className = 'pill err'; st.innerHTML = '<span class="dot"></span>offline'; }
+      }
+    }, 5000);
+  },
+
+  // ---- the quick levels of the top bar ----
+  levelInput(key, value) {
+    const lb = $('#' + (key === 'volume' ? 'volVal' : key === 'brightness' ? 'bVal' : 'mp3VolVal'));
+    if (lb) lb.textContent = value + '%';
+    clearTimeout(App._lvT[key]);
+    App._lvT[key] = setTimeout(async () => {
+      const body = {};
+      body[key] = Number(value);
+      try { await App.post('/api/levels', body); } catch (e) { /* the device will answer */ }
+    }, 140);
+  },
+
+  // ---- the top bar ----
+  buildTopbar() {
+    const tools = $('#topTools');
+    if (!tools) return;
+    tools.innerHTML = `
+      <div class="quick" title="Volume">
+        ${icon('volume')}
+        <input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume">
+        <span class="quick-val" id="volVal">60%</span>
+      </div>
+      <div class="quick" title="Luminosità">
+        ${icon('brightness')}
+        <input id="b" type="range" min="5" max="100" value="80" aria-label="Luminosità">
+        <span class="quick-val" id="bVal">80%</span>
+      </div>
+      <div class="quick" title="Volume MP3">
+        ${icon('music')}
+        <input id="mp3Vol" type="range" min="0" max="100" value="60" aria-label="Volume MP3">
+        <span class="quick-val" id="mp3VolVal">60%</span>
+      </div>
+      <span class="pill" id="hdrStatus"><span class="dot"></span>…</span>
+      <button id="btnScreen" class="icon" title="Schermo">${icon('screen')}</button>
+      <button id="btnLink">${icon('unlink')} Disconnetti</button>
+    `;
+
+    $('#vol').addEventListener('input', (e) => App.levelInput('volume', e.target.value));
+    $('#b').addEventListener('input', (e) => App.levelInput('brightness', e.target.value));
+    $('#mp3Vol').addEventListener('input', (e) => App.levelInput('mp3Volume', e.target.value));
+    $('#btnScreen').addEventListener('click', () => App.screenToggle());
+    $('#btnLink').addEventListener('click', () => App.setLinked(!App.state.linked));
+  },
+
+  _lvT: {},
+
+  // ---- the boot ----
+  async start() {
+    // the tabs: imported now, because their modules call App.register() as they are
+    // evaluated and this module must be complete first
+    await import('./tabs/index.js');
+
+    // the theme before anything else, so there is no white flash
+    let theme = 'dark';
+    try { theme = localStorage.getItem('voki-theme') || 'dark'; } catch (e) {}
+    document.documentElement.dataset.theme = theme;
+    App.state.theme = theme;
+
+    App.buildTopbar();
+    App.ready = true;
+    App.buildRail();
+
+    // the levels and the settings, once
+    try {
+      const d = await App.get('/api/settings');
+      App.state.settings = d;
+      const set = (id, v) => { const e = $('#' + id); if (e && v !== undefined) e.value = v; };
+      set('vol', d.volume);
+      set('b', d.brightness);
+      const volVal = $('#volVal'); if (volVal) volVal.textContent = (d.volume || 0) + '%';
+      const bVal = $('#bVal'); if (bVal) bVal.textContent = (d.brightness || 0) + '%';
+    } catch (e) { /* the device is not there yet */ }
+
+    App.buildTopbar();
+    App.startTimers();
+    App.refreshHdr();
+    App.refreshPlayer();
+
+    // the route: #tab, ?tab=, or the Brain
+    const params = new URLSearchParams(location.search);
+    const wanted = (location.hash || '').replace('#', '') || params.get('tab') || 'brain';
+    App.go(App.tabs.some((t) => t.id === wanted) ? wanted : App.tabs[0].id, { silent: true, force: true });
+
+    window.addEventListener('hashchange', () => {
+      const id = (location.hash || '').replace('#', '');
+      if (id && App.current && App.current.id !== id) App.go(id, { silent: true });
+    });
+  },
+};
+
+App._lvT = {};
+
+// The API and the helpers on the window: the tabs are modules, but a couple of them
+// are also called from the console while testing.
+window.App = App;
+
+export default App;
+
+// The page starts here: the tabs are already registered (see ./tabs/index.js).
+App.start().catch((e) => {
+  console.error(e);
+  const content = document.getElementById('content');
+  if (content) {
+    content.innerHTML = '<div class="panel"><div class="panel-b">errore: ' + (e && e.message ? e.message : e) + '</div></div>';
+  }
+});

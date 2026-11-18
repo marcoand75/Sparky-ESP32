@@ -1,0 +1,388 @@
+// The Brain: the face of the robot, live, and everything that makes it.
+//
+// The face is not a drawing that resembles the robot: it is the frame the robot is
+// drawing on its glass right now (/api/face/live), rendered by a faithful port of the
+// firmware (face/face.js). The eyes, the mouth and the decorations are the same
+// numbers; what the browser does not have is the 30 fps of the glass, so the live
+// frame is asked ~8 times per second and the ambient motion (the floating hearts,
+// the tears) is carried on with the device's own clock between one frame and the next.
+
+import App, { icon, esc, inkCss } from '../app.js';
+import { FaceSim, drawFrame } from '../face/face.js';
+
+const TILE_W = 104;
+
+export default App.register({
+  id: 'brain',
+  label: 'Brain',
+  icon: 'brain',
+  group: 'Robot',
+  hint: 'Il viso del robot: espressioni, emozioni, atti e rete',
+
+  render() {
+    return `
+    <div class="grid cols-2">
+      <section class="panel">
+        <div class="panel-h"><span class="h-icon">${icon('brain')}</span><h2>Il viso</h2>
+          <span class="h-actions"><span class="pill on" id="brLive"><span class="dot"></span>vivo</span></span>
+        </div>
+        <div class="panel-b">
+          <div class="face-wrap">
+            <div class="face-card" style="width:230px">
+              <canvas id="brFace" width="368" height="448"></canvas>
+            </div>
+            <div style="flex:1 1 220px;min-width:200px">
+              <div class="rows">
+                <div class="row"><span class="r-label">Espressione</span><span class="r-value" id="brExpr" style="color:var(--accent)">—</span></div>
+                <div class="row"><span class="r-label">Attività</span><span class="r-value" id="brActivity">—</span></div>
+                <div class="row"><span class="r-label">Motivo</span><span class="r-value small" id="brReason">—</span></div>
+                <div class="row"><span class="r-label">Atto in scena</span><span class="r-value" id="brAct">—</span></div>
+                <div class="row"><span class="r-label">Stato</span><span class="r-value small" id="brFlags">—</span></div>
+              </div>
+              <p class="small muted" style="margin-top:10px">Il viso è il fotogramma che il robot sta disegnando sul vetro: occhi, bocca e decorazioni sono i suoi numeri, non un'approssimazione.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-h"><span class="h-icon">${icon('play')}</span><h2>Atti</h2></div>
+        <div class="panel-b">
+          <div class="chips" id="brActs"></div>
+          <p class="small muted" style="margin-top:10px">Un atto è una sequenza di espressioni e movimenti: clicca e il robot lo esegue subito (interrompendo quello che stava facendo).</p>
+        </div>
+      </section>
+
+      <section class="panel span-2">
+        <div class="panel-h"><span class="h-icon">${icon('stats')}</span><h2>Le espressioni</h2>
+          <span class="h-actions"><span class="small muted" id="brCount"></span></span>
+        </div>
+        <div class="panel-b">
+          <div class="gallery" id="brGallery"></div>
+          <p class="small muted" style="margin-top:10px">Clicca una faccia: la chiedi al robot. Ogni miniatura è disegnata con gli stessi numeri dell'espressione (occhi, palpebre, pupilla, bocca, colore, decorazioni).</p>
+        </div>
+      </section>
+
+      <section class="panel span-2">
+        <div class="panel-h"><span class="h-icon">${icon('api')}</span><h2>La rete delle espressioni</h2></div>
+        <div class="panel-b">
+          <div style="position:relative;height:420px"><canvas id="brGraph"></canvas></div>
+          <p class="small muted" style="margin-top:8px">Le sfere sono le espressioni, le linee i passaggi naturali: quella accesa è l'espressione del robot adesso. Clicca una sfera per chiederla.</p>
+        </div>
+      </section>
+    </div>`;
+  },
+
+  async mount(root) {
+    const $id = (id) => root.querySelector('#' + id);
+    const face = $id('brFace');
+    const gcanvas = $id('brGraph');
+    const gallery = $id('brGallery');
+
+    let exprs = null;       // the catalogue from the device
+    let live = null;        // the last frame of the glass
+    let liveAt = 0;         // when it arrived
+    let state = null;       // /api/face/state
+    let graph = null;       // the edges
+    let nodes = [];         // the layout of the graph
+    let raf = 0;
+    let lastGraph = 0;
+
+    // ---- the live face ----
+    const faceCtx = face.getContext('2d');
+
+    const drawLive = (now) => {
+      App._brRaf = requestAnimationFrame(drawLive);
+      if (!live) return;
+      // the ambient motion goes on with the clock of the device, so the hearts float
+      // and the tears fall smoothly between one frame and the next
+      const t = (live.time || 0) + (now - liveAt) / 1000;
+      faceCtx.setTransform(1, 0, 0, 1, 0, 0);
+      faceCtx.clearRect(0, 0, face.width, face.height);
+      faceCtx.fillStyle = '#000';
+      faceCtx.fillRect(0, 0, face.width, face.height);
+      drawFrame(faceCtx, Object.assign({}, live, { time: t }), { scale: face.width / 368 });
+    };
+
+    const pollLive = async () => {
+      try {
+        const d = await App.get('/api/face/live');
+        if (d && d.ok) {
+          live = d;
+          liveAt = performance.now();
+          paintLiveRows();
+        }
+      } catch (e) { /* the robot is not there: the face stays as it was */ }
+    };
+
+    let lastLiveExpr = '';
+    const paintLiveRows = () => {
+      if (!live) return;
+      if (live.expr !== lastLiveExpr) {
+        lastLiveExpr = live.expr;
+        $id('brExpr').textContent = live.expr || '—';
+        markActive(live.expr);
+      }
+      const act = (live.act && live.act !== '-') ? live.act : null;
+      $id('brAct').textContent = act || '—';
+      markAct(act);
+      if (graph && nowGraphReady()) drawGraph();
+    };
+
+    // ---- the state (activity, reason, flags) ----
+    const pollState = async () => {
+      try {
+        const s = await App.get('/api/face/state');
+        state = s;
+        $id('brActivity').textContent = s.activity || '—';
+        $id('brReason').textContent = s.reason || '';
+        const flags = [];
+        if (s.night) flags.push('notte');
+        if (s.voiceBusy) flags.push('sta parlando');
+        if (!s.autonomous) flags.push('manuale');
+        $id('brFlags').textContent = flags.length ? flags.join(', ') : 'normale';
+      } catch (e) { /* nothing */ }
+    };
+
+    // ---- the catalogue and the gallery ----
+    const buildGallery = () => {
+      gallery.innerHTML = '';
+      exprs.forEach((d, idx) => {
+        const tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.name = d.name;
+        const w = TILE_W;
+        const h = Math.round((w * 448) / 368);
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const c = document.createElement('canvas');
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+        c.style.width = w + 'px';
+        c.style.height = h + 'px';
+        tile.appendChild(c);
+        const label = document.createElement('span');
+        label.textContent = d.name;
+        tile.appendChild(label);
+        tile.addEventListener('click', () => ask(d.name));
+        gallery.appendChild(tile);
+
+        // the thumbnail: the expression as the robot lives it, at its own phase
+        const sim = new FaceSim(d);
+        sim.t = idx * 0.37;
+        sim.gx.pos = sim.gy.pos = 0;
+        sim.gx.vel = sim.gy.vel = 0;
+        sim.blink = 0;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, c.width, c.height);
+        drawFrame(ctx, sim.frame(), { scale: c.width / 368 });
+      });
+      $id('brCount').textContent = exprs.length + ' espressioni';
+      markActive((live && live.expr) || '');
+    };
+
+    const markActive = (name) => {
+      for (const el of gallery.children) el.classList.toggle('active', el.dataset.name === name);
+    };
+
+    const ask = async (name) => {
+      try {
+        await App.get('/api/face/expr?name=' + encodeURIComponent(name));
+        App.toast(name, '', 900);
+      } catch (e) { App.toast('errore: ' + e.message, 'err'); }
+    };
+
+    // ---- the acts ----
+    const buildActs = async () => {
+      const box = $id('brActs');
+      box.innerHTML = '';
+      let list = [];
+      try {
+        const d = await App.get('/api/face/acts');
+        list = d.acts || [];
+      } catch (e) {
+        box.innerHTML = '<p class="muted">errore: ' + esc(e.message) + '</p>';
+        return;
+      }
+      for (const it of list) {
+        const b = document.createElement('button');
+        b.className = 'chip';
+        b.dataset.act = it.name;
+        b.textContent = it.name;
+        b.addEventListener('click', async () => {
+          try {
+            await App.get('/api/face/act?name=' + encodeURIComponent(it.name));
+            App.toast(it.name, '', 900);
+          } catch (e) { App.toast('errore: ' + e.message, 'err'); }
+        });
+        box.appendChild(b);
+      }
+      markAct((live && live.act) || null);
+    };
+
+    const markAct = (name) => {
+      for (const el of $id('brActs').children) el.classList.toggle('active', el.dataset.act === name);
+    };
+
+    // ---- the graph ----
+    const nowGraphReady = () => nodes.length > 0;
+
+    const layout = () => {
+      const W = 1000, H = 560;   // the layout is computed in a fixed space, then scaled
+      const n = exprs.length;
+      const px = new Float64Array(n), py = new Float64Array(n);
+      const vx = new Float64Array(n), vy = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        px[i] = W / 2 + Math.cos(a) * 320 + (i % 3) * 8;
+        py[i] = H / 2 + Math.sin(a) * 200 + (i % 5) * 6;
+      }
+      const edges = (graph && graph.edges) || [];
+      const k = 1;
+      for (let it = 0; it < 320; it++) {
+        // repulsion
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) {
+            let dx = px[i] - px[j], dy = py[i] - py[j];
+            let d2 = dx * dx + dy * dy;
+            if (d2 < 1) { dx = 0.5; dy = 0.5; d2 = 0.5; }
+            const d = Math.sqrt(d2);
+            const f = 5200 / d2;
+            const fx = (dx / d) * f, fy = (dy / d) * f;
+            vx[i] += fx; vy[i] += fy;
+            vx[j] -= fx; vy[j] -= fy;
+          }
+        }
+        // attraction
+        for (const e of edges) {
+          const dx = px[e.b] - px[e.a], dy = py[e.b] - py[e.a];
+          const d = Math.sqrt(dx * dx + dy * dy) || 1;
+          const f = (d - 120) * 0.012;
+          const fx = (dx / d) * f, fy = (dy / d) * f;
+          vx[e.a] += fx; vy[e.a] += fy;
+          vx[e.b] -= fx; vy[e.b] -= fy;
+        }
+        // centering and integration
+        for (let i = 0; i < n; i++) {
+          vx[i] += (W / 2 - px[i]) * 0.0016;
+          vy[i] += (H / 2 - py[i]) * 0.0016;
+          vx[i] *= 0.82; vy[i] *= 0.82;
+          px[i] += vx[i] * k; py[i] += vy[i] * k;
+          px[i] = Math.max(40, Math.min(W - 40, px[i]));
+          py[i] = Math.max(30, Math.min(H - 30, py[i]));
+        }
+      }
+      nodes = exprs.map((d, i) => ({ x: px[i], y: py[i], w: W, h: H, def: d }));
+    };
+
+    const drawGraph = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const box = gcanvas.parentElement;
+      const cw = box.clientWidth || 600;
+      const ch = box.clientHeight || 420;
+      if (gcanvas.width !== Math.round(cw * dpr) || gcanvas.height !== Math.round(ch * dpr)) {
+        gcanvas.width = Math.round(cw * dpr);
+        gcanvas.height = Math.round(ch * dpr);
+      }
+      const g = gcanvas.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const sx = cw / 1000, sy = ch / 560;
+      g.clearRect(0, 0, cw, ch);
+
+      const cur = (live && live.expr) || (state && state.expr) || '';
+      const ink = live ? live.ink : 0x35e0ff;
+
+      // the edges
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(120,150,190,0.22)';
+      g.beginPath();
+      for (const e of ((graph && graph.edges) || [])) {
+        const a = nodes[e.a], b = nodes[e.b];
+        if (!a || !b) continue;
+        g.moveTo(a.x * sx, a.y * sy);
+        g.lineTo(b.x * sx, b.y * sy);
+      }
+      g.stroke();
+
+      // the nodes
+      for (const n of nodes) {
+        const x = n.x * sx, y = n.y * sy;
+        const on = n.def.name === cur;
+        g.beginPath();
+        g.arc(x, y, on ? 8 : 4.6, 0, Math.PI * 2);
+        if (on) {
+          g.fillStyle = inkCss(n.def.ink);
+          g.shadowColor = inkCss(n.def.ink);
+          g.shadowBlur = 14;
+          g.fill();
+          g.shadowBlur = 0;
+          g.strokeStyle = 'rgba(255,255,255,0.85)';
+          g.lineWidth = 1.5;
+          g.stroke();
+          g.fillStyle = '#e9eef8';
+          g.font = '12px system-ui, sans-serif';
+          g.textAlign = 'center';
+          g.fillText(n.def.name, x, y - 15);
+        } else {
+          g.fillStyle = 'rgba(150,175,205,0.55)';
+          g.fill();
+        }
+      }
+    };
+
+    const onGraphClick = (ev) => {
+      if (!nodes.length) return;
+      const r = gcanvas.getBoundingClientRect();
+      const x = ev.clientX - r.left, y = ev.clientY - r.top;
+      const sx = r.width / 1000, sy = r.height / 560;
+      let best = null, bd = 16;
+      for (const n of nodes) {
+        const d = Math.hypot(n.x * sx - x, n.y * sy - y);
+        if (d < bd) { bd = d; best = n; }
+      }
+      if (best) ask(best.def.name);
+    };
+
+    // ---- the boot ----
+    try {
+      const e = await App.get('/api/face/exprs');
+      exprs = (e.exprs || []).map((d, i) => Object.assign({ i }, d));
+    } catch (err) {
+      gallery.innerHTML = '<p class="muted">errore: ' + esc(err.message) + '</p>';
+      return;
+    }
+    try { graph = await App.get('/api/face/graph'); } catch (e) { graph = { edges: [] }; }
+
+    buildGallery();
+    layout();
+    drawGraph();
+    gcanvas.addEventListener('click', onGraphClick);
+    gcanvas.style.cursor = 'pointer';
+    window.addEventListener('resize', App._brResize = () => drawGraph());
+
+    await buildActs();
+    await pollLive();
+    await pollState();
+    App._brRaf = requestAnimationFrame(drawLive);
+    App._brLive = setInterval(pollLive, 120);
+    App._brState = setInterval(pollState, 1500);
+    App._brDraw = setInterval(() => { if (nodes.length) drawGraph(); }, 500);
+
+    App._brTheme = () => drawGraph();
+  },
+
+  unmount() {
+    clearInterval(App._brLive);
+    clearInterval(App._brState);
+    clearInterval(App._brDraw);
+    App._brLive = App._brState = App._brDraw = null;
+    if (App._brResize) window.removeEventListener('resize', App._brResize);
+    App._brResize = null;
+    App._brTheme = null;
+    // the animation loop stops with the canvas: the tab is not visible anymore
+    if (App._brRaf) cancelAnimationFrame(App._brRaf);
+    App._brRaf = null;
+  },
+
+  theme() { if (App._brTheme) App._brTheme(); },
+});

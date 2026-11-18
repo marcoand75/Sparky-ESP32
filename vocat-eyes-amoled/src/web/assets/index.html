@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0c0f15">
+<title>Voki</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="rail" id="rail" aria-label="Sezioni"></nav>
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="pageTitle">Voki</h1>
+          <p id="pageHint"></p>
+        </div>
+        <div class="topbar-tools" id="topTools"></div>
+      </header>
+      <main class="content" id="content"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app/app.js"></script>
+</body>
+</html>
