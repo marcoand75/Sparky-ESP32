@@ -399,15 +399,9 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     if (flashActive(startFlash_)) j &= ~(1u << 3);
     if (flashActive(selectFlash_)) j &= ~(1u << 2);
     sGb->direct.joypad = j;
-    // Catch-up: keep the game at real speed even when the panel renders under 60 fps.
-    emuAccumMs_ += (float)dt;
-    int steps = 0;
-    while (emuAccumMs_ >= 16.74f && steps < 8) {
-      gb_run_frame(sGb);
-      emuAccumMs_ -= 16.74f;
-      steps++;
-    }
-    if (steps == 0 && dt == 0) gb_run_frame(sGb);
+    // One emulated frame per display refresh: the CGB core costs ~70 ms per
+    // frame on this S3, so running extra frames starves the whole shell.
+    gb_run_frame(sGb);
     if (saveScheduled_) flushSaveIfNeeded();
   }
 }
@@ -572,6 +566,7 @@ void GbcScreen::activateSelection() {
   if (!open_ || !browsing_) return;
   loadSelected();
 }
+
 
 
 
