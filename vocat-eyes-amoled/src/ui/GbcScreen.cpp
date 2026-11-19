@@ -61,7 +61,7 @@ constexpr int EMU_W = LCD_WIDTH;
 constexpr int EMU_H = LCD_HEIGHT;
 
 // Panel occupies y=8..296 (288 px tall). Controls begin immediately after.
-constexpr int PANEL_X = 24, PANEL_Y = 8, PANEL_W = 320, PANEL_H = 288;
+constexpr int PANEL_X = 0, PANEL_Y = 0, PANEL_W = 368, PANEL_H = 331;
 
 const Rgb DMG_PAL[4][4] = {
     {0x0B1B0F, 0x123B1C, 0x2F6B2A, 0x9BBC4A},
@@ -99,20 +99,20 @@ static void lcdLine(struct gb_s *gb, const uint8_t *pixels, const uint_fast8_t l
   const bool useCgb = gb && gb->cgb.cgbMode && sCgb;
   for (uint8_t x = 0; x < EMU_W; x++) {
     const uint8_t v = pixels[x];
-    const uint8_t shade = v & 0x03;
-    const uint8_t layer = (v >> 4) & 0x03;
     uint16_t c = 0;
     if (useCgb) {
-      // Raw CGB palette RAM: 8 palettes × 4 colours × 2 bytes (BGR555 little endian).
-      const uint8_t *pal = (layer <= 1) ? gb->cgb.OAMPalette : gb->cgb.BGPalette;
-      const int pnum = (layer == 1) ? 1 : 0;
-      const int off = pnum * 8 + shade * 2;
-      const uint16_t raw = (uint16_t)(pal[off] | (pal[off + 1] << 8));
+      // fixPalette[] is rebuilt by the CGB core on every palette write:
+      // entries 0x00..0x1F hold the 32 BG colours (palette*4 + shade) and
+      // 0x20..0x3F the 32 OAM colours, each as a 16-bit BGR555 value. The
+      // pixel word the core emits is already that linear index, so it can be
+      // used directly — no palette/shade unpacking needed.
+      const uint16_t raw = gb->cgb.fixPalette[v & 0x3F];
       const uint8_t r5 = raw & 0x1F, g5 = (raw >> 5) & 0x1F, b5 = (raw >> 10) & 0x1F;
       c = to565((Rgb)((uint32_t)(r5 << 3) << 16 | (uint32_t)(g5 << 3) << 8 |
                       (uint32_t)(b5 << 3)));
     } else {
-      c = to565(DMG_PAL[layer > 3 ? 3 : layer][shade]);
+      const uint8_t layer = (v >> 4) & 0x03;
+      c = to565(DMG_PAL[layer > 3 ? 3 : layer][v & 0x03]);
     }
     dst[x] = c;
   }
@@ -241,6 +241,9 @@ void GbcScreen::flushSaveIfNeeded() {
 void GbcScreen::open() {
   open_ = true;
   reset();
+  // The synthetic APU writes via AudioIo::writeMono(); the I2S channel is
+  // owned by the system audio pipeline. If it is free (no music/voice playing)
+  // sound works; otherwise apuRender() silently drops and audio stays off.
   scanRomList();
 }
 void GbcScreen::close() {
@@ -399,18 +402,18 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
     return x >= x0 && x <= x1 && y >= y0 && y <= y1;
   };
 
-  // Huge d-pad: horizontal x=0..200 y=282..378; vertical x=52..148 y=230..430.
-  const bool onPad =
-      inRect(tx, ty, 0, 282, 200, 378) || inRect(tx, ty, 52, 230, 148, 430);
+  // D-pad: centred at (110, 394), arms 44×88 px, entirely below the panel
+  // (y 350..438) so it never overlaps the emulated screen (0..331).
+  const bool onPad = inRect(tx, ty, 22, 350, 198, 438);
   if (onPad) {
-    if (tx < 100 - 22) t.left = true;
-    if (tx > 100 + 22) t.right = true;
-    if (ty < 330 - 22) t.up = true;
-    if (ty > 330 + 22) t.down = true;
+    if (tx < 110 - 20) t.left = true;
+    if (tx > 110 + 20) t.right = true;
+    if (ty < 394 - 20) t.up = true;
+    if (ty > 394 + 20) t.down = true;
   }
-  // START / SELECT stacked on the right, both large.
-  if (inRect(tx, ty, 250, 300, 356, 352)) t.start = true;
-  if (inRect(tx, ty, 250, 362, 356, 414)) t.select = true;
+  // START / SELECT stacked on the right, below the panel separator.
+  if (inRect(tx, ty, 210, 350, 340, 390)) t.start = true;
+  if (inRect(tx, ty, 210, 400, 340, 440)) t.select = true;
   return t;
 }
 
@@ -455,18 +458,39 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     return;
   } else {
     const TouchState t = sampleTouch(s);
-    if (t.start && !held_.start) startFlash_ = nowMs ? nowMs : 1;
-    if (t.select && !held_.select) { backToLibrary(); return; }
+    // START pill: a tap fires START on the emulated joypad immediately
+    // (no hold-to-trigger — it's a game button, not an exit). The pill flashes
+    // while the finger rests on it.
+    if (t.start) {
+      startFlash_ = nowMs ? nowMs : 1;
+    } else {
+      startFlash_ = 0;
+    }
+    // SELECT pill: hold ≥1 s to leave the game and return to the ROM list.
+    if (t.select) {
+      if (!selectHeld_) {
+        selectHeld_ = true;
+        selectPressMs_ = nowMs;
+        selectFired_ = false;
+      } else if (!selectFired_ && (uint32_t)(nowMs - selectPressMs_) >= 1000) {
+        selectFired_ = true;
+        backToLibrary();
+        return;
+      }
+    } else {
+      selectHeld_ = false;
+      selectFired_ = false;
+    }
     held_ = t;
     uint8_t j = 0xFF;
     if (held_.up) j &= ~(1u << 6);
     if (held_.down) j &= ~(1u << 7);
     if (held_.left) j &= ~(1u << 5);
     if (held_.right) j &= ~(1u << 4);
-    if (flashActive(aFlash_)) j &= ~(1u << 0);
-    if (flashActive(bFlash_)) j &= ~(1u << 1);
-    if (flashActive(startFlash_)) j &= ~(1u << 3);
-    if (flashActive(selectFlash_)) j &= ~(1u << 2);
+    if (flashActive(aFlash_)) j &= ~(1u << 0);      // A  (BOOT)
+    if (flashActive(bFlash_)) j &= ~(1u << 1);      // B  (PWR)
+    if (flashActive(startFlash_)) j &= ~(1u << 3);  // START
+    // SELECT is not a game button here: it exits to the library.
     sGb->direct.joypad = j;
     // One emulated frame per display refresh: the CGB core costs ~70 ms per
     // frame on this S3, so running extra frames starves the whole shell.
@@ -503,19 +527,13 @@ void GbcScreen::draw(Canvas &c, uint32_t now) {
   c.fillRectPx(PANEL_X, PANEL_Y + PANEL_H, PANEL_W, 1, 0x2A3440);
   drawStartSel(c, now);
   drawPad(c);
-  drawHints(c);
+  // Bottom hints removed: they would collide with the START/SELECT pills.
+  // drawHints(c);
 }
 
 void GbcScreen::drawChassis(Canvas &c) {
-  // Pixel chassis (anti-aliased rounded rects were ~40 ms of every frame).
-  c.fillRectPx(14, 0, 340, 302, 0x11151C);
-  c.fillRectPx(18, 3, 332, 296, 0x1D232C);
-  c.fillRectPx(18, 3, 332, 1, 0x3A4757, 0.75f);
-  c.fillRectPx(18, 298, 332, 1, 0x3A4757, 0.75f);
-  c.fillRectPx(18, 3, 1, 296, 0x3A4757, 0.75f);
-  c.fillRectPx(349, 3, 1, 296, 0x3A4757, 0.75f);
-  c.fillRectPx(PANEL_X - 2, PANEL_Y - 2, PANEL_W + 4, PANEL_H + 4, 0x05070A);
-  c.fillCircle(ux(348), uy(4), uw(2.6f), Paint(0x50FFBE, 0.9f));
+  // The screen is edge to edge; only a one pixel separator is drawn.
+  c.fillRectPx(0, PANEL_Y + PANEL_H, PANEL_W, 1, 0x2A3440);
 }
 
 void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
@@ -526,20 +544,18 @@ void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
            "place a .gb/.gbc on the card", 1, 0x8A93A6);
     return;
   }
-  c.blit565Scale2(ux((float)PANEL_X), uy((float)PANEL_Y), EMU_W, EMU_H,
-                  (const uint16_t *)sFb);
+  c.blit565Stretch(ux((float)PANEL_X), uy((float)PANEL_Y), PANEL_W, PANEL_H,
+                   (const uint16_t *)sFb, EMU_W, EMU_H);
 
-  c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, 2, 0x2A3440);
-  c.fillRectPx(PANEL_X, PANEL_Y + PANEL_H - 2, PANEL_W, 2, 0x2A3440);
-  c.fillRectPx(PANEL_X, PANEL_Y, 2, PANEL_H, 0x2A3440);
-  c.fillRectPx(PANEL_X + PANEL_W - 2, PANEL_Y, 2, PANEL_H, 0x2A3440);
+
 }
 
 void GbcScreen::drawPad(Canvas &c) {
-  // Huge pixel-drawn d-pad (no anti-aliasing: it is fast and stays crisp),
-  // semi-transparent so the emulated screen remains visible under the overlap.
-  const int cx = 100, cy = 330;
-  const int th = 48, len = 100;
+  // Huge translucent d-pad centred at (110, 394), arms 44×88 px, entirely
+  // below the emulated panel (y 350..438 < 448, > 331) so it never overlaps
+  // the screen. Hit-test in sampleTouch() uses ±20 px around cx/cy.
+  const int cx = 110, cy = 394;
+  const int th = 44, len = 88;
   const Rgb base = 0x1B222C, lit = 0x2C4A63;
   const float ka = 0.70f;
 
@@ -557,7 +573,7 @@ void GbcScreen::drawPad(Canvas &c) {
   c.fillCircle(ux((float)cx), uy((float)cy), uw(15.0f), Paint(0x232C38, 0.85f));
   c.ring(ux((float)cx), uy((float)cy), uw(15.0f), uw(1.6f), Paint(0x5A6B80, 0.9f));
 
-  // Four arrows: anti-aliased triangles (only four small shapes per frame).
+  // Four arrows: small triangles at the end of each arm.
   const Rgb ink = 0xE6EEF7;
   const float ay0 = uy((float)(cy - len + 30));
   const float ay1 = uy((float)(cy + len - 30));
@@ -573,20 +589,28 @@ void GbcScreen::drawPad(Canvas &c) {
   c.fillTriangle(ax1 - h, uy((float)cy) - w, ax1 - h, uy((float)cy) + w,
                  ax1 + h, uy((float)cy), Paint(ink, 0.95f));
 }
-// START / SELECT touch-active pills placed directly above the d-pad's top arm
-// (which extends to y≈282), avoiding any visual clash.
+// START / SELECT touch pills stacked on the right, below the panel separator.
+// START fires immediately as a game button (tap = START). SELECT needs a
+// full second of pressure to exit to the ROM list.
 void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
   const Rgb base = 0x1B222C, lit = 0x2C4A63, rim = 0x3A4757;
   const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
   const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
 
-  c.fillRectPx(250, 300, 106, 52, st ? lit : base, st ? 0.95f : 0.85f);
-  c.rect(ux(250), uy(300), uw(106), uw(52), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, 303, 320, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
+  // START: tap = game START button. Flashes while touched, no progress bar.
+  c.fillRectPx(210, 350, 130, 40, st ? lit : base, st ? 0.95f : 0.85f);
+  c.rect(ux(210), uy(350), uw(130), uw(40), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 275, 366, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
 
-  c.fillRectPx(250, 362, 106, 52, se ? lit : base, se ? 0.95f : 0.85f);
-  c.rect(ux(250), uy(362), uw(106), uw(52), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, 303, 382, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
+  // SELECT: hold ≥1 s to leave the game. Progress bar below the pill.
+  c.fillRectPx(210, 400, 130, 40, se ? lit : base, se ? 0.95f : 0.85f);
+  c.rect(ux(210), uy(400), uw(130), uw(40), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 275, 416, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
+  if (selectHeld_ && !selectFired_) {
+    int w = (int)(130 * (millis() - selectPressMs_) / 1000);
+    if (w > 130) w = 130;
+    c.fillRectPx(210, 436, w, 4, 0x35E0FF, 0.9f);
+  }
 }
 
 void GbcScreen::drawHints(Canvas &c) {
@@ -674,6 +698,8 @@ void GbcScreen::activateSelection() {
   pendingLoad_ = true;
   loadStartMs_ = millis();
 }
+
+
 
 
 

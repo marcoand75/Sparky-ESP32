@@ -1,17 +1,17 @@
 // Game Boy / Game Boy Color player as a proper App.
 //
 // Layout (portrait 368x448):
-//   [y=8 .. 296]  emulated 160×144 LCD rendered 2× (full-bleed, zero gap below)
-//   [y=296]       thin separator line
-//   [y=300..324]  START / SEL touch-pills   (right side, above d-pad)
-//   [y=284..420]  D-pad cross               (left side, large)
-//   [y=432..444]  hint text                 (bottom centre)
+//   [y=0 .. 331]   emulated 160×144 LCD stretched full width (full-bleed)
+//   [y=331]        thin separator line
+//   [y=350..390]   START touch-pill        (right side, tap = game START)
+//   [y=400..440]   SELECT touch-pill       (right side, hold 1 s = exit)
+//   [y=350..438]   D-pad cross             (left side, large, cx=110 cy=394)
 //
 // Control mapping:
 //   Physical BOOT short press = A     (confirm / action in-game)
 //   Physical PWR  short press = B     (back / cancel in browsing; map in game)
-//   Touch START pill            = START
-//   Touch SEL   pill            = SELECT
+//   Touch START pill            = START (immediate game button, no hold)
+//   Touch SELECT pill           = hold ≥1 s to return to ROM list
 //   D-pad touch                 = direction keys
 //   Long press BOOT/PWR         = close page (shell home)
 //
@@ -112,12 +112,16 @@ class GbcScreen {
   uint32_t navNextMs_ = 0;
   uint32_t aFlash_ = 0, bFlash_ = 0;
   uint32_t startFlash_ = 0, selectFlash_ = 0;
+  bool startHeld_ = false, startFired_ = false;
+  bool selectHeld_ = false, selectFired_ = false;
+  uint32_t startPressMs_ = 0, selectPressMs_ = 0;
 };
 
 extern GbcScreen gbcScreen;
 GbcScreen *gbcActive();
 
 #endif
+
 
 
 

@@ -558,6 +558,29 @@ void Canvas::arc(float cx, float cy, float r, float a0, float a1, float t, const
 }
 
 // ---- pixels -------------------------------------------------------------------------
+void Canvas::blit565Stretch(float dx, float dy, int dwPx, int dhPx,
+                            const uint16_t *src, int srcW, int srcH) {
+  if ((!fb_ && !begin()) || !src || dwPx <= 0 || dhPx <= 0) return;
+  if (dwPx > 512) return;
+  const int x0 = (int)floorf(toPxX(dx) + 0.5f);
+  const int y0 = (int)floorf(toPxY(dy) + 0.5f);
+  int16_t lut[512];
+  for (int x = 0; x < dwPx; x++) lut[x] = (int16_t)((x * srcW) / dwPx);
+  for (int y = 0; y < dhPx; y++) {
+    int py = y0 + y;
+    if (py < 0 || py >= SCREEN_H) continue;
+    int sy = (y * srcH) / dhPx;
+    if (sy >= srcH) sy = srcH - 1;
+    const uint16_t *srow = src + sy * srcW;
+    int xa = x0 < 0 ? 0 : x0;
+    int xb = x0 + dwPx - 1;
+    if (xb > SCREEN_W - 1) xb = SCREEN_W - 1;
+    if (xb < xa) continue;
+    uint16_t *d = &fb_[py * SCREEN_W];
+    for (int x = xa; x <= xb; x++) d[x] = srow[lut[x - x0]];
+    markRow(py, xa, xb);
+  }
+}
 void Canvas::blit565Scale2(float dx, float dy, int srcW, int srcH, const uint16_t *src) {
   if ((!fb_ && !begin()) || !src || srcW <= 0 || srcH <= 0) return;
   const int x0 = (int)floorf(toPxX(dx) + 0.5f);
@@ -890,3 +913,4 @@ void Canvas::glyph5Px(int x, int y, uint32_t bits, int dotPx, Rgb color, float a
     }
   }
 }
+
