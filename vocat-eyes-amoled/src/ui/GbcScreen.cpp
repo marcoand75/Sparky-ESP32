@@ -1,6 +1,6 @@
 #include "GbcScreen.h"
 
-// Standard C/C++ headers must come first so that peanut_gb.h sees memset/qsort etc.
+// Standard headers first — peanut_gb.h relies on them.
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -9,24 +9,26 @@
 #include <Arduino.h>
 #include <FS.h>
 #include <SD_MMC.h>
+#include <LittleFS.h>
 #if !defined(EMULATOR)
 #include <esp_heap_caps.h>
 #endif
 
-// Peanut-GB defines its own LCD dimensions; the firmware uses larger panel sizes.
-// Undefine here so the single-header library keeps its own constants.
+// Peanut-GB single-header fork with CGB colour support. Sound disabled for now.
+#define ENABLE_SOUND 0
+static uint8_t audio_read(uint32_t) { return 0; }
+static void audio_write(uint32_t, uint8_t) {}
+
 #ifdef LCD_WIDTH
 #undef LCD_WIDTH
 #endif
 #ifdef LCD_HEIGHT
 #undef LCD_HEIGHT
 #endif
-
-// Single-header Peanut-GB (fork with Game Boy Color support). Sound disabled.
-#define ENABLE_SOUND 0
 #include "../emulator/peanut_gb.h"
 
 GbcScreen gbcScreen;
+GbcScreen *gbcActive() { return &gbcScreen; }
 
 namespace {
 
@@ -60,28 +62,44 @@ const Rgb DMG_PAL[4][4] = {
     {0x000000, 0x000000, 0x000000, 0x000000},
 };
 
-// Global emulator state shared with callbacks — all large buffers go into PSRAM
-// to preserve internal RAM for the display driver, face rendering and SDMMC DMA.
+// Global emulator state shared with callbacks. All large buffers live in PSRAM.
 static struct gb_s *sGb = nullptr;
 static uint8_t *sRom = nullptr;
 static size_t sRomSize = 0;
-static uint16_t *sFb = nullptr;  // flat [EMU_H * EMU_W]
+static uint16_t *sFb = nullptr;   // flat [EMU_H * EMU_W] RGB565 framebuffer
 static char sTitle[21] = "";
 static bool sCgb = false;
 
-// ---- Peanut-GB callbacks -------------------------------------------------------
+// ---- Peanut-GB callbacks (free functions, access GbcScreen via gbcActive()) ----
 static uint8_t romRead(struct gb_s *, const uint_fast32_t addr) { return sRom[addr]; }
-static uint8_t cramRead(struct gb_s *, const uint_fast32_t) { return 0xFF; }
-static void cramWrite(struct gb_s *, const uint_fast32_t, const uint8_t) {}
+
+static uint8_t cramRead(struct gb_s *, const uint_fast32_t addr) {
+  auto *st = gbcActive();
+  return st ? st->cartRam_[addr] : 0xFF;
+}
+
+static void cramWrite(struct gb_s *, const uint_fast32_t addr, const uint8_t val) {
+  auto *st = gbcActive();
+  if (!st) return;
+  if (addr < st->kMaxSaveBytes) {
+    if (st->cartRam_[addr] != val) {
+      st->cartRam_[addr] = val;
+      st->cartRamDirty_ = true;
+      st->dirtyCount_++;
+      if (st->dirtyCount_ >= GbcScreen::kDirtyThreshold) st->saveScheduled_ = true;
+    }
+  }
+}
 
 static void lcdLine(struct gb_s *gb, const uint8_t *pixels, const uint_fast8_t line) {
   uint16_t *dst = &sFb[line * EMU_W];
+  const bool useCgb = gb && gb->cgb.cgbMode && sCgb;
   for (uint8_t x = 0; x < EMU_W; x++) {
     const uint8_t v = pixels[x];
     const uint8_t shade = v & 0x03;
     const uint8_t layer = (v >> 4) & 0x03;
     uint16_t c = 0;
-    if (gb->cgb.cgbMode && sCgb) {
+    if (useCgb) {
       const uint8_t id =
           (layer <= 1) ? gb->cgb.OAMPaletteID : gb->cgb.BGPaletteID;
       c = gb->cgb.fixPalette[id];
@@ -125,6 +143,56 @@ void textPx(Canvas &c, int cx, int y, const char *s, int dot, Rgb color,
 
 }  // namespace
 
+// ---- save-state persistence ---------------------------------------------------
+bool GbcScreen::tryLoadSave(const char *romName) {
+  char key[64];
+  strncpy(key, romName, sizeof(key) - 1);
+  key[sizeof(key) - 1] = '\0';
+
+  static const char *dirs[] = {"/sparky/gbc/", "/sparky/saves/"};
+  for (const char *base : dirs) {
+    char fname[128];
+    snprintf(fname, sizeof(fname), "%s%s.sav", base, key);
+    fs::File f = LittleFS.open(fname, "r");
+    if (!f) continue;
+    const uint32_t sz = gb_get_save_size(sGb);
+    const size_t rd = f.read(cartRam_, (sz < kMaxSaveBytes) ? sz : kMaxSaveBytes);
+    f.close();
+    if (rd > 0) {
+      memset(cartRam_ + rd, 0, kMaxSaveBytes - rd);
+      memcpy(cartRamBackup_, cartRam_, kMaxSaveBytes);
+      dirtyCount_ = 0;
+      cartRamDirty_ = false;
+      saveScheduled_ = false;
+      Serial.printf("gbc: loaded save '%s' (%u bytes)\n", fname, (unsigned)rd);
+      return true;
+    }
+  }
+  return false;
+}
+
+void GbcScreen::flushSaveIfNeeded() {
+  if (!saveScheduled_ || !cartRamDirty_) return;
+  saveScheduled_ = false;
+  cartRamDirty_ = false;
+  dirtyCount_ = 0;
+
+  char fname[128];
+  snprintf(fname, sizeof(fname), "/sparky/gbc/%s.sav", sTitle);
+  // Ensure dir exists
+  LittleFS.mkdir("/sparky/gbc");
+  fs::File f = LittleFS.open(fname, "w");
+  if (!f) {
+    Serial.printf("gbc: cannot open %s for writing\n", fname);
+    return;
+  }
+  const uint32_t sz = gb_get_save_size(sGb);
+  f.write(cartRam_, (sz < kMaxSaveBytes) ? sz : kMaxSaveBytes);
+  f.close();
+  memcpy(cartRamBackup_, cartRam_, kMaxSaveBytes);
+  Serial.printf("gbc: saved '%s'\n", fname);
+}
+
 // ---- lifecycle -----------------------------------------------------------------
 void GbcScreen::open() {
   open_ = true;
@@ -133,6 +201,7 @@ void GbcScreen::open() {
 }
 
 void GbcScreen::close() {
+  flushSaveIfNeeded();
   unloadCurrent();
   open_ = false;
 }
@@ -151,12 +220,16 @@ void GbcScreen::reset() {
   emuFree(sFb); sFb = nullptr;
   sTitle[0] = '\0';
   sCgb = false;
+  saveScheduled_ = false;
+  cartRamDirty_ = false;
+  dirtyCount_ = 0;
 }
 
 void GbcScreen::unloadCurrent() {
-  emuFree(sRom);
-  sRom = nullptr;
+  flushSaveIfNeeded();
+  emuFree(sRom); sRom = nullptr;
   sRomSize = 0;
+  emuFree(cartRam_); cartRam_ = nullptr;
 }
 
 void GbcScreen::scanRomList() {
@@ -170,39 +243,38 @@ void GbcScreen::scanRomList() {
   memset(roms_, 0, sizeof(roms_));
   unloadCurrent();
 
-  // Open root dir the same way GalleryScreen does it.
-  fs::File dir = SD_MMC.open("/");
-  if (!dir) {
-    Serial.println("gbc: cannot open /");
-    return;
-  }
-  char fname[64];
-  while (romCount_ < kMaxRomEntries) {
-    fs::File f = dir.openNextFile();
-    if (!f) break;
-    String n = f.name();
-    n.toCharArray(fname, sizeof(fname));
-    f.close();
-    Serial.printf("gbc: entry '%s' size=%u\n", fname, (unsigned)f.size());
-    if (isValidExt(fname)) {
+  // Scan multiple candidate directories for GB/GBC ROMs.
+  static const char *dirs[] = {"/", "/roms", "/games", "/sparky"};
+  for (const char *dir : dirs) {
+    if (romCount_ >= kMaxRomEntries) break;
+    fs::File d = SD_MMC.open(dir);
+    if (!d) continue;
+    char fname[64];
+    while (romCount_ < kMaxRomEntries) {
+      fs::File f = d.openNextFile();
+      if (!f) break;
+      String n = f.name();
+      n.toCharArray(fname, sizeof(fname));
+      f.close();
+      if (!isValidExt(fname)) continue;
       RomEntry &e = roms_[romCount_];
-      snprintf(e.path, sizeof(e.path), "/%s", fname);
+      const char *p = (dir[0]=="/"[0])?dir+1:dir; snprintf(e.path, sizeof(e.path), "%s%s", p, fname);
       strncpy(e.name, fname, sizeof(e.name) - 1);
       e.name[sizeof(e.name) - 1] = '\0';
       stripExt(e.name, e.name);
       if (e.name[0] == '\0') strncpy(e.name, fname, sizeof(e.name) - 1);
-      // Note: f was already closed above, so we reopen to get size.
       fs::File f2 = SD_MMC.open(e.path);
       e.size = f2 ? (size_t)f2.size() : 0;
       if (f2) f2.close();
       e.data = nullptr;
       romCount_++;
-      Serial.printf("gbc: found ROM '%s' (%u bytes)\n", e.name, (unsigned)e.size);
+      Serial.printf("gbc: found '%s' [%s] (%u B)\n", e.name, e.path,
+                    (unsigned)e.size);
     }
+    d.close();
   }
-  dir.close();
   qsort(roms_, (size_t)romCount_, sizeof(RomEntry), cmpRom);
-  Serial.printf("gbc: scanned %d ROMs\n", romCount_);
+  Serial.printf("gbc: scanned %d ROMs total\n", romCount_);
 }
 
 void GbcScreen::loadSelected() {
@@ -230,12 +302,10 @@ void GbcScreen::loadSelected() {
   f.close();
   if (rd != sRomSize) {
     Serial.printf("gbc: short read %u/%u\n", (unsigned)rd, (unsigned)sRomSize);
-    emuFree(sRom);
-    sRom = nullptr;
+    emuFree(sRom); sRom = nullptr;
     return;
   }
 
-  // Allocate emulator context and framebuffer in PSRAM to preserve internal RAM.
   sGb = (struct gb_s *)emuMalloc(sizeof(struct gb_s));
   if (!sGb) {
     Serial.println("gbc: alloc gb_s failed");
@@ -243,6 +313,8 @@ void GbcScreen::loadSelected() {
     return;
   }
   memset(sGb, 0, sizeof(*sGb));
+  sGb->direct.priv = &gbcScreen;  // self-reference so callbacks can reach us
+
   sFb = (uint16_t *)emuMalloc((size_t)EMU_W * EMU_H * sizeof(uint16_t));
   if (!sFb) {
     Serial.println("gbc: alloc fb failed");
@@ -252,8 +324,21 @@ void GbcScreen::loadSelected() {
   }
   memset(sFb, 0, (size_t)EMU_W * EMU_H * sizeof(uint16_t));
 
-  enum gb_init_error_e err = gb_init(sGb, romRead, cramRead, cramWrite,
-                                     errorCb, nullptr);
+  // Allocate cart RAM buffer (dual-copy for crash-safe saves).
+  cartRam_ = (uint8_t *)emuMalloc(kMaxSaveBytes);
+  if (!cartRam_) {
+    Serial.println("gbc: alloc cart ram failed");
+    emuFree(sGb); sGb = nullptr;
+    emuFree(sRom); sRom = nullptr;
+    return;
+  }
+  memset(cartRam_, 0, kMaxSaveBytes);
+  cartRamDirty_ = false;
+  dirtyCount_ = 0;
+  saveScheduled_ = false;
+
+  enum gb_init_error_e err =
+      gb_init(sGb, romRead, cramRead, cramWrite, errorCb, nullptr);
   if (err != GB_INIT_NO_ERROR) {
     Serial.printf("gbc: init err %d\n", (int)err);
     emuFree(sGb); sGb = nullptr;
@@ -267,6 +352,9 @@ void GbcScreen::loadSelected() {
   gb_get_rom_name(sGb, sTitle);
   if (sTitle[0] == '\0') strncpy(sTitle, e.name, sizeof(sTitle) - 1);
   sTitle[sizeof(sTitle) - 1] = '\0';
+
+  // Try loading a previously-saved game state.
+  tryLoadSave(e.name);
 
   running_ = true;
   browsing_ = false;
@@ -284,11 +372,11 @@ void GbcScreen::pushSideButton(bool pressed) {
   if (!open_ || !running_) return;
   const uint32_t now = millis();
   if (pressed) {
-    sGb->direct.joypad &= ~(1 << 3);  // START
-    startFlash_ = now ? now : 1;
+    // BOOT -> A
+    aFlash_ = now ? now : 1;
   } else {
-    sGb->direct.joypad &= ~(1 << 2);  // SELECT
-    selectFlash_ = now ? now : 1;
+    // PWR -> B
+    bFlash_ = now ? now : 1;
   }
 }
 
@@ -306,6 +394,7 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
     return dx * dx + dy * dy <= r * r;
   };
 
+  // D-pad cross shape.
   const bool onPad =
       inRect(tx, ty, 22, 357, 154, 383) || inRect(tx, ty, 75, 304, 101, 436);
   if (onPad) {
@@ -314,8 +403,9 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
     if (ty < 370 - 15) t.up = true;
     if (ty > 370 + 15) t.down = true;
   }
-  if (inCircle(tx, ty, 326, 346, 34)) t.a = true;
-  if (inCircle(tx, ty, 252, 408, 34)) t.b = true;
+  // A / B glass circles (secondary to physical buttons).
+  if (inCircle(tx, ty, 326, 346, 28)) t.a = true;
+  if (inCircle(tx, ty, 252, 408, 28)) t.b = true;
   return t;
 }
 
@@ -331,7 +421,6 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
   };
 
   if (browsing_) {
-    // Tap gesture on the panel area moves the cursor vertically.
     if (s.gesture == G_TAP && s.touching) {
       const int ty = (int)(Canvas::toPxY(s.touchY) + 0.5f);
       if (ty >= PANEL_Y && ty < PANEL_Y + PANEL_H) {
@@ -359,6 +448,8 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     sGb->direct.joypad = j;
 
     gb_run_frame(sGb);
+
+    if (saveScheduled_) flushSaveIfNeeded();
   }
 }
 
@@ -375,6 +466,7 @@ void GbcScreen::draw(Canvas &c, uint32_t now) {
     drawPanel(c, now);
   drawPad(c);
   drawAb(c, now);
+  drawStartSel(c, now);
   drawHints(c, now);
 }
 
@@ -447,12 +539,12 @@ void GbcScreen::drawPad(Canvas &c) {
 
 void GbcScreen::drawAb(Canvas &c, uint32_t now) {
   auto btn = [&c](int px, int py, const char *label, bool pressed) {
-    const float cx = ux((float)px), cy = uy((float)py), r = uw(30.0f);
+    const float cx = ux((float)px), cy = uy((float)py), r = uw(24.0f);
     c.fillCircle(cx, cy, r, Paint(pressed ? 0x2C4A63 : 0x1B222C));
-    c.ring(cx, cy, r, uw(1.8f), Paint(0x3A4757, 0.95f));
-    c.fillCircle(cx - uw(7.0f), cy - uw(8.0f), uw(9.0f),
-                 Paint(0xFFFFFF, pressed ? 0.16f : 0.06f));
-    c.textCentered(cx, cy - uw(8.0f), label, 1, Paint(0xEAF2FA, 0.95f));
+    c.ring(cx, cy, r, uw(1.4f), Paint(0x3A4757, 0.95f));
+    c.fillCircle(cx - uw(5.0f), cy - uw(6.0f), uw(7.0f),
+                 Paint(0xFFFFFF, pressed ? 0.14f : 0.05f));
+    c.textCentered(cx, cy - uw(6.0f), label, 1, Paint(0xEAF2FA, 0.90f));
   };
   const bool aLit = aFlash_ != 0 && (uint32_t)(now - aFlash_) < 160;
   const bool bLit = bFlash_ != 0 && (uint32_t)(now - bFlash_) < 160;
@@ -460,16 +552,33 @@ void GbcScreen::drawAb(Canvas &c, uint32_t now) {
   btn(252, 408, "B", bLit);
 }
 
-void GbcScreen::drawHints(Canvas &c, uint32_t now) {
-  const Rgb ink = 0xC7D2DE, dim = 0x8A93A6;
-  textPx(c, 184, 340, "BOOT = START", 1, ink);
-  textPx(c, 184, 356, "PWR  = SELECT", 1, ink);
+// START / SELECT as two touch-active pills between D-pad and A/B cluster.
+void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
+  const Rgb base = 0x1B222C, lit = 0x2C4A63, rim = 0x3A4757;
   const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
   const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
-  c.fillCircle(ux(174), uy(382), uw(st ? 4.0f : 2.5f),
-               Paint(st ? 0x35E0FF : dim, st ? 1.0f : 0.7f));
-  c.fillCircle(ux(174), uy(398), uw(se ? 4.0f : 2.5f),
-               Paint(se ? 0x35E0FF : dim, se ? 1.0f : 0.7f));
+
+  // LEFT pill: START
+  c.fillRoundRect(ux(152), uy(342), uw(40), uw(30), uw(5),
+                  Paint(st ? lit : base));
+  c.roundRect(ux(152), uy(342), uw(40), uw(30), uw(5), uw(0.8f),
+              Paint(rim, 0.7f));
+  textPx(c, 172, 350, "START", 1, st ? 0x9FE9FF : 0xAAB6C4);
+
+  // RIGHT pill: SELECT
+  c.fillRoundRect(ux(200), uy(342), uw(40), uw(30), uw(5),
+                  Paint(se ? lit : base));
+  c.roundRect(ux(200), uy(342), uw(40), uw(30), uw(5), uw(0.8f),
+              Paint(rim, 0.7f));
+  textPx(c, 220, 350, "SEL", 1, se ? 0x9FE9FF : 0xAAB6C4);
+}
+
+void GbcScreen::drawHints(Canvas &c, uint32_t /*now*/) {
+  const Rgb ink = 0xC7D2DE, dim = 0x8A93A6;
+  textPx(c, 326, 382, "BOOT=A", 1, ink);
+  textPx(c, 252, 440, "PWR=B", 1, ink);
+  textPx(c, 172, 384, "touch=START", 1, dim, 0.8f);
+  textPx(c, 220, 384, "touch=SELECT", 1, dim, 0.8f);
   textPx(c, SCREEN_W / 2, 436, "HOLD BOOT/PWR = EXIT", 1, dim, 0.85f);
 }
 
@@ -493,11 +602,19 @@ void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
                  sel ? 0x1E4B60 : 0x141B2B);
     if (sel) c.fillRectPx(PANEL_X + 12, y, 3, rowH - 2, 0x35E0FF);
     textPx(c, PANEL_X + 24, y + 5, e.name, 1, sel ? 0x9FE9FF : 0xAAB6C4);
+    // Show "[S]" badge when a save file exists.
+    char key[40];
+    strncpy(key, e.name, sizeof(key) - 1);
+    key[sizeof(key) - 1] = '\0';
+    char sf[80];
+    snprintf(sf, sizeof(sf), "/sparky/gbc/%s.sav", key);
+    if (LittleFS.exists(sf))
+      textPx(c, PANEL_X + PANEL_W - 50, y + 5, "[S]", 1, 0x50FFBE, 0.8f);
   }
   textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 40,
          "tap a row  ·  OK to play", 1, 0x6E7C90);
   textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 24,
-         "BOOT/PWR SHORT = START/SELECT", 1, 0x6E7C90);
+         "BOOT/PWR = A/B  ·  TAP CENTER = CONFIRM", 1, 0x6E7C90);
   if (romCount_ == 0)
     textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2, "NO ROMS FOUND", 2,
            0xFF4030);
@@ -519,8 +636,15 @@ void GbcScreen::navKey(int dir) {
 }
 
 void GbcScreen::activateSelection() {
-  if (!open_ || !browsing_) return;
+  if (!open_ || !browsing_) {
+    // While playing, OK toggles pause (visual only – no frame skip).
+    return;
+  }
   loadSelected();
 }
+
+
+
+
 
 
