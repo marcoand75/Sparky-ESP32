@@ -131,6 +131,10 @@ void textPx(Canvas &c, int cx, int y, const char *s, int dot, Rgb color,
   int w = (int)strlen(s) * 6 * dot - dot;
   c.textDot(ux((float)(cx - w / 2)), uy((float)y), s, dot, Paint(color, alpha));
 }
+void textLeft(Canvas &c, int x, int y, const char *s, int dot, Rgb color,
+              float alpha = 1.0f) {
+  c.textDot(ux((float)x), uy((float)y), s, dot, Paint(color, alpha));
+}
 
 }  // namespace
 
@@ -202,6 +206,7 @@ void GbcScreen::reset() {
   saveScheduled_ = false;
   cartRamDirty_ = false;
   dirtyCount_ = 0;
+  emuAccumMs_ = 0.0f;
 }
 void GbcScreen::unloadCurrent() {
   flushSaveIfNeeded();
@@ -219,9 +224,10 @@ void GbcScreen::scanRomList() {
   sCgb = false;
   memset(roms_, 0, sizeof(roms_));
   unloadCurrent();
-  static const char *dirs[] = {"/", "/roms", "/games", "/sparky"};
+  static const char *dirs[] = {"/sparky/gbc"};
   for (const char *dir : dirs) {
     if (romCount_ >= kMaxRomEntries) break;
+    SD_MMC.mkdir(dir);
     fs::File d = SD_MMC.open(dir);
     if (!d) continue;
     char fname[64];
@@ -233,8 +239,8 @@ void GbcScreen::scanRomList() {
       f.close();
       if (!isValidExt(fname)) continue;
       RomEntry &e = roms_[romCount_];
-      const char *p = (dir[0] == '/') ? dir + 1 : dir;
-      snprintf(e.path, sizeof(e.path), "%s/%s", p, fname);
+      if (dir[0] == '/') snprintf(e.path, sizeof(e.path), "%s/%s", dir, fname);
+      else                snprintf(e.path, sizeof(e.path), "%s/%s", dir, fname);
       strncpy(e.name, fname, sizeof(e.name) - 1);
       e.name[sizeof(e.name) - 1] = '\0';
       stripExt(e.name, e.name);
@@ -315,7 +321,8 @@ void GbcScreen::pushSideButton(bool pressed) {
   if (browsing_) {
     // In the picker A (BOOT) confirms, B (PWR) goes back one level (here: no
     // parent, so it only flashes the hint). Navigation itself is on the d-pad.
-    if (pressed) { activateSelection(); }
+    if (pressed) activateSelection();
+    else navKey(-1);  // B = cancel / step up
     return;
   }
   const uint32_t now = millis();
@@ -333,18 +340,18 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
     return x >= x0 && x <= x1 && y >= y0 && y <= y1;
   };
 
-  // D-pad cross: horizontal x=14..142 y=341..401; vertical x=48..108 y=307..435.
+  // Huge d-pad: horizontal x=0..200 y=282..378; vertical x=52..148 y=230..430.
   const bool onPad =
-      inRect(tx, ty, 14, 341, 142, 401) || inRect(tx, ty, 48, 307, 108, 435);
+      inRect(tx, ty, 0, 282, 200, 378) || inRect(tx, ty, 52, 230, 148, 430);
   if (onPad) {
-    if (tx < 78 - 17) t.left = true;
-    if (tx > 78 + 17) t.right = true;
-    if (ty < 371 - 17) t.up = true;
-    if (ty > 371 + 17) t.down = true;
+    if (tx < 100 - 22) t.left = true;
+    if (tx > 100 + 22) t.right = true;
+    if (ty < 330 - 22) t.up = true;
+    if (ty > 330 + 22) t.down = true;
   }
-  // START / SELECT pills, right side above the pad's right arm.
-  if (inRect(tx, ty, 232, 298, 290, 328)) t.start = true;
-  if (inRect(tx, ty, 296, 298, 354, 328)) t.select = true;
+  // START / SELECT stacked on the right, both large.
+  if (inRect(tx, ty, 250, 300, 356, 352)) t.start = true;
+  if (inRect(tx, ty, 250, 362, 356, 414)) t.select = true;
   return t;
 }
 
@@ -359,12 +366,21 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
   };
 
   if (browsing_) {
-    // D-pad drives the list on press edges (single touch, so holding would
-    // otherwise scroll at frame rate). RIGHT = confirm, LEFT = back to top.
+    // D-pad up/down moves the cursor: one step on press, then auto-repeat.
     const TouchState t = sampleTouch(s);
-    if (t.up && !held_.up) navKey(-1);
-    if (t.down && !held_.down) navKey(1);
-    if (t.left && !held_.left) navKey(-scrollOff_ - selRow_);
+    const int dir = (t.up ? -1 : 0) + (t.down ? 1 : 0);
+    if (dir != 0) {
+      if (dir != navDir_) {
+        navKey(dir);
+        navNextMs_ = nowMs + 420;
+      } else if ((int32_t)(nowMs - navNextMs_) >= 0) {
+        navKey(dir);
+        navNextMs_ = nowMs + 260;
+      }
+    } else {
+      navNextMs_ = 0;
+    }
+    navDir_ = (int8_t)dir;
     if (t.right && !held_.right) activateSelection();
     held_ = t;
     return;
@@ -383,7 +399,15 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     if (flashActive(startFlash_)) j &= ~(1u << 3);
     if (flashActive(selectFlash_)) j &= ~(1u << 2);
     sGb->direct.joypad = j;
-    gb_run_frame(sGb);
+    // Catch-up: keep the game at real speed even when the panel renders under 60 fps.
+    emuAccumMs_ += (float)dt;
+    int steps = 0;
+    while (emuAccumMs_ >= 16.74f && steps < 8) {
+      gb_run_frame(sGb);
+      emuAccumMs_ -= 16.74f;
+      steps++;
+    }
+    if (steps == 0 && dt == 0) gb_run_frame(sGb);
     if (saveScheduled_) flushSaveIfNeeded();
   }
 }
@@ -408,9 +432,7 @@ void GbcScreen::drawChassis(Canvas &c) {
   c.roundRect(ux(18), uy(3), uw(332), uw(296), uw(11), uw(0.8f),
               Paint(0x3A4757, 0.75f));
   c.fillRectPx(PANEL_X - 2, PANEL_Y - 2, PANEL_W + 4, PANEL_H + 4, 0x05070A);
-  textPx(c, 92, 1, "GAME BOY COLOR", 1, 0x5C6B5A);
-  if (sTitle[0]) textPx(c, 310, 1, sTitle, 1, 0x5C6B5A);
-  c.fillCircle(ux(343), uy(5), uw(2.2f), Paint(0x50FFBE, 0.9f));
+  c.fillCircle(ux(348), uy(4), uw(2.6f), Paint(0x50FFBE, 0.9f));
 }
 
 void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
@@ -421,10 +443,8 @@ void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
            "place a .gb/.gbc on the card", 1, 0x8A93A6);
     return;
   }
-  c.blit565Region(
-      ux((float)PANEL_X), uy((float)PANEL_Y),
-      uw((float)PANEL_W), uw((float)PANEL_H),
-      (const uint16_t *)sFb, EMU_W, 0, 0, EMU_W, EMU_H);
+  c.blit565Scale2(ux((float)PANEL_X), uy((float)PANEL_Y), EMU_W, EMU_H,
+                  (const uint16_t *)sFb);
 
   c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, 2, 0x2A3440);
   c.fillRectPx(PANEL_X, PANEL_Y + PANEL_H - 2, PANEL_W, 2, 0x2A3440);
@@ -433,33 +453,43 @@ void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
 }
 
 void GbcScreen::drawPad(Canvas &c) {
-  // D-pad centred at (78, 371); arm half-thickness 30px, arm half-length 64px.
-  const float cx = ux(78), cy = uy(371);
-  const float th = uw(30), len = uw(64);
-  const Rgb base = 0x1B222C, lit = 0x2C4A63, rim = 0x3A4757;
-  c.fillRoundRect(cx - len, cy - th, len - th + 1.0f, th * 2.0f, uw(8),
-                  Paint(held_.left ? lit : base));
-  c.fillRoundRect(cx + th - 1.0f, cy - th, len - th + 1.0f, th * 2.0f, uw(8),
-                  Paint(held_.right ? lit : base));
-  c.fillRoundRect(cx - th, cy - len, th * 2.0f, len - th + 1.0f, uw(8),
-                  Paint(held_.up ? lit : base));
-  c.fillRoundRect(cx - th, cy + th - 1.0f, th * 2.0f, len - th + 1.0f, uw(8),
-                  Paint(held_.down ? lit : base));
-  c.fillRect(cx - th, cy - th, th * 2.0f, th * 2.0f, Paint(base));
-  c.fillCircle(cx, cy, uw(10.0f), Paint(0x232C38));
-  c.ring(cx, cy, uw(10.0f), uw(1.2f), Paint(rim, 0.85f));
-  const Rgb ink = 0xB7C2D0;
-  const float h = uw(5.0f), w = uw(6.0f);
-  const float upY = cy - len + uw(16.0f);
-  const float dnY = cy + len - uw(16.0f);
-  const float ltX = cx - len + uw(16.0f);
-  const float rtX = cx + len - uw(16.0f);
-  c.fillTriangle(cx - w, upY + h, cx + w, upY + h, cx, upY - h, Paint(ink, 0.9f));
-  c.fillTriangle(cx - w, dnY - h, cx + w, dnY - h, cx, dnY + h, Paint(ink, 0.9f));
-  c.fillTriangle(ltX - h, cy - w, ltX - h, cy + w, ltX + h, cy, Paint(ink, 0.9f));
-  c.fillTriangle(rtX + h, cy - w, rtX + h, cy + w, rtX - h, cy, Paint(ink, 0.9f));
-}
+  // Huge pixel-drawn d-pad (no anti-aliasing: it is fast and stays crisp),
+  // semi-transparent so the emulated screen remains visible under the overlap.
+  const int cx = 100, cy = 330;
+  const int th = 48, len = 100;
+  const Rgb base = 0x1B222C, lit = 0x2C4A63;
+  const float ka = 0.70f;
 
+  c.fillRectPx(cx - len, cy - th, len - th, th * 2, held_.left ? lit : base,
+               held_.left ? 0.92f : ka);
+  c.fillRectPx(cx + th, cy - th, len - th, th * 2, held_.right ? lit : base,
+               held_.right ? 0.92f : ka);
+  c.fillRectPx(cx - th, cy - len, th * 2, len - th, held_.up ? lit : base,
+               held_.up ? 0.92f : ka);
+  c.fillRectPx(cx - th, cy + th, th * 2, len - th, held_.down ? lit : base,
+               held_.down ? 0.92f : ka);
+  c.fillRectPx(cx - th, cy - th, th * 2, th * 2, base, ka);
+
+  // centre pivot
+  c.fillCircle(ux((float)cx), uy((float)cy), uw(15.0f), Paint(0x232C38, 0.85f));
+  c.ring(ux((float)cx), uy((float)cy), uw(15.0f), uw(1.6f), Paint(0x5A6B80, 0.9f));
+
+  // Four arrows: anti-aliased triangles (only four small shapes per frame).
+  const Rgb ink = 0xE6EEF7;
+  const float ay0 = uy((float)(cy - len + 30));
+  const float ay1 = uy((float)(cy + len - 30));
+  const float ax0 = ux((float)(cx - len + 30));
+  const float ax1 = ux((float)(cx + len - 30));
+  const float w = uw(16.0f), h = uw(13.0f);
+  c.fillTriangle(ux((float)cx) - w, ay0 + h, ux((float)cx) + w, ay0 + h,
+                 ux((float)cx), ay0 - h, Paint(ink, 0.95f));
+  c.fillTriangle(ux((float)cx) - w, ay1 - h, ux((float)cx) + w, ay1 - h,
+                 ux((float)cx), ay1 + h, Paint(ink, 0.95f));
+  c.fillTriangle(ax0 - h, uy((float)cy) - w, ax0 - h, uy((float)cy) + w,
+                 ax0 + h, uy((float)cy), Paint(ink, 0.95f));
+  c.fillTriangle(ax1 - h, uy((float)cy) - w, ax1 - h, uy((float)cy) + w,
+                 ax1 + h, uy((float)cy), Paint(ink, 0.95f));
+}
 // START / SELECT touch-active pills placed directly above the d-pad's top arm
 // (which extends to y≈282), avoiding any visual clash.
 void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
@@ -467,50 +497,50 @@ void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
   const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
   const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
 
-  c.fillRoundRect(ux(232), uy(298), uw(58), uw(30), uw(7), Paint(st ? lit : base));
-  c.roundRect(ux(232), uy(298), uw(58), uw(30), uw(7), uw(0.8f), Paint(rim, 0.7f));
-  textPx(c, 261, 308, "START", 1, st ? 0x9FE9FF : 0xAAB6C4);
+  c.fillRectPx(250, 300, 106, 52, st ? lit : base, st ? 0.95f : 0.85f);
+  c.rect(ux(250), uy(300), uw(106), uw(52), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 303, 320, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
 
-  c.fillRoundRect(ux(296), uy(298), uw(58), uw(30), uw(7), Paint(se ? lit : base));
-  c.roundRect(ux(296), uy(298), uw(58), uw(30), uw(7), uw(0.8f), Paint(rim, 0.7f));
-  textPx(c, 325, 308, "SEL", 1, se ? 0x9FE9FF : 0xAAB6C4);
+  c.fillRectPx(250, 362, 106, 52, se ? lit : base, se ? 0.95f : 0.85f);
+  c.rect(ux(250), uy(362), uw(106), uw(52), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 303, 382, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
 }
 
 void GbcScreen::drawHints(Canvas &c) {
-  textPx(c, SCREEN_W / 2, 440, "BOOT=A  ·  PWR=B  ·  SEL=back  ·  HOLD=EXIT", 1, 0x8A93A6, 0.85f);
+  textPx(c, SCREEN_W / 2, 402, "A=OK   B=UP", 2, 0xC7D2DE, 0.95f);
+  textPx(c, SCREEN_W / 2, 422, "HOLD=HOME", 2, 0x9FB0C0, 0.9f);
 }
 
 void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
   (void)now;
-  c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 0x0B0F18, 0.92f);
-  const int rowH = 24;
+  c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 0x0B0F18);
+
+  const int rowH = 40;
   const int maxVisible = 6;
   int first = scrollOff_;
   if (first < 0) first = 0;
   if (first + maxVisible > romCount_) first = romCount_ - maxVisible;
   if (first < 0) first = 0;
   scrollOff_ = first;
+
   for (int i = 0; i < maxVisible && (first + i) < romCount_; i++) {
     const RomEntry &e = roms_[first + i];
-    const int y = PANEL_Y + 12 + i * rowH;
+    const int y = PANEL_Y + 8 + i * rowH;
     const bool sel = (first + i) == selRow_;
-    c.fillRectPx(PANEL_X + 12, y, PANEL_W - 24, rowH - 2, sel ? 0x1E4B60 : 0x141B2B);
-    if (sel) c.fillRectPx(PANEL_X + 12, y, 3, rowH - 2, 0x35E0FF);
-    textPx(c, PANEL_X + 24, y + 5, e.name, 1, sel ? 0x9FE9FF : 0xAAB6C4);
-    char key[40];
-    strncpy(key, e.name, sizeof(key) - 1);
-    key[sizeof(key) - 1] = '\0';
-    char sf[80];
-    snprintf(sf, sizeof(sf), "/sparky/gbc/%s.sav", key);
-    if (LittleFS.exists(sf))
-      textPx(c, PANEL_X + PANEL_W - 50, y + 5, "[S]", 1, 0x50FFBE, 0.8f);
+    c.fillRectPx(PANEL_X + 8, y, PANEL_W - 16, rowH - 5, sel ? 0x1E4B60 : 0x141B2B);
+    if (sel) c.fillRectPx(PANEL_X + 8, y, 6, rowH - 5, 0x35E0FF);
+    // dot3 = 15x21 px glyphs on the 1.8" panel, ~16 characters per row.
+    char label[22];
+    strncpy(label, e.name, sizeof(label) - 1);
+    label[sizeof(label) - 1] = '\0';
+    textLeft(c, PANEL_X + 30, y + 9, label, 3, sel ? 0xFFFFFF : 0xC7D2DE);
   }
-  textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 40,
-         "UP/DOWN navigate  ·  BOOT=A confirm", 1, 0x6E7C90);
-  if (romCount_ == 0)
-    textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2, "NO ROMS FOUND", 2, 0xFF4030);
-}
 
+  if (romCount_ == 0)
+    textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2, "NO ROMS", 3,
+           0xFF5040);
+
+}
 void GbcScreen::backToLibrary() {
   if (!open_ || browsing_) return;
   flushSaveIfNeeded();
@@ -542,6 +572,19 @@ void GbcScreen::activateSelection() {
   if (!open_ || !browsing_) return;
   loadSelected();
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

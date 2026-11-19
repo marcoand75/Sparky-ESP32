@@ -558,6 +558,25 @@ void Canvas::arc(float cx, float cy, float r, float a0, float a1, float t, const
 }
 
 // ---- pixels -------------------------------------------------------------------------
+void Canvas::blit565Scale2(float dx, float dy, int srcW, int srcH, const uint16_t *src) {
+  if ((!fb_ && !begin()) || !src || srcW <= 0 || srcH <= 0) return;
+  const int x0 = (int)floorf(toPxX(dx) + 0.5f);
+  const int y0 = (int)floorf(toPxY(dy) + 0.5f);
+  for (int sy = 0; sy < srcH; sy++) {
+    const uint16_t *srow = src + sy * srcW;
+    int py = y0 + sy * 2;
+    for (int rep = 0; rep < 2; rep++, py++) {
+      if (py < 0 || py >= SCREEN_H) continue;
+      int xa = x0 < 0 ? 0 : x0;
+      int xb = x0 + srcW * 2 - 1;
+      if (xb > SCREEN_W - 1) xb = SCREEN_W - 1;
+      if (xb < xa) continue;
+      uint16_t *drow = &fb_[py * SCREEN_W];
+      for (int x = xa; x <= xb; x++) drow[x] = srow[(x - x0) >> 1];
+      markRow(py, xa, xb);
+    }
+  }
+}
 void Canvas::blit565Region(float dx, float dy, float dw, float dh, const uint16_t *src, int srcStride,
                            int srcX, int srcY, int srcW, int srcH) {
   if (!fb_ || !src || srcW <= 0 || srcH <= 0 || dw <= 0.0f || dh <= 0.0f) return;

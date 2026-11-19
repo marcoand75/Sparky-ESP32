@@ -158,6 +158,9 @@ class Canvas {
   // Same, but the source is a sub-rectangle (crop / pan / zoom).
   void blit565Region(float dx, float dy, float dw, float dh, const uint16_t *src, int srcStride, int srcX,
                      int srcY, int srcW, int srcH);
+  // Fast path for a 2x nearest-neighbour blit (emulator panel). Does the same
+  // bookkeeping as blit565Region but without the per-pixel division.
+  void blit565Scale2(float dx, float dy, int srcW, int srcH, const uint16_t *src);
   // One glyph of a 5 x 5 bitmap (bit 24 = top left), dots of `dotPx` pixels.
   void glyph5Px(int x, int y, uint32_t bits, int dotPx, Rgb color, float alpha = 1.0f);
   // Slides the rows y0..y1 sideways (what leaves on one side is lost).

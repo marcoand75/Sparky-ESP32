@@ -101,8 +101,11 @@ class GbcScreen {
 
   uint32_t lastMs_ = 0;
   float animMs_ = 0.0f;
+  float emuAccumMs_ = 0.0f;   // real time owed to the emulator (frame catch-up)
 
   TouchState held_;
+  int8_t navDir_ = 0;
+  uint32_t navNextMs_ = 0;
   uint32_t aFlash_ = 0, bFlash_ = 0;
   uint32_t startFlash_ = 0, selectFlash_ = 0;
 };
@@ -111,4 +114,6 @@ extern GbcScreen gbcScreen;
 GbcScreen *gbcActive();
 
 #endif
+
+
 
