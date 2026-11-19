@@ -41,6 +41,7 @@
 #include "ui/Launcher.h"
 #include "ui/MusicScreen.h"
 #include "ui/GalleryScreen.h"
+#include "ui/GbcScreen.h"
 #include "ui/NewsScreen.h"
 #include "ui/StreamScreen.h"
 #include "ui/NetActivity.h"
@@ -853,6 +854,28 @@ static bool appKeyGallery(AppKey k) {
   return true;
 }
 
+// The GBC concept: the page owns the whole glass (its pad sits where the button bar
+// would be) and reads the raw touch point in update(). The bar's three keys are
+// consumed but mean nothing here; the side buttons are the page's START/SELECT (or
+// A/B in its hybrid mapping). KEY_BACK is NOT consumed: the long press is the exit.
+static bool appActiveGbc() { return gbcScreen.active(); }
+static void appOpenGbc() { gbcScreen.open(); }
+static void appCloseGbc() { gbcScreen.close(); }
+static void appUpdateGbc(const SensorState &s, uint32_t now) { gbcScreen.update(s, now); }
+static void appDrawGbc(Canvas &c, uint32_t now) { gbcScreen.draw(c, now); }
+static bool appKeyGbc(AppKey k) {
+  if (k == KEY_BACK) return false;  // long press: the shell closes the page
+  if (k == KEY_UP) {
+    gbcScreen.sideButton(true);
+    return true;
+  }
+  if (k == KEY_DOWN) {
+    gbcScreen.sideButton(false);
+    return true;
+  }
+  return true;  // glass thirds: the touch is read as coordinates, not as a key
+}
+
 static bool appActiveDiag() { return diagScreen.active(); }
 static void appOpenDiag() { diagScreen.open(); }
 static void appCloseDiag() { diagScreen.close(); }
@@ -931,6 +954,8 @@ static const App kApps[] = {
      appActiveMusic, appOpenMusic, appCloseMusic, appUpdateMusic, appDrawMusic, appKeyMusic},
     {APP_GALLERY, "Foto", "gallery", UiKit::ICON_PHOTO, false, false, false, 33,
      appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery, appKeyGallery},
+    {APP_GBC, "Game Boy", "gbc", UiKit::ICON_GAME, false, false, false, 0, appActiveGbc, appOpenGbc,
+     appCloseGbc, appUpdateGbc, appDrawGbc, appKeyGbc},
     {APP_NEWS, "News", "news", UiKit::ICON_NEWS, false, false, false, 0, appActiveNews, appOpenNews,
      appCloseNews, appUpdateNews, appDrawNews, appKeyNews},
     {APP_STREAM, "Camera", "stream", UiKit::ICON_CAMERA, false, false, false, 0, appActiveStream, appOpenStream,
@@ -1907,7 +1932,8 @@ void loop() {
       // The full screen pages (the gallery photo, a running camera) take the whole glass:
       // no bar, no badge, no title.
       bool fullScreen = ((app->id == APP_GALLERY) && galleryScreen.fullScreen()) ||
-                        ((app->id == APP_STREAM) && streamScreen.playing());
+                        ((app->id == APP_STREAM) && streamScreen.playing()) ||
+                        ((app->id == APP_GBC) && gbcScreen.fullBleed());
       bool bar = !fullScreen;
       int barMode = app->playerBar ? 1 : (app->id == APP_GALLERY ? 2 : 0);
       bool barOn = app->playerBar ? WebService::musicIsPlaying() : galleryScreen.slideshow();

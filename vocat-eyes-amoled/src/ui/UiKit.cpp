@@ -236,6 +236,16 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
       c.fillRect(cx - r * 0.55f, cy + r * 0.34f, r * 0.70f, r * 0.12f, Paint(UiTheme::BG, alpha));
       break;
     }
+    case ICON_GAME: {
+      // A handheld console: the body, the small screen, the cross and the two buttons.
+      c.fillRoundRect(cx - r * 0.72f, cy - r * 0.92f, r * 1.44f, r * 1.84f, r * 0.26f, p);
+      c.fillRect(cx - r * 0.44f, cy - r * 0.72f, r * 0.88f, r * 0.56f, Paint(UiTheme::BG, alpha));
+      c.fillRect(cx - r * 0.52f, cy + r * 0.10f, r * 0.62f, r * 0.16f, Paint(UiTheme::BG, alpha));
+      c.fillRect(cx - r * 0.31f, cy - r * 0.11f, r * 0.16f, r * 0.62f, Paint(UiTheme::BG, alpha));
+      c.fillCircle(cx + r * 0.34f, cy + r * 0.20f, r * 0.09f, Paint(UiTheme::BG, alpha));
+      c.fillCircle(cx + r * 0.55f, cy + r * 0.38f, r * 0.09f, Paint(UiTheme::BG, alpha));
+      break;
+    }
     default:
       c.fillCircle(cx, cy, r * 0.7f, p);
       break;
