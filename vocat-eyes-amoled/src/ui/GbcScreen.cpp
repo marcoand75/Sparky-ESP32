@@ -1,133 +1,280 @@
 #include "GbcScreen.h"
 
-#include <Arduino.h>
-#include <math.h>
-#include <stdio.h>
+// Standard C/C++ headers must come first so that peanut_gb.h sees memset/qsort etc.
 #include <string.h>
+#include <strings.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+#include <Arduino.h>
+#include <FS.h>
+#include <SD_MMC.h>
+#if !defined(EMULATOR)
+#include <esp_heap_caps.h>
+#endif
+
+// Peanut-GB defines its own LCD dimensions; the firmware uses larger panel sizes.
+// Undefine here so the single-header library keeps its own constants.
+#ifdef LCD_WIDTH
+#undef LCD_WIDTH
+#endif
+#ifdef LCD_HEIGHT
+#undef LCD_HEIGHT
+#endif
+
+// Single-header Peanut-GB (fork with Game Boy Color support). Sound disabled.
+#define ENABLE_SOUND 0
+#include "../emulator/peanut_gb.h"
 
 GbcScreen gbcScreen;
 
 namespace {
 
-// ---- the fake LCD ---------------------------------------------------------------
-// 160x144 Game Boy pixels at 2x, centred on the 368 px glass. The panel ends at
-// y = 298, so the controls have the lower 150 pixels and nothing overlaps.
-const int SX = 24, SY = 10, SW = 320, SH = 288;
+// ---- memory helpers -----------------------------------------------------------
+static void *emuMalloc(size_t n) {
+#if defined(EMULATOR)
+  return malloc(n);
+#else
+  return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+}
+static void emuFree(void *p) {
+#if defined(EMULATOR)
+  free(p);
+#else
+  heap_caps_free(p);
+#endif
+}
 
-// Face-unit helpers: the pad and the buttons are drawn with the antialiased
-// primitives (face units), the game with fillRectPx (crisp, one pixel per pixel).
+// ---- emulator display coordinates ---------------------------------------------
+constexpr int EMU_W = LCD_WIDTH;   // 160
+constexpr int EMU_H = LCD_HEIGHT;  // 144
+
+constexpr int PANEL_X = 24, PANEL_Y = 10, PANEL_W = 320, PANEL_H = 288;
+
+// DMG green fallback palette indexed by [layer][shade].
+const Rgb DMG_PAL[4][4] = {
+    {0x0B1B0F, 0x123B1C, 0x2F6B2A, 0x9BBC4A}, // OBJ0
+    {0x1A1024, 0x3A1F52, 0x8A4AA8, 0xF0C060}, // OBJ1
+    {0x101C28, 0x1C3A54, 0x2E7C8A, 0xBFE8C8}, // BG
+    {0x000000, 0x000000, 0x000000, 0x000000},
+};
+
+// Global emulator state shared with callbacks. Must outlive every game session.
+static struct gb_s sGb{};
+static uint8_t *sRom = nullptr;
+static size_t sRomSize = 0;
+static uint16_t sFb[EMU_H][EMU_W] = {};
+static char sTitle[21] = "";
+static bool sCgb = false;
+
+// ---- Peanut-GB callbacks -------------------------------------------------------
+static uint8_t romRead(struct gb_s *, const uint_fast32_t addr) { return sRom[addr]; }
+static uint8_t cramRead(struct gb_s *, const uint_fast32_t) { return 0xFF; }
+static void cramWrite(struct gb_s *, const uint_fast32_t, const uint8_t) {}
+
+static void lcdLine(struct gb_s *gb, const uint8_t *pixels, const uint_fast8_t line) {
+  uint16_t *dst = sFb[line];
+  for (uint8_t x = 0; x < EMU_W; x++) {
+    const uint8_t v = pixels[x];
+    const uint8_t shade = v & 0x03;
+    const uint8_t layer = (v >> 4) & 0x03;
+    uint16_t c = 0;
+    if (gb->cgb.cgbMode && sCgb) {
+      const uint8_t id =
+          (layer <= 1) ? gb->cgb.OAMPaletteID : gb->cgb.BGPaletteID;
+      c = gb->cgb.fixPalette[id];
+    } else {
+      c = to565(DMG_PAL[layer > 3 ? 3 : layer][shade]);
+    }
+    dst[x] = c;
+  }
+}
+
+static void errorCb(struct gb_s *, const enum gb_error_e e, const uint16_t) {
+  Serial.printf("peanut error %u\n", (unsigned)e);
+}
+
+// ---- ROM helpers ---------------------------------------------------------------
+static void stripExt(char *dst, const char *src) {
+  size_t n = strlen(src);
+  const char *dot = strrchr(src, '.');
+  if (dot && dot > src) n = (size_t)(dot - src);
+  memcpy(dst, src, n);
+  dst[n] = '\0';
+}
+
+static bool isValidExt(const char *name) {
+  const size_t n = strlen(name);
+  if (n < 3) return false;
+  const char *ext = name + n - 3;
+  return (strcasecmp(ext, ".gb") == 0) || (strcasecmp(ext, ".gbc") == 0);
+}
+
+// ---- text helpers --------------------------------------------------------------
 inline float ux(float px) { return Canvas::fromPxX(px); }
 inline float uy(float py) { return Canvas::fromPxY(py); }
 inline float uw(float px) { return px / FU_PX; }
 
-// Text centred on a pixel column, `dot` pixels per font dot (1 -> 5x7 px glyphs).
-void textPx(Canvas &c, int cx, int y, const char *s, int dot, Rgb color, float alpha = 1.0f) {
+void textPx(Canvas &c, int cx, int y, const char *s, int dot, Rgb color,
+            float alpha = 1.0f) {
   int w = (int)strlen(s) * 6 * dot - dot;
   c.textDot(ux((float)(cx - w / 2)), uy((float)y), s, dot, Paint(color, alpha));
 }
 
-void triPx(Canvas &c, float x0, float y0, float x1, float y1, float x2, float y2, Rgb color,
-           float alpha = 1.0f) {
-  c.fillTriangle(ux(x0), uy(y0), ux(x1), uy(y1), ux(x2), uy(y2), Paint(color, alpha));
-}
-
-// Four GBC-style palettes: [0] darkest ink .. [3] lightest paper.
-const Rgb PAL[4][4] = {
-    {0x0B1B0F, 0x123B1C, 0x2F6B2A, 0x9BBC4A},  // DMG green
-    {0x101C28, 0x1C3A54, 0x2E7C8A, 0xBFE8C8},  // teal
-    {0x1A1024, 0x3A1F52, 0x8A4AA8, 0xF0C060},  // purple and gold
-    {0x101418, 0x2A3440, 0x5A7A44, 0xD8E8A0},  // olive
-};
-
-const Rgb KEY_BASE = 0x1B222C;   // control at rest
-const Rgb KEY_LIT = 0x2C4A63;    // control under the finger
-const Rgb KEY_RIM = 0x3A4757;    // outline
-const Rgb HINT = 0x8A93A6;
-const Rgb LABEL = 0xC7D2DE;
-
 }  // namespace
 
+// ---- lifecycle -----------------------------------------------------------------
 void GbcScreen::open() {
   open_ = true;
-  hybrid_ = false;
-  debug_ = false;
-  paused_ = false;
-  palette_ = 0;
-  touching_ = false;
-  held_ = In();
-  aFlash_ = bFlash_ = startFlash_ = selectFlash_ = modeFlash_ = 0;
-  gx_ = 72.0f;
-  gy_ = 112.0f;  // feet on the ground line (Game Boy y = 112)
-  vy_ = 0.0f;
-  airborne_ = false;
+  reset();
+  scanRomList();
+}
+
+void GbcScreen::close() {
+  unloadCurrent();
+  open_ = false;
+}
+
+void GbcScreen::reset() {
+  running_ = false;
+  browsing_ = true;
+  selRow_ = 0;
+  scrollOff_ = 0;
   lastMs_ = 0;
   animMs_ = 0.0f;
+  held_ = TouchState();
+  aFlash_ = bFlash_ = startFlash_ = selectFlash_ = 0;
+  emuFree(sRom);
+  sRom = nullptr;
+  sRomSize = 0;
+  memset(sFb, 0, sizeof(sFb));
+  sTitle[0] = '\0';
+  sCgb = false;
 }
 
-void GbcScreen::sideButton(bool boot) {
-  if (!open_) return;
+void GbcScreen::unloadCurrent() {
+  emuFree(sRom);
+  sRom = nullptr;
+  sRomSize = 0;
+}
+
+void GbcScreen::scanRomList() {
+  romCount_ = 0;
+  selRow_ = 0;
+  scrollOff_ = 0;
+  browsing_ = true;
+  running_ = false;
+  sTitle[0] = '\0';
+  sCgb = false;
+  memset(roms_, 0, sizeof(roms_));
+  unloadCurrent();
+
+  fs::File dir = SD_MMC.open("/");
+  if (!dir) {
+    Serial.println("gbc: cannot open /");
+    return;
+  }
+  char fname[64];
+  while (dir.available() && romCount_ < kMaxRomEntries) {
+    fs::File f = dir.openNextFile();
+    if (!f) break;
+    String n = f.name();
+    n.toCharArray(fname, sizeof(fname));
+    f.close();
+    if (isValidExt(fname)) {
+      RomEntry &e = roms_[romCount_];
+      snprintf(e.path, sizeof(e.path), "/%s", fname);
+      strncpy(e.name, fname, sizeof(e.name) - 1);
+      e.name[sizeof(e.name) - 1] = '\0';
+      stripExt(e.name, e.name);
+      if (e.name[0] == '\0') strncpy(e.name, fname, sizeof(e.name) - 1);
+      e.size = (size_t)f.size();
+      e.data = nullptr;
+      romCount_++;
+    }
+  }
+  dir.close();
+  qsort(roms_, (size_t)romCount_, sizeof(RomEntry), cmpRom);
+  Serial.printf("gbc: scanned %d ROMs\n", romCount_);
+}
+
+void GbcScreen::loadSelected() {
+  if (selRow_ < 0 || selRow_ >= romCount_) return;
+  unloadCurrent();
+  RomEntry &e = roms_[selRow_];
+  fs::File f = SD_MMC.open(e.path);
+  if (!f) {
+    Serial.printf("gbc: cannot open %s\n", e.path);
+    return;
+  }
+  sRomSize = (size_t)f.size();
+  if (sRomSize == 0 || sRomSize > 32u * 1024u * 1024u) {
+    Serial.printf("gbc: bad size %u\n", (unsigned)sRomSize);
+    f.close();
+    return;
+  }
+  sRom = (uint8_t *)emuMalloc(sRomSize);
+  if (!sRom) {
+    Serial.printf("gbc: alloc fail sz=%u\n", (unsigned)sRomSize);
+    f.close();
+    return;
+  }
+  size_t rd = f.read(sRom, sRomSize);
+  f.close();
+  if (rd != sRomSize) {
+    Serial.printf("gbc: short read %u/%u\n", (unsigned)rd, (unsigned)sRomSize);
+    emuFree(sRom);
+    sRom = nullptr;
+    return;
+  }
+
+  enum gb_init_error_e err = gb_init(&sGb, romRead, cramRead, cramWrite,
+                                     errorCb, nullptr);
+  if (err != GB_INIT_NO_ERROR) {
+    Serial.printf("gbc: init err %d\n", (int)err);
+    emuFree(sRom);
+    sRom = nullptr;
+    return;
+  }
+#if ENABLE_LCD
+  gb_init_lcd(&sGb, lcdLine);
+#endif
+  sCgb = (bool)sGb.cgb.cgbMode;
+  gb_get_rom_name(&sGb, sTitle);
+  if (sTitle[0] == '\0') strncpy(sTitle, e.name, sizeof(sTitle) - 1);
+  sTitle[sizeof(sTitle) - 1] = '\0';
+  memset(sFb, 0, sizeof(sFb));
+
+  running_ = true;
+  browsing_ = false;
+  Serial.printf("gbc: loaded '%s' (%u bytes)\n", sTitle, (unsigned)sRomSize);
+}
+
+int GbcScreen::cmpRom(const void *a, const void *b) {
+  const RomEntry *x = (const RomEntry *)a;
+  const RomEntry *y = (const RomEntry *)b;
+  return strcasecmp(x->name, y->name);
+}
+
+// ---- input -------------------------------------------------------------------
+void GbcScreen::pushSideButton(bool pressed) {
+  if (!open_ || !running_) return;
   const uint32_t now = millis();
-  if (hybrid_) {
-    if (boot) tapA(now);
-    else tapB(now);
+  if (pressed) {
+    sGb.direct.joypad &= ~(1 << 3);  // START
+    startFlash_ = now ? now : 1;
   } else {
-    if (boot) tapStart(now);
-    else tapSelect(now);
+    sGb.direct.joypad &= ~(1 << 2);  // SELECT
+    selectFlash_ = now ? now : 1;
   }
 }
 
-void GbcScreen::tapA(uint32_t now) {
-  if (!airborne_ && !paused_) {
-    vy_ = -165.0f;
-    airborne_ = true;
-  }
-  aFlash_ = now ? now : 1;
-}
-
-void GbcScreen::tapB(uint32_t now) {
-  palette_ = (uint8_t)((palette_ + 1) & 3);
-  bFlash_ = now ? now : 1;
-}
-
-void GbcScreen::tapStart(uint32_t now) {
-  paused_ = !paused_;
-  startFlash_ = now ? now : 1;
-}
-
-void GbcScreen::tapSelect(uint32_t now) {
-  debug_ = !debug_;
-  selectFlash_ = now ? now : 1;
-}
-
-void GbcScreen::tapMode(uint32_t now) {
-  hybrid_ = !hybrid_;
-  modeFlash_ = now ? now : 1;
-}
-
-GbcScreen::In GbcScreen::currentInputs(uint32_t now) const {
-  In in = held_;
-  auto lit = [now](uint32_t at) { return at != 0 && (uint32_t)(now - at) < 160; };
-  in.a = in.a || lit(aFlash_);
-  in.b = in.b || lit(bFlash_);
-  in.start = in.start || lit(startFlash_);
-  in.select = in.select || lit(selectFlash_);
-  return in;
-}
-
-void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
-  if (!open_) return;
-
-  uint32_t dt = lastMs_ ? (uint32_t)(nowMs - lastMs_) : 0;
-  lastMs_ = nowMs;
-  if (dt > 100) dt = 100;  // a stall must not teleport the sprite
-  const float dts = (float)dt * 0.001f;
-  animMs_ += (float)dt;
-
-  const bool down = s.touching;
+GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
+  TouchState t{};
+  if (!s.touching) return t;
   const int tx = (int)(Canvas::toPxX(s.touchX) + 0.5f);
   const int ty = (int)(Canvas::toPxY(s.touchY) + 0.5f);
-  const bool edge = down && !touching_;
-  touching_ = down;
 
   auto inRect = [](int x, int y, int x0, int y0, int x1, int y1) {
     return x >= x0 && x <= x1 && y >= y0 && y <= y1;
@@ -137,257 +284,219 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     return dx * dx + dy * dy <= r * r;
   };
 
-  In in;
-  // The cross of the D-pad: the horizontal bar and the vertical bar. The centre
-  // square is inside both, so a press in the middle can give a diagonal.
-  const bool onPad = down && (inRect(tx, ty, 25, 348, 151, 392) || inRect(tx, ty, 66, 307, 110, 433));
+  const bool onPad =
+      inRect(tx, ty, 22, 357, 154, 383) || inRect(tx, ty, 75, 304, 101, 436);
   if (onPad) {
-    if (tx < 88 - 14) in.left = true;
-    if (tx > 88 + 14) in.right = true;
-    if (ty < 370 - 14) in.up = true;
-    if (ty > 370 + 14) in.down = true;
+    if (tx < 88 - 15) t.left = true;
+    if (tx > 88 + 15) t.right = true;
+    if (ty < 370 - 15) t.up = true;
+    if (ty > 370 + 15) t.down = true;
   }
-  if (down && inCircle(tx, ty, 322, 350, 36)) in.a = true;
-  if (down && inCircle(tx, ty, 258, 404, 36)) in.b = true;
-  if (hybrid_) {
-    if (down && inRect(tx, ty, 156, 338, 196, 374)) in.select = true;
-    if (down && inRect(tx, ty, 200, 338, 240, 374)) in.start = true;
-  }
-  const bool onMode = down && inRect(tx, ty, 152, 306, 228, 334);
+  if (inCircle(tx, ty, 326, 346, 34)) t.a = true;
+  if (inCircle(tx, ty, 252, 408, 34)) t.b = true;
+  return t;
+}
 
-  // Rising edges of the glass controls (a slide from the pad to A counts as a press).
-  if (edge && onMode) tapMode(nowMs);
-  if (in.a && !held_.a) tapA(nowMs);
-  if (in.b && !held_.b) tapB(nowMs);
-  if (in.select && !held_.select) tapSelect(nowMs);
-  if (in.start && !held_.start) tapStart(nowMs);
+void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
+  if (!open_) return;
+  uint32_t dt = lastMs_ ? (nowMs - lastMs_) : 0;
+  lastMs_ = nowMs;
+  if (dt > 100) dt = 100;
+  animMs_ += (float)dt;
 
-  held_ = in;
+  auto flashActive = [nowMs](uint32_t t) {
+    return t != 0 && (uint32_t)(nowMs - t) < 160;
+  };
 
-  if (!paused_) {
-    const float vx = (in.right ? 1.0f : 0.0f) - (in.left ? 1.0f : 0.0f);
-    gx_ += vx * 78.0f * dts;
-    if (gx_ < 8.0f) gx_ = 8.0f;
-    if (gx_ > 152.0f) gx_ = 152.0f;
-    if (airborne_) {
-      vy_ += 540.0f * dts;
-      gy_ += vy_ * dts;
-      if (gy_ >= 112.0f) {
-        gy_ = 112.0f;
-        vy_ = 0.0f;
-        airborne_ = false;
+  if (browsing_) {
+    // Tap gesture on the panel area moves the cursor vertically.
+    if (s.gesture == G_TAP && s.touching) {
+      const int ty = (int)(Canvas::toPxY(s.touchY) + 0.5f);
+      if (ty >= PANEL_Y && ty < PANEL_Y + PANEL_H) {
+        const int row = (ty - PANEL_Y - 12) / 24 + scrollOff_;
+        selRow_ = constrain(row, 0, romCount_ - 1);
+        if (selRow_ < scrollOff_) scrollOff_ = selRow_;
+        if (selRow_ >= scrollOff_ + 6) scrollOff_ = selRow_ - 5;
       }
     }
+  } else {
+    const TouchState t = sampleTouch(s);
+    if (t.a && !held_.a) aFlash_ = nowMs ? nowMs : 1;
+    if (t.b && !held_.b) bFlash_ = nowMs ? nowMs : 1;
+    held_ = t;
+
+    uint8_t j = 0xFF;
+    if (held_.up) j &= ~(1u << 6);
+    if (held_.down) j &= ~(1u << 7);
+    if (held_.left) j &= ~(1u << 5);
+    if (held_.right) j &= ~(1u << 4);
+    if (flashActive(aFlash_)) j &= ~(1u << 0);
+    if (flashActive(bFlash_)) j &= ~(1u << 1);
+    if (flashActive(startFlash_)) j &= ~(1u << 3);
+    if (flashActive(selectFlash_)) j &= ~(1u << 2);
+    sGb.direct.joypad = j;
+
+    gb_run_frame(&sGb);
   }
 }
 
-void GbcScreen::draw(Canvas &c, uint32_t nowMs) {
+// ---- rendering ---------------------------------------------------------------
+void GbcScreen::draw(Canvas &c, uint32_t now) {
   if (!open_) return;
-
   c.clear();
   c.fillRectPx(0, 0, SCREEN_W, SCREEN_H, 0x05070B);
 
-  drawFrame(c);
-  drawGame(c, nowMs);
-  drawPad(c, nowMs);
-  drawAb(c, nowMs);
-  drawCenter(c, nowMs);
-
-  // The only gesture the page cannot show with a control: the way out.
-  textPx(c, SCREEN_W / 2, 437, "HOLD BOOT/PWR = EXIT", 1, HINT, 0.85f);
+  drawChassis(c);
+  if (browsing_)
+    drawSelector(c, now);
+  else
+    drawPanel(c, now);
+  drawPad(c);
+  drawAb(c, now);
+  drawHints(c, now);
 }
 
-void GbcScreen::drawFrame(Canvas &c) {
-  // The plastic around the LCD: two rounded rectangles, the outer one darker.
+void GbcScreen::drawChassis(Canvas &c) {
   c.fillRoundRect(ux(14), uy(0), uw(340), uw(302), uw(13), Paint(0x11151C));
   c.fillRoundRect(ux(18), uy(3), uw(332), uw(296), uw(11), Paint(0x1D232C));
-  c.roundRect(ux(18), uy(3), uw(332), uw(296), uw(11), uw(0.8f), Paint(KEY_RIM, 0.75f));
-
-  c.fillRectPx(SX - 2, SY - 2, SW + 4, SH + 4, 0x05070A);
+  c.roundRect(ux(18), uy(3), uw(332), uw(296), uw(11), uw(0.8f),
+              Paint(0x3A4757, 0.75f));
+  c.fillRectPx(PANEL_X - 2, PANEL_Y - 2, PANEL_W + 4, PANEL_H + 4, 0x05070A);
 
   textPx(c, 92, 1, "GAME BOY COLOR", 1, 0x5C6B5A);
-  textPx(c, 310, 1, "CONCEPT", 1, 0x5C6B5A);
+  if (sTitle[0]) textPx(c, 310, 1, sTitle, 1, 0x5C6B5A);
   c.fillCircle(ux(343), uy(5), uw(2.2f), Paint(0x50FFBE, 0.9f));
 }
 
-void GbcScreen::drawGame(Canvas &c, uint32_t now) {
-  const Rgb *p = PAL[palette_];
-
-  c.fillRectPx(SX, SY, SW, SH, p[3]);
-  c.fillRectPx(SX, SY, SW, 132, p[2], 0.18f);  // a soft band under the top edge
-
-  // sun
-  c.fillCircle(ux((float)SX + 262.0f), uy((float)SY + 46.0f), uw(20), Paint(p[3], 0.55f));
-  c.fillCircle(ux((float)SX + 262.0f), uy((float)SY + 46.0f), uw(13), Paint(0xFFFFFF, 0.55f));
-
-  // hills, slow parallax
-  const int scroll = (int)(gx_ * 0.8f);
-  for (int i = 0; i < 3; i++) {
-    int cx = SX + ((i * 150 - scroll) % 450 + 450) % 450 - 60;
-    triPx(c, (float)cx, (float)(SY + 224), (float)(cx + 90), (float)(SY + 118),
-          (float)(cx + 180), (float)(SY + 224), p[2]);
-    triPx(c, (float)(cx + 60), (float)(SY + 224), (float)(cx + 140), (float)(SY + 150),
-          (float)(cx + 220), (float)(SY + 224), p[1], 0.55f);
+void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
+  if (!sRom) {
+    c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 0x101418);
+    textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2 - 14, "NO ROM", 3,
+           0x5A7A44);
+    textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2 + 8,
+           "place a .gb/.gbc on the card", 1, 0x8A93A6);
+    return;
   }
-
-  // ground and the tiles that scroll with the world
-  c.fillRectPx(SX, SY + 224, SW, SH - 224, p[1]);
-  c.fillRectPx(SX, SY + 224, SW, 2, p[0]);
-  for (int i = -1; i < 11; i++) {
-    int x = SX + ((i * 32 - (int)gx_ * 2) % 320 + 320) % 320;
-    c.fillRectPx(x, SY + 226, 1, SH - 226, p[0], 0.35f);
-  }
-  c.fillRectPx(SX, SY + 254, SW, 1, p[0], 0.25f);
-
-  // coins
-  for (int i = 0; i < 3; i++) {
-    const int wx = 24 + i * 52;
-    int x = SX + ((wx * 2 - (int)(gx_ * 1.2f)) % 380 + 380) % 380 - 30;
-    int y = SY + 150 - (i % 2) * 20;
-    c.fillRectPx(x, y, 14, 14, p[0]);
-    c.fillRectPx(x + 5, y + 4, 4, 6, p[3]);
-  }
-
-  // the player: a tiny robot, 26x32 px, feet on its Game Boy y
-  const int feetX = SX + (int)(gx_ * 2.0f);
-  const int feetY = SY + (int)(gy_ * 2.0f);
-  c.fillEllipse(ux((float)feetX), uy((float)feetY - 2.0f), uw(16), uw(4), Paint(p[0], 0.25f));
-  const int bob = airborne_ ? 0 : (int)(sinf(animMs_ * 0.012f) * 1.5f);
-  const int bx = feetX - 13, by = feetY - 32 + bob;
-  c.fillRectPx(bx + 12, by - 6, 2, 7, p[0]);   // antenna stem
-  c.fillRectPx(bx + 9, by - 8, 8, 3, p[0]);    // antenna tip
-  c.fillRectPx(bx + 4, by, 18, 12, p[0]);      // head
-  c.fillRectPx(bx + 8, by + 4, 3, 3, p[3]);    // eyes
-  c.fillRectPx(bx + 15, by + 4, 3, 3, p[3]);
-  c.fillRectPx(bx + 3, by + 12, 20, 14, p[0]);  // body
-  c.fillRectPx(bx, by + 13, 4, 9, p[0]);        // arms
-  c.fillRectPx(bx + 22, by + 13, 4, 9, p[0]);
-  c.fillRectPx(bx + 4, by + 26, 6, 6, p[0]);    // legs
-  c.fillRectPx(bx + 16, by + 26, 6, 6, p[0]);
-
-  // the LCD: scanlines and the four dark edges
-  for (int y = SY; y < SY + SH; y += 4) c.fillRectPx(SX, y, SW, 1, 0x000000, 0.07f);
-  c.fillRectPx(SX, SY, SW, 2, p[0]);
-  c.fillRectPx(SX, SY + SH - 2, SW, 2, p[0]);
-  c.fillRectPx(SX, SY, 2, SH, p[0]);
-  c.fillRectPx(SX + SW - 2, SY, 2, SH, p[0]);
-
-  c.textDot(ux((float)SX + 8.0f), uy((float)SY + 6.0f), "1UP", 2, Paint(p[0], 0.85f));
-  char score[16];
-  snprintf(score, sizeof(score), "%06d", (int)(gx_ * 10.0f));
-  c.textDot(ux((float)SX + 8.0f), uy((float)SY + 22.0f), score, 2, Paint(p[0], 0.85f));
-
-  if (debug_) drawDebug(c, now);
-  if (paused_) drawPause(c);
+  c.blit565Region(
+      ux((float)PANEL_X), uy((float)PANEL_Y),
+      uw((float)PANEL_W), uw((float)PANEL_H),
+      (const uint16_t *)sFb[0], EMU_W,
+      0, 0, EMU_W, EMU_H);
+  for (int y = PANEL_Y; y < PANEL_Y + PANEL_H; y += 4)
+    c.fillRectPx(PANEL_X, y, PANEL_W, 1, 0x000000, 0.06f);
+  c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, 2, 0x2A3440);
+  c.fillRectPx(PANEL_X, PANEL_Y + PANEL_H - 2, PANEL_W, 2, 0x2A3440);
+  c.fillRectPx(PANEL_X, PANEL_Y, 2, PANEL_H, 0x2A3440);
+  c.fillRectPx(PANEL_X + PANEL_W - 2, PANEL_Y, 2, PANEL_H, 0x2A3440);
 }
 
-void GbcScreen::drawPad(Canvas &c, uint32_t now) {
-  (void)now;
-  const In in = held_;
+void GbcScreen::drawPad(Canvas &c) {
   const float cx = ux(88), cy = uy(370);
-  const float th = uw(22), len = uw(63);
+  const float th = uw(26), len = uw(66);
+  const Rgb base = 0x1B222C, lit = 0x2C4A63, rim = 0x3A4757;
 
-  // Four arms drawn separately, so each one can light up on its own.
-  c.fillRoundRect(cx - len, cy - th, len - th + 1.0f, th * 2.0f, uw(5),
-                  Paint(in.left ? KEY_LIT : KEY_BASE));
-  c.fillRoundRect(cx + th - 1.0f, cy - th, len - th + 1.0f, th * 2.0f, uw(5),
-                  Paint(in.right ? KEY_LIT : KEY_BASE));
-  c.fillRoundRect(cx - th, cy - len, th * 2.0f, len - th + 1.0f, uw(5),
-                  Paint(in.up ? KEY_LIT : KEY_BASE));
-  c.fillRoundRect(cx - th, cy + th - 1.0f, th * 2.0f, len - th + 1.0f, uw(5),
-                  Paint(in.down ? KEY_LIT : KEY_BASE));
-  c.fillRect(cx - th, cy - th, th * 2.0f, th * 2.0f, Paint(KEY_BASE));
-  c.fillCircle(cx, cy, uw(7.0f), Paint(0x232C38));
-  c.ring(cx, cy, uw(7.0f), uw(0.9f), Paint(KEY_RIM, 0.85f));
+  c.fillRoundRect(cx - len, cy - th, len - th + 1.0f, th * 2.0f, uw(6),
+                  Paint(held_.left ? lit : base));
+  c.fillRoundRect(cx + th - 1.0f, cy - th, len - th + 1.0f, th * 2.0f, uw(6),
+                  Paint(held_.right ? lit : base));
+  c.fillRoundRect(cx - th, cy - len, th * 2.0f, len - th + 1.0f, uw(6),
+                  Paint(held_.up ? lit : base));
+  c.fillRoundRect(cx - th, cy + th - 1.0f, th * 2.0f, len - th + 1.0f, uw(6),
+                  Paint(held_.down ? lit : base));
+  c.fillRect(cx - th, cy - th, th * 2.0f, th * 2.0f, Paint(base));
+  c.fillCircle(cx, cy, uw(8.0f), Paint(0x232C38));
+  c.ring(cx, cy, uw(8.0f), uw(1.0f), Paint(rim, 0.85f));
 
-  // The four arrows.
   const Rgb ink = 0xB7C2D0;
-  const float h = uw(3.6f), w = uw(4.4f);
-  c.fillTriangle(cx - w, cy - len + uw(12.0f) + h, cx + w, cy - len + uw(12.0f) + h, cx,
-                 cy - len + uw(12.0f) - h, Paint(ink, 0.9f));
-  c.fillTriangle(cx - w, cy + len - uw(12.0f) - h, cx + w, cy + len - uw(12.0f) - h, cx,
-                 cy + len - uw(12.0f) + h, Paint(ink, 0.9f));
-  c.fillTriangle(cx - len + uw(12.0f) - h, cy - w, cx - len + uw(12.0f) - h, cy + w,
-                 cx - len + uw(12.0f) + h, cy, Paint(ink, 0.9f));
-  c.fillTriangle(cx + len - uw(12.0f) + h, cy - w, cx + len - uw(12.0f) + h, cy + w,
-                 cx + len - uw(12.0f) - h, cy, Paint(ink, 0.9f));
+  const float h = uw(4.0f), w = uw(5.0f);
+  const float upY = cy - len + uw(14.0f);
+  const float dnY = cy + len - uw(14.0f);
+  const float ltX = cx - len + uw(14.0f);
+  const float rtX = cx + len - uw(14.0f);
+  c.fillTriangle(cx - w, upY + h, cx + w, upY + h, cx, upY - h,
+                 Paint(ink, 0.9f));
+  c.fillTriangle(cx - w, dnY - h, cx + w, dnY - h, cx, dnY + h,
+                 Paint(ink, 0.9f));
+  c.fillTriangle(ltX - h, cy - w, ltX - h, cy + w, ltX + h, cy,
+                 Paint(ink, 0.9f));
+  c.fillTriangle(rtX + h, cy - w, rtX + h, cy + w, rtX - h, cy,
+                 Paint(ink, 0.9f));
 }
 
 void GbcScreen::drawAb(Canvas &c, uint32_t now) {
-  const In in = currentInputs(now);
-  auto button = [&c](int px, int py, const char *label, bool on) {
-    const float cx = ux((float)px), cy = uy((float)py), r = uw(27.0f);
-    c.fillCircle(cx, cy, r, Paint(on ? KEY_LIT : KEY_BASE));
-    c.ring(cx, cy, r, uw(1.6f), Paint(KEY_RIM, 0.95f));
-    c.fillCircle(cx - uw(6.0f), cy - uw(7.0f), uw(8.0f), Paint(0xFFFFFF, on ? 0.14f : 0.06f));
-    c.textCentered(cx, cy - uw(7.0f), label, 1, Paint(0xEAF2FA, 0.95f));
+  auto btn = [&c](int px, int py, const char *label, bool pressed) {
+    const float cx = ux((float)px), cy = uy((float)py), r = uw(30.0f);
+    c.fillCircle(cx, cy, r, Paint(pressed ? 0x2C4A63 : 0x1B222C));
+    c.ring(cx, cy, r, uw(1.8f), Paint(0x3A4757, 0.95f));
+    c.fillCircle(cx - uw(7.0f), cy - uw(8.0f), uw(9.0f),
+                 Paint(0xFFFFFF, pressed ? 0.16f : 0.06f));
+    c.textCentered(cx, cy - uw(8.0f), label, 1, Paint(0xEAF2FA, 0.95f));
   };
-  // In the hybrid mapping A and B are the two side buttons: the same spots stay on
-  // the glass as dim outlines, so the layout is still readable but nothing pretends
-  // to be touchable there.
-  auto ghost = [&c](int px, int py, const char *label) {
-    const float cx = ux((float)px), cy = uy((float)py), r = uw(27.0f);
-    c.ring(cx, cy, r, uw(1.2f), Paint(KEY_RIM, 0.40f));
-    c.textCentered(cx, cy - uw(7.0f), label, 1, Paint(0x5A6575, 0.85f));
-  };
-  if (hybrid_) {
-    ghost(322, 350, "A");
-    ghost(258, 404, "B");
-  } else {
-    button(322, 350, "A", in.a);
-    button(258, 404, "B", in.b);
-  }
+  const bool aLit = aFlash_ != 0 && (uint32_t)(now - aFlash_) < 160;
+  const bool bLit = bFlash_ != 0 && (uint32_t)(now - bFlash_) < 160;
+  btn(326, 346, "A", aLit);
+  btn(252, 408, "B", bLit);
 }
 
-void GbcScreen::drawCenter(Canvas &c, uint32_t now) {
-  const bool modeLit = modeFlash_ != 0 && (uint32_t)(now - modeFlash_) < 180;
-  c.fillRoundRect(ux(152), uy(306), uw(76), uw(28), uw(7), Paint(modeLit ? 0x1E4B60 : 0x141B2B));
-  c.roundRect(ux(152), uy(306), uw(76), uw(28), uw(7), uw(1.0f), Paint(0x35E0FF, 0.45f));
-  textPx(c, 190, 313, hybrid_ ? "HYBRID" : "SPEC", 2, 0x9FE9FF);
-
-  if (hybrid_) {
-    const In in = currentInputs(now);
-    // START / SELECT move to the glass: the side buttons are A and B here.
-    c.fillRoundRect(ux(156), uy(338), uw(40), uw(36), uw(6), Paint(in.select ? KEY_LIT : KEY_BASE));
-    c.fillRoundRect(ux(200), uy(338), uw(40), uw(36), uw(6), Paint(in.start ? KEY_LIT : KEY_BASE));
-    c.roundRect(ux(156), uy(338), uw(40), uw(36), uw(6), uw(1.0f), Paint(KEY_RIM, 0.8f));
-    c.roundRect(ux(200), uy(338), uw(40), uw(36), uw(6), uw(1.0f), Paint(KEY_RIM, 0.8f));
-    textPx(c, 176, 350, "SEL", 2, LABEL);
-    textPx(c, 220, 350, "STA", 2, LABEL);
-    textPx(c, 198, 398, "BOOT = A", 1, HINT);
-    textPx(c, 198, 412, "PWR = B", 1, HINT);
-  } else {
-    textPx(c, 190, 348, "BOOT = START", 1, LABEL);
-    textPx(c, 190, 364, "PWR = SELECT", 1, LABEL);
-    const In in = currentInputs(now);
-    if (in.start) c.fillCircle(ux(190), uy(392), uw(3.0f), Paint(0x35E0FF, 0.9f));
-    if (in.select) c.fillCircle(ux(190), uy(408), uw(3.0f), Paint(0x35E0FF, 0.9f));
-  }
+void GbcScreen::drawHints(Canvas &c, uint32_t now) {
+  const Rgb ink = 0xC7D2DE, dim = 0x8A93A6;
+  textPx(c, 184, 340, "BOOT = START", 1, ink);
+  textPx(c, 184, 356, "PWR  = SELECT", 1, ink);
+  const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
+  const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
+  c.fillCircle(ux(174), uy(382), uw(st ? 4.0f : 2.5f),
+               Paint(st ? 0x35E0FF : dim, st ? 1.0f : 0.7f));
+  c.fillCircle(ux(174), uy(398), uw(se ? 4.0f : 2.5f),
+               Paint(se ? 0x35E0FF : dim, se ? 1.0f : 0.7f));
+  textPx(c, SCREEN_W / 2, 436, "HOLD BOOT/PWR = EXIT", 1, dim, 0.85f);
 }
 
-void GbcScreen::drawDebug(Canvas &c, uint32_t now) {
-  const Rgb *p = PAL[palette_];
-  const int bx = SX + SW - 184, by = SY + 8, bw = 176, bh = 62;
-  c.fillRectPx(bx, by, bw, bh, p[0], 0.84f);
-  c.fillRectPx(bx, by, bw, 1, p[3], 0.55f);
+void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
+  (void)now;
+  c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 0x0B0F18, 0.92f);
 
-  const In in = currentInputs(now);
-  struct Item {
-    const char *name;
-    bool on;
-  };
-  const Item items[8] = {{"U", in.up},     {"D", in.down},   {"L", in.left},  {"R", in.right},
-                         {"A", in.a},      {"B", in.b},      {"ST", in.start}, {"SE", in.select}};
-  for (int i = 0; i < 8; i++) {
-    const int x = bx + 10 + (i % 4) * 40;
-    const int y = by + 12 + (i / 4) * 26;
-    c.fillRectPx(x - 8, y - 2, 34, 20, items[i].on ? p[3] : p[2]);
-    textPx(c, x + 9, y + 2, items[i].name, 1, items[i].on ? p[0] : p[3]);
+  const int rowH = 24;
+  const int maxVisible = 6;
+  int first = scrollOff_;
+  if (first < 0) first = 0;
+  if (first + maxVisible > romCount_) first = romCount_ - maxVisible;
+  if (first < 0) first = 0;
+  scrollOff_ = first;
+
+  for (int i = 0; i < maxVisible && (first + i) < romCount_; i++) {
+    const RomEntry &e = roms_[first + i];
+    const int y = PANEL_Y + 12 + i * rowH;
+    const bool sel = (first + i) == selRow_;
+    c.fillRectPx(PANEL_X + 12, y, PANEL_W - 24, rowH - 2,
+                 sel ? 0x1E4B60 : 0x141B2B);
+    if (sel) c.fillRectPx(PANEL_X + 12, y, 3, rowH - 2, 0x35E0FF);
+    textPx(c, PANEL_X + 24, y + 5, e.name, 1, sel ? 0x9FE9FF : 0xAAB6C4);
   }
+  textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 40,
+         "tap a row  ·  OK to play", 1, 0x6E7C90);
+  textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 24,
+         "BOOT/PWR SHORT = START/SELECT", 1, 0x6E7C90);
+  if (romCount_ == 0)
+    textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2, "NO ROMS FOUND", 2,
+           0xFF4030);
 }
 
-void GbcScreen::drawPause(Canvas &c) {
-  const Rgb *p = PAL[palette_];
-  c.fillRectPx(SX, SY + 118, SW, 52, p[0], 0.8f);
-  textPx(c, SX + SW / 2, SY + 130, "PAUSED", 4, p[3]);
+// ---- public interface ---------------------------------------------------------
+void GbcScreen::sideButton(bool boot) {
+  if (!open_) return;
+  pushSideButton(boot);
+}
+
+void GbcScreen::navKey(int dir) {
+  if (!open_ || !browsing_) return;
+  selRow_ += dir;
+  if (selRow_ < 0) selRow_ = 0;
+  if (selRow_ >= romCount_) selRow_ = romCount_ - 1;
+  if (selRow_ < scrollOff_) scrollOff_ = selRow_;
+  if (selRow_ >= scrollOff_ + 6) scrollOff_ = selRow_ - 5;
+}
+
+void GbcScreen::activateSelection() {
+  if (!open_ || !browsing_) return;
+  loadSelected();
 }

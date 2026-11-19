@@ -864,7 +864,9 @@ static void appCloseGbc() { gbcScreen.close(); }
 static void appUpdateGbc(const SensorState &s, uint32_t now) { gbcScreen.update(s, now); }
 static void appDrawGbc(Canvas &c, uint32_t now) { gbcScreen.draw(c, now); }
 static bool appKeyGbc(AppKey k) {
-  if (k == KEY_BACK) return false;  // long press: the shell closes the page
+  // Long press is the shell's "home"; do NOT consume it here.
+  if (k == KEY_BACK) return false;
+  // Side buttons map to START (BOOT) / SELECT (PWR) regardless of browsing/playing.
   if (k == KEY_UP) {
     gbcScreen.sideButton(true);
     return true;
@@ -873,7 +875,24 @@ static bool appKeyGbc(AppKey k) {
     gbcScreen.sideButton(false);
     return true;
   }
-  return true;  // glass thirds: the touch is read as coordinates, not as a key
+  // In the ROM picker, the three glass thirds steer the cursor and confirm.
+  // While playing, all glass-third keys are swallowed so they cannot trigger the
+  // face's voice path by accident.
+  if (gbcScreen.browsing()) {
+    if (k == KEY_LEFT) {
+      gbcScreen.navKey(-1);
+      return true;
+    }
+    if (k == KEY_RIGHT) {
+      gbcScreen.navKey(1);
+      return true;
+    }
+    if (k == KEY_OK) {
+      gbcScreen.activateSelection();
+      return true;
+    }
+  }
+  return true;
 }
 
 static bool appActiveDiag() { return diagScreen.active(); }
