@@ -13,9 +13,21 @@
 #include <esp_heap_caps.h>
 #endif
 
-#define ENABLE_SOUND 0
-static uint8_t audio_read(uint32_t) { return 0; }
-static void audio_write(uint32_t, uint8_t) {}
+#define ENABLE_SOUND 1
+#include "../audio/AudioIo.h"
+extern AudioIo audio;
+
+namespace {
+uint8_t sApu[0x30] = {};  // NR10..NR3F image
+float sPh1 = 0.0f, sPh2 = 0.0f;
+}
+static uint8_t audio_read(uint32_t addr) {
+  const uint32_t i = (addr >= 0xFF10 && addr <= 0xFF3F) ? addr - 0xFF10 : 0;
+  return sApu[i & 0x3F];
+}
+static void audio_write(uint32_t addr, uint8_t val) {
+  if (addr >= 0xFF10 && addr <= 0xFF3F) sApu[addr - 0xFF10] = val;
+}
 
 #ifdef LCD_WIDTH
 #undef LCD_WIDTH
@@ -135,6 +147,53 @@ void textLeft(Canvas &c, int x, int y, const char *s, int dot, Rgb color,
               float alpha = 1.0f) {
   c.textDot(ux((float)x), uy((float)y), s, dot, Paint(color, alpha));
 }
+
+#if !defined(EMULATOR)
+// Minimal 2-channel square APU: enough to hear the game, far cheaper than an
+// external APU library. Registers are captured by audio_write().
+void apuRender(uint32_t dtMs) {
+  static bool outOk = true;
+  if (!outOk || !audio.ok()) return;               // no I2S channel: silent
+  if (!(sApu[0x16] & 0x80) || dtMs == 0) return;   // NR52 sound-on
+  int n = (int)(16000u * dtMs / 1000u);
+  if (n <= 0) return;
+  if (n > 1600) n = 1600;
+  static int16_t buf[320];
+  const float dutyTab[4] = {0.125f, 0.25f, 0.5f, 0.75f};
+  int done = 0;
+  while (done < n) {
+    int k = n - done;
+    if (k > 320) k = 320;
+    for (int i = 0; i < k; i++) {
+      int mix = 0;
+      const uint8_t v1 = sApu[0x12] >> 4;
+      const int f1 = ((sApu[0x14] & 7) << 8) | sApu[0x13];
+      if (v1 && f1) {
+        sPh1 += (131072.0f / (float)(2048 - f1)) / 16000.0f;
+        if (sPh1 >= 1.0f) sPh1 -= 1.0f;
+        mix += (sPh1 < dutyTab[(sApu[0x11] >> 6) & 3]) ? (v1 * 600)
+                                                       : -(v1 * 600);
+      }
+      const uint8_t v2 = sApu[0x17] >> 4;
+      const int f2 = ((sApu[0x19] & 7) << 8) | sApu[0x18];
+      if (v2 && f2) {
+        sPh2 += (131072.0f / (float)(2048 - f2)) / 16000.0f;
+        if (sPh2 >= 1.0f) sPh2 -= 1.0f;
+        mix += (sPh2 < dutyTab[(sApu[0x16] >> 6) & 3]) ? (v2 * 600)
+                                                       : -(v2 * 600);
+      }
+      if (mix > 16000) mix = 16000;
+      if (mix < -16000) mix = -16000;
+      buf[i] = (int16_t)mix;
+    }
+    if (audio.writeMono(buf, (size_t)k) != (size_t)k) {
+      outOk = false;  // the codec/DMA is not ours: stop writing for good
+      return;
+    }
+    done += k;
+  }
+}
+#endif
 
 }  // namespace
 
@@ -365,6 +424,16 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     return t != 0 && (uint32_t)(nowMs - t) < 160;
   };
 
+  if (loading_) {
+    if (pendingLoad_) {
+      pendingLoad_ = false;   // one frame with the overlay before blocking
+      return;
+    }
+    loadSelected();
+    loading_ = false;
+    return;
+  }
+
   if (browsing_) {
     // D-pad up/down moves the cursor: one step on press, then auto-repeat.
     const TouchState t = sampleTouch(s);
@@ -402,6 +471,9 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     // One emulated frame per display refresh: the CGB core costs ~70 ms per
     // frame on this S3, so running extra frames starves the whole shell.
     gb_run_frame(sGb);
+#if !defined(EMULATOR)
+    apuRender(dt);
+#endif
     if (saveScheduled_) flushSaveIfNeeded();
   }
 }
@@ -411,8 +483,9 @@ void GbcScreen::draw(Canvas &c, uint32_t now) {
   c.clear();
   c.fillRectPx(0, 0, SCREEN_W, SCREEN_H, 0x05070B);
   drawChassis(c);
-  if (browsing_) drawSelector(c, now);
-  else           drawPanel(c, now);
+  if (loading_)       drawLoading(c, now);
+  else if (browsing_) drawSelector(c, now);
+  else                drawPanel(c, now);
   // Separator between panel and controls (tight fit — no black band).
   c.fillRectPx(PANEL_X, PANEL_Y + PANEL_H, PANEL_W, 1, 0x2A3440);
   drawStartSel(c, now);
@@ -505,6 +578,21 @@ void GbcScreen::drawHints(Canvas &c) {
   textPx(c, SCREEN_W / 2, 422, "HOLD=HOME", 2, 0x9FB0C0, 0.9f);
 }
 
+// Blinking floppy-disk overlay while the ROM is read from the SD card.
+void GbcScreen::drawLoading(Canvas &c, uint32_t now) {
+  c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 0x05070B);
+  const bool on = (now / 250) & 1;
+  const Rgb ink = on ? 0xFFFFFF : 0x3A4757;
+  // Disk body
+  const int dx = PANEL_X + PANEL_W / 2 - 44, dy = PANEL_Y + 48;
+  c.fillRectPx(dx, dy, 88, 88, on ? 0xE8EEF7 : 0x141B2B, 0.95f);
+  c.fillRectPx(dx + 8, dy + 8, 72, 26, 0x05070B);        // label window
+  c.fillRectPx(dx + 58, dy + 52, 22, 28, 0x05070B);      // shutter
+  textPx(c, PANEL_X + PANEL_W / 2, dy + 100, "LOADING", 3, ink, on ? 1.0f : 0.7f);
+  if (selRow_ >= 0 && selRow_ < romCount_)
+    textPx(c, PANEL_X + PANEL_W / 2, dy + 128, roms_[selRow_].name, 2, 0xC7D2DE);
+}
+
 void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
   (void)now;
   c.fillRectPx(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 0x0B0F18);
@@ -563,9 +651,17 @@ void GbcScreen::navKey(int dir) {
   if (selRow_ >= scrollOff_ + 6) scrollOff_ = selRow_ - 5;
 }
 void GbcScreen::activateSelection() {
-  if (!open_ || !browsing_) return;
-  loadSelected();
+  if (!open_ || !browsing_ || loading_) return;
+  // Two phases: the next draw shows the blinking disk, the frame after that
+  // performs the blocking read while the overlay stays on the glass.
+  loading_ = true;
+  pendingLoad_ = true;
+  loadStartMs_ = millis();
 }
+
+
+
+
 
 
 

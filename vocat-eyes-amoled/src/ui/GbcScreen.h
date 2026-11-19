@@ -79,6 +79,7 @@ class GbcScreen {
   void drawStartSel(Canvas &c, uint32_t now);
   void drawHints(Canvas &c);
   void drawSelector(Canvas &c, uint32_t now);
+  void drawLoading(Canvas &c, uint32_t now);
 
   // ---- input -----------------------------------------------------------------
   struct TouchState {
@@ -98,6 +99,9 @@ class GbcScreen {
   bool open_ = false;
   bool running_ = false;
   bool browsing_ = true;
+  bool loading_ = false;        // ROM is being read from the card
+  bool pendingLoad_ = false;    // overlay drawn once before the blocking read
+  uint32_t loadStartMs_ = 0;
 
   uint32_t lastMs_ = 0;
   float animMs_ = 0.0f;
@@ -114,6 +118,8 @@ extern GbcScreen gbcScreen;
 GbcScreen *gbcActive();
 
 #endif
+
+
 
 
 
