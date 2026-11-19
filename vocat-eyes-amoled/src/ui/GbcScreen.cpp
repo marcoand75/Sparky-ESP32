@@ -60,11 +60,12 @@ const Rgb DMG_PAL[4][4] = {
     {0x000000, 0x000000, 0x000000, 0x000000},
 };
 
-// Global emulator state shared with callbacks. Must outlive every game session.
-static struct gb_s sGb{};
+// Global emulator state shared with callbacks — all large buffers go into PSRAM
+// to preserve internal RAM for the display driver, face rendering and SDMMC DMA.
+static struct gb_s *sGb = nullptr;
 static uint8_t *sRom = nullptr;
 static size_t sRomSize = 0;
-static uint16_t sFb[EMU_H][EMU_W] = {};
+static uint16_t *sFb = nullptr;  // flat [EMU_H * EMU_W]
 static char sTitle[21] = "";
 static bool sCgb = false;
 
@@ -74,7 +75,7 @@ static uint8_t cramRead(struct gb_s *, const uint_fast32_t) { return 0xFF; }
 static void cramWrite(struct gb_s *, const uint_fast32_t, const uint8_t) {}
 
 static void lcdLine(struct gb_s *gb, const uint8_t *pixels, const uint_fast8_t line) {
-  uint16_t *dst = sFb[line];
+  uint16_t *dst = &sFb[line * EMU_W];
   for (uint8_t x = 0; x < EMU_W; x++) {
     const uint8_t v = pixels[x];
     const uint8_t shade = v & 0x03;
@@ -145,10 +146,9 @@ void GbcScreen::reset() {
   animMs_ = 0.0f;
   held_ = TouchState();
   aFlash_ = bFlash_ = startFlash_ = selectFlash_ = 0;
-  emuFree(sRom);
-  sRom = nullptr;
-  sRomSize = 0;
-  memset(sFb, 0, sizeof(sFb));
+  unloadCurrent();
+  emuFree(sGb); sGb = nullptr;
+  emuFree(sFb); sFb = nullptr;
   sTitle[0] = '\0';
   sCgb = false;
 }
@@ -170,18 +170,20 @@ void GbcScreen::scanRomList() {
   memset(roms_, 0, sizeof(roms_));
   unloadCurrent();
 
+  // Open root dir the same way GalleryScreen does it.
   fs::File dir = SD_MMC.open("/");
   if (!dir) {
     Serial.println("gbc: cannot open /");
     return;
   }
   char fname[64];
-  while (dir.available() && romCount_ < kMaxRomEntries) {
+  while (romCount_ < kMaxRomEntries) {
     fs::File f = dir.openNextFile();
     if (!f) break;
     String n = f.name();
     n.toCharArray(fname, sizeof(fname));
     f.close();
+    Serial.printf("gbc: entry '%s' size=%u\n", fname, (unsigned)f.size());
     if (isValidExt(fname)) {
       RomEntry &e = roms_[romCount_];
       snprintf(e.path, sizeof(e.path), "/%s", fname);
@@ -189,9 +191,13 @@ void GbcScreen::scanRomList() {
       e.name[sizeof(e.name) - 1] = '\0';
       stripExt(e.name, e.name);
       if (e.name[0] == '\0') strncpy(e.name, fname, sizeof(e.name) - 1);
-      e.size = (size_t)f.size();
+      // Note: f was already closed above, so we reopen to get size.
+      fs::File f2 = SD_MMC.open(e.path);
+      e.size = f2 ? (size_t)f2.size() : 0;
+      if (f2) f2.close();
       e.data = nullptr;
       romCount_++;
+      Serial.printf("gbc: found ROM '%s' (%u bytes)\n", e.name, (unsigned)e.size);
     }
   }
   dir.close();
@@ -229,22 +235,38 @@ void GbcScreen::loadSelected() {
     return;
   }
 
-  enum gb_init_error_e err = gb_init(&sGb, romRead, cramRead, cramWrite,
+  // Allocate emulator context and framebuffer in PSRAM to preserve internal RAM.
+  sGb = (struct gb_s *)emuMalloc(sizeof(struct gb_s));
+  if (!sGb) {
+    Serial.println("gbc: alloc gb_s failed");
+    emuFree(sRom); sRom = nullptr;
+    return;
+  }
+  memset(sGb, 0, sizeof(*sGb));
+  sFb = (uint16_t *)emuMalloc((size_t)EMU_W * EMU_H * sizeof(uint16_t));
+  if (!sFb) {
+    Serial.println("gbc: alloc fb failed");
+    emuFree(sGb); sGb = nullptr;
+    emuFree(sRom); sRom = nullptr;
+    return;
+  }
+  memset(sFb, 0, (size_t)EMU_W * EMU_H * sizeof(uint16_t));
+
+  enum gb_init_error_e err = gb_init(sGb, romRead, cramRead, cramWrite,
                                      errorCb, nullptr);
   if (err != GB_INIT_NO_ERROR) {
     Serial.printf("gbc: init err %d\n", (int)err);
-    emuFree(sRom);
-    sRom = nullptr;
+    emuFree(sGb); sGb = nullptr;
+    emuFree(sRom); sRom = nullptr;
     return;
   }
 #if ENABLE_LCD
-  gb_init_lcd(&sGb, lcdLine);
+  gb_init_lcd(sGb, lcdLine);
 #endif
-  sCgb = (bool)sGb.cgb.cgbMode;
-  gb_get_rom_name(&sGb, sTitle);
+  sCgb = (bool)sGb->cgb.cgbMode;
+  gb_get_rom_name(sGb, sTitle);
   if (sTitle[0] == '\0') strncpy(sTitle, e.name, sizeof(sTitle) - 1);
   sTitle[sizeof(sTitle) - 1] = '\0';
-  memset(sFb, 0, sizeof(sFb));
 
   running_ = true;
   browsing_ = false;
@@ -262,10 +284,10 @@ void GbcScreen::pushSideButton(bool pressed) {
   if (!open_ || !running_) return;
   const uint32_t now = millis();
   if (pressed) {
-    sGb.direct.joypad &= ~(1 << 3);  // START
+    sGb->direct.joypad &= ~(1 << 3);  // START
     startFlash_ = now ? now : 1;
   } else {
-    sGb.direct.joypad &= ~(1 << 2);  // SELECT
+    sGb->direct.joypad &= ~(1 << 2);  // SELECT
     selectFlash_ = now ? now : 1;
   }
 }
@@ -334,9 +356,9 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     if (flashActive(bFlash_)) j &= ~(1u << 1);
     if (flashActive(startFlash_)) j &= ~(1u << 3);
     if (flashActive(selectFlash_)) j &= ~(1u << 2);
-    sGb.direct.joypad = j;
+    sGb->direct.joypad = j;
 
-    gb_run_frame(&sGb);
+    gb_run_frame(sGb);
   }
 }
 
@@ -380,7 +402,7 @@ void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
   c.blit565Region(
       ux((float)PANEL_X), uy((float)PANEL_Y),
       uw((float)PANEL_W), uw((float)PANEL_H),
-      (const uint16_t *)sFb[0], EMU_W,
+      (const uint16_t *)sFb, EMU_W,
       0, 0, EMU_W, EMU_H);
   for (int y = PANEL_Y; y < PANEL_Y + PANEL_H; y += 4)
     c.fillRectPx(PANEL_X, y, PANEL_W, 1, 0x000000, 0.06f);
@@ -500,3 +522,5 @@ void GbcScreen::activateSelection() {
   if (!open_ || !browsing_) return;
   loadSelected();
 }
+
+
