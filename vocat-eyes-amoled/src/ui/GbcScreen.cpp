@@ -470,17 +470,30 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     sGb->direct.joypad = j;
     // One emulated frame per display refresh: the CGB core costs ~70 ms per
     // frame on this S3, so running extra frames starves the whole shell.
+    uint32_t _t0 = micros();
     gb_run_frame(sGb);
+    gb_run_frame(sGb);   // 2x: the core needs ~25 ms/frame, display ~10 fps
+    const uint32_t _emu = micros() - _t0;
 #if !defined(EMULATOR)
     apuRender(dt);
 #endif
+    static uint32_t emuSum = 0, emuN = 0, emuReport = 0;
+    emuSum += _emu;
+    if (++emuN >= 30) {
+      const uint32_t nowUs = micros();
+      if (nowUs - emuReport > 2000000u) {
+        Serial.printf("gbc emu: avg %lu us\n", (unsigned long)(emuSum / emuN));
+        emuSum = 0;
+        emuN = 0;
+        emuReport = nowUs;
+      }
+    }
     if (saveScheduled_) flushSaveIfNeeded();
   }
 }
 
 void GbcScreen::draw(Canvas &c, uint32_t now) {
   if (!open_) return;
-  c.clear();
   c.fillRectPx(0, 0, SCREEN_W, SCREEN_H, 0x05070B);
   drawChassis(c);
   if (loading_)       drawLoading(c, now);
@@ -494,10 +507,13 @@ void GbcScreen::draw(Canvas &c, uint32_t now) {
 }
 
 void GbcScreen::drawChassis(Canvas &c) {
-  c.fillRoundRect(ux(14), uy(0), uw(340), uw(302), uw(13), Paint(0x11151C));
-  c.fillRoundRect(ux(18), uy(3), uw(332), uw(296), uw(11), Paint(0x1D232C));
-  c.roundRect(ux(18), uy(3), uw(332), uw(296), uw(11), uw(0.8f),
-              Paint(0x3A4757, 0.75f));
+  // Pixel chassis (anti-aliased rounded rects were ~40 ms of every frame).
+  c.fillRectPx(14, 0, 340, 302, 0x11151C);
+  c.fillRectPx(18, 3, 332, 296, 0x1D232C);
+  c.fillRectPx(18, 3, 332, 1, 0x3A4757, 0.75f);
+  c.fillRectPx(18, 298, 332, 1, 0x3A4757, 0.75f);
+  c.fillRectPx(18, 3, 1, 296, 0x3A4757, 0.75f);
+  c.fillRectPx(349, 3, 1, 296, 0x3A4757, 0.75f);
   c.fillRectPx(PANEL_X - 2, PANEL_Y - 2, PANEL_W + 4, PANEL_H + 4, 0x05070A);
   c.fillCircle(ux(348), uy(4), uw(2.6f), Paint(0x50FFBE, 0.9f));
 }
@@ -658,6 +674,8 @@ void GbcScreen::activateSelection() {
   pendingLoad_ = true;
   loadStartMs_ = millis();
 }
+
+
 
 
 
