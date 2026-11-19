@@ -1,17 +1,20 @@
 // Game Boy / Game Boy Color player as a proper App.
 //
-// Layout (portrait 368x448): emulated 160x144 LCD rendered 2x at pixels
-// (24,10)..(344,298). Controls sit below the panel.
+// Layout (portrait 368x448):
+//   [y=8 .. 296]  emulated 160×144 LCD rendered 2× (full-bleed, zero gap below)
+//   [y=296]       thin separator line
+//   [y=300..324]  START / SEL touch-pills   (right side, above d-pad)
+//   [y=284..420]  D-pad cross               (left side, large)
+//   [y=432..444]  hint text                 (bottom centre)
 //
 // Control mapping:
-//   BOOT short press = A button
-//   PWR  short press = B button
-//   Touch START/SEL pills = START / SELECT
-//   D-pad (touch, left third) and A/B circles (touch, right side) remain
-//   as secondary inputs when physical buttons are not used.
-//   LEFT/RIGHT glass thirds navigate the ROM picker; CENTER confirms.
+//   Physical BOOT short press = A     (confirm / action in-game)
+//   Physical PWR  short press = B     (back / cancel in browsing; map in game)
+//   Touch START pill            = START
+//   Touch SEL   pill            = SELECT
+//   D-pad touch                 = direction keys
+//   Long press BOOT/PWR         = close page (shell home)
 //
-// Long press on either side-button closes the page (shell home).
 // Save state persists in LittleFS under /sparky/gbc/<title>.sav.
 #ifndef UI_GBCSCREEN_H
 #define UI_GBCSCREEN_H
@@ -31,7 +34,7 @@ struct RomEntry {
 
 class GbcScreen {
  public:
-  // ---- save-state constants (must be first so arrays below compile) -----------
+  // ---- save-state constants --------------------------------------------------
   static constexpr int kMaxSaveBytes = 32 * 1024;
   static constexpr int kDirtyThreshold = 64;
 
@@ -49,6 +52,7 @@ class GbcScreen {
   // Navigation helpers for the ROM picker.
   void navKey(int dir);
   void activateSelection();
+  void backToLibrary();           // save + return to the ROM list (in-game back)
   bool browsing() const { return browsing_; }
 
   // Exposed for Peanut-GB callbacks via gbcActive().
@@ -72,15 +76,14 @@ class GbcScreen {
   void drawChassis(Canvas &c);
   void drawPanel(Canvas &c, uint32_t now);
   void drawPad(Canvas &c);
-  void drawAb(Canvas &c, uint32_t now);
   void drawStartSel(Canvas &c, uint32_t now);
-  void drawHints(Canvas &c, uint32_t now);
+  void drawHints(Canvas &c);
   void drawSelector(Canvas &c, uint32_t now);
 
   // ---- input -----------------------------------------------------------------
   struct TouchState {
     bool up = false, down = false, left = false, right = false;
-    bool a = false, b = false;
+    bool start = false, select = false;
   };
   TouchState sampleTouch(const SensorState &s) const;
   void pushSideButton(bool pressed);

@@ -305,6 +305,19 @@ static void runCommand(char *line) {
   } else if (!strcmp(line, "csv")) {
     Metrics::setEnabled(!Metrics::enabled());
     Serial.printf("csv logging: %s\n", Metrics::enabled() ? "on" : "off");
+  } else if (!strncmp(line, "gbc", 3)) {
+    // Debug: "gbc" opens the player, "gbc N" opens it and loads ROM row N.
+    if (!gbcScreen.active()) gbcScreen.open();
+    const char *arg = line + 3;
+    while (*arg == ' ') arg++;
+    if (*arg) {
+      const int n = atoi(arg);
+      gbcScreen.navKey(n);
+      gbcScreen.activateSelection();
+      Serial.printf("gbc: selected row %d\n", n);
+    } else {
+      Serial.println("gbc: player open");
+    }
   } else if (!strcmp(line, "tasks")) {
   } else if (!strcmp(line, "heap")) {
     // The number that decides whether the TLS can open: mbedTLS wants a ~30 KB
@@ -2008,3 +2021,4 @@ void loop() {
 
   talk.update(now);  // conversation, wake word, pads; plays the chirps of the face
 }
+
