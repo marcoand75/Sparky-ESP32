@@ -2,17 +2,18 @@
 //
 // Layout (portrait 368x448):
 //   [y=0 .. 331]   emulated 160×144 LCD stretched full width (full-bleed)
-//   [y=10 .. 60]   START pill  top-left,  semi-transparent, OVER the emulated
-//   [y=10 .. 60]   SELECT pill top-right, semi-transparent, OVER the emulated
+//   [y=0 .. 165]   metà ALTA: hold ≥300 ms = skip 3× (fast forward)
+//   [y=166 .. 330] metà BASSA: tap = tasto A (centro)
+//   [y=10 .. 60]   START pill top-left, SELECT pill top-right, semi-transparent,
+//                  OVER the emulated screen
 //   [y=331]        thin separator line
-//   [y=370 .. 440] D-pad row: 5 rounded rects [←][↑][↓][→][ ],
-//                  centred horizontally, fills space below the panel
+//   [y=370 .. 440] D-pad row: 4 rounded rects [←][↑][↓][→], fills space below
 //
 // Control mapping:
 //   Physical BOOT short press = A     (confirm / action in-game)
 //   Physical PWR  short press = B     (back / cancel in browsing; map in game)
-//   Tap upper half of screen          = centre action (A) — hold ≥300 ms = 3×
-//                                     fast skip (fast forward)
+//   Tap lower half of screen          = tasto A (centro)
+//   Hold upper half of screen ≥300 ms = skip 3× (fast forward)
 //   Touch START pill                  = START (immediate game button)
 //   Touch SELECT pill                 = hold ≥1 s to return to ROM list
 //   D-pad touch (bottom row)          = direction keys
@@ -88,7 +89,8 @@ class GbcScreen {
   struct TouchState {
     bool up = false, down = false, left = false, right = false;
     bool start = false, select = false;
-    bool center = false;   // tap in the upper half of the emulated screen
+    bool center = false;   // tap in metà BASSA dello schermo emulato = tasto A
+    bool top = false;      // tocco in metà ALTA dello schermo emulato = hold per skip 3×
   };
   TouchState sampleTouch(const SensorState &s) const;
   void pushSideButton(bool pressed);
@@ -119,9 +121,10 @@ class GbcScreen {
   bool startHeld_ = false, startFired_ = false;
   bool selectHeld_ = false, selectFired_ = false;
   uint32_t startPressMs_ = 0, selectPressMs_ = 0;
-  uint32_t centerPressMs_ = 0;   // centre-of-screen hold start
+  uint32_t topPressMs_ = 0;          // tocco metà alta schermo: inizio hold
+  bool topHeld_ = false, topFired_ = false;
   bool centerHeld_ = false, centerFired_ = false;
-  bool fastSkip_ = false;        // 3x emulation while centre held
+  bool fastSkip_ = false;            // 3x emulation while centre held
 };
 
 extern GbcScreen gbcScreen;
