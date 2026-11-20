@@ -1,6 +1,7 @@
 // Hardware map and behaviour tuning for the Waveshare ESP32-S3-Touch-AMOLED-1.8 V2
-// ESP32-S3, 1.8" 368x448 AMOLED (CO5300, QSPI) with CST820 capacitive touch,
-// ES8311 audio codec (speaker + microphone), QMI8658 IMU, AXP2101 PMU, PCF85063A RTC
+// ESP32-S3, 1.8" 368x448 AMOLED (CO5300, QSPI) with CST816S capacitive touch
+// (CST820 fallback), ES8311 audio codec (speaker + mono microphone), QMI8658 IMU,
+// AXP2101 PMU, PCF85063A RTC
 #ifndef ROBOT_CONFIG_H
 #define ROBOT_CONFIG_H
 
@@ -20,11 +21,11 @@
 // 0x10). Writing columns 0..367 shifts the picture and cuts 16 px on the right.
 #define LCD_X_GAP        16
 
-// ---- Touch (CST820 on I2C) -------------------------------------------------------
+// ---- Touch (CST816S, with CST820 fallback, on I2C) -------------------------------
 #define PIN_I2C_SDA       15
 #define PIN_I2C_SCL       14
 #define I2C_HZ           400000
-#define TOUCH_ADDR       0x15   // CST820 default address
+#define TOUCH_ADDR       0x15   // CST816S/CST820 default address
 #define PIN_TOUCH_INT     21
 // Calibration of the raw touch coordinates (0 = no correction)
 #define TOUCH_X_OFFSET     0
@@ -41,11 +42,13 @@
 #define AUDIO_RATE        16000
 #define MIC_GAIN_DB       30
 
-// ---- Audio TDM (ES7210 dual microphones) -----------------------------------------
-#define MIC_SLOT_LEFT      0   // TDM slot 0: left microphone
-#define MIC_SLOT_RIGHT     1   // TDM slot 1: right microphone
-#define MIC_SLOT_COUNT     4   // TDM slots per frame
-#define MIC_SPACING_MM     60  // distance between microphones in mm
+// ---- Microphone geometry -----------------------------------------------------------
+// This board has one ES8311 ADC input, not an ES7210 TDM array. AudioIo duplicates the
+// mono sample in the two legacy slots; there is therefore no physical direction estimate.
+#define MIC_SLOT_LEFT      0   // compatibility slot for the mono source
+#define MIC_SLOT_RIGHT     1   // compatibility slot containing the same mono source
+#define MIC_SLOT_COUNT     4   // legacy I2S slot count
+#define MIC_SPACING_MM     60  // legacy spacing; no second microphone is present
 
 // ---- IMU (QMI8658 on I2C) --------------------------------------------------------
 #define IMU_ADDR          0x6B  // QMI8658 default address (0x6A or 0x6B)
@@ -124,6 +127,9 @@
 // screen. A shorter press never opens the launcher. Still below the ~6 s hardware
 // power-off, so a long press can never be mistaken for a power cut.
 #define LAUNCHER_LONG_MS    500
+// The Game Boy page has its own timing: BOOT/PWR are A/B until one second,
+// then the same press is HOME. A separate threshold avoids changing every app.
+#define GBC_HOME_LONG_MS    1000
 #define PHYS_DEBOUNCE_MS    30            // ignore contact bounce on press
 #define BUTTON_DEBOUNCE_MS  400           // (kept for compatibility) min interval between events
 

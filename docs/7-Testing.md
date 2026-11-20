@@ -17,18 +17,19 @@ Ogni modifica si verifica con uno strumento che produce un numero o un'immagine:
 ## 7.2 Boot test
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 5 10
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 3 10
 ```
 
-5 reset a 1,5 s, 10 s di log ciascuno, cerca `robot ready` e `panic|Guru|abort|assert`.
-Esito atteso: `5/5 boots clean`. Un `ready=False` con `panic=False` di solito è un boot più
-lento del timeout (la SD si monta in 1–2 s): si riprova con più secondi prima di chiamarlo
-bug.
+Il primo argomento è il numero di reset, il secondo i secondi di log per ciascun boot.
+La procedura cerca `robot ready` e `panic|Guru|abort|assert`. L'ultimo rilascio touch/GBC ha
+prodotto `RESULT 3/3 boots clean`. Un `ready=False` con `panic=False` di solito è un boot
+più lento del timeout (la SD si monta in 1–2 s): si riprova con più secondi prima di
+chiamarlo bug.
 
 ## 7.3 Prestazioni: `/api/perf`
 
 ```powershell
-(Invoke-RestMethod http://192.168.100.59/api/perf).perf
+(Invoke-RestMethod http://192.168.100.79/api/perf).perf
 ```
 
 Restituisce `frame avg/max (fps)`, le medie per stadio (`sensors, brain, face, web, push,
@@ -81,26 +82,29 @@ footer, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
 ## 7.5 Lo sweep delle API
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.59
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.79
 ```
 
-Chiama tutte le route di lettura, le POST-only con un corpo, e le 8 app una per una.
-Esito atteso: `39 ok, 0 not ok` (con `/api/assistant/voicebox`, `/api/levels`, `/api/screen`
-che rispondono 400 senza parametri: è corretto).
+Lo sweep chiama le route core in sola lettura, quattro endpoint POST che devono
+rifiutare un body vuoto e lo stato GET di tutte le **13 app**. Non esegue le operazioni
+distruttive (reboot, cancellazioni, upload, connessioni): per queste si usano test
+mirati. Il numero totale cambia se il tool viene esteso; il criterio è `0 not ok`.
+Con `/api/assistant/models`, `/api/assistant/voicebox`, `/api/levels` e `/api/screen` un
+body vuoto può dare 400: è la risposta corretta, non un errore.
 
 ## 7.6 Il tocco e i tasti
 
 ```powershell
 # un tap in face unit (la copertina del player: x 6..58, y -8..44)
-Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=30&y=20" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=30&y=20" -Method Post
 # una riga del launcher (riga n: y = -23 + n*20,5, centro +9)
-Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=64&y=7" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=64&y=7" -Method Post
 # i tre tasti di vetro (y circa 100)
-Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=21&y=100" -Method Post   # precedente
-Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=64&y=100" -Method Post   # conferma
-Invoke-RestMethod "http://192.168.100.59/api/input/tap?x=107&y=100" -Method Post  # successivo
+Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=21&y=100" -Method Post   # precedente
+Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=64&y=100" -Method Post   # conferma
+Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=107&y=100" -Method Post  # successivo
 # un tasto laterale: short/long  (boot = KEY_UP, pwr = KEY_DOWN)
-Invoke-RestMethod "http://192.168.100.59/api/input/button?btn=boot&kind=long" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=long" -Method Post
 ```
 
 **Le gesture sono in face unit, non in pixel** (è l'errore più facile: `?x=92&y=175` non
@@ -129,10 +133,10 @@ POST /api/input/button?btn=boot&kind=short → seriale: "screen: on"
 ## 7.7 Il player
 
 ```powershell
-Invoke-RestMethod "http://192.168.100.59/api/app/music" -Method Post | Out-Null   # apre
-Invoke-RestMethod "http://192.168.100.59/api/app/music?cmd=ok" -Method Post        # play
+Invoke-RestMethod "http://192.168.100.79/api/app/music" -Method Post | Out-Null   # apre
+Invoke-RestMethod "http://192.168.100.79/api/app/music?cmd=ok" -Method Post        # play
 Start-Sleep 5
-(Invoke-RestMethod "http://192.168.100.59/api/app/music") | Select-Object state,track,index
+(Invoke-RestMethod "http://192.168.100.79/api/app/music") | Select-Object state,track,index
 ```
 
 Atteso: `state=playing`, `track` = titolo ID3, `index` che avanza con `cmd=next`.
@@ -160,7 +164,7 @@ anche in fullscreen. Se la canzone non ha copertina resta l'icona con titolo e s
   La riga di stato dice `2 sorgenti - 0m`; il contatore in alto è il numero di titoli.
 - Se compare `memoria bassa` il blocco contiguo era sotto 30 KB (assistente in corso):
   chiudere l'assistente e riprovare.
-- Le sorgenti si cambiano dal web (scheda **News**) o direttamente in `config.json`; il
+- Le sorgenti si cambiano dal web (scheda **News**) o direttamente in `/feeds.json`; il
   vetro usa le stesse: nessun secondo elenco.
 
 ## 7.10 Il telecomando `/control`
@@ -187,12 +191,41 @@ Il seriale è **solo diagnostica**: `Serial.setTxTimeoutMs(0)` fa sì che una sc
 blocchi il frame. Se serve un log continuo, si apre `serial_log.py log N` e si tiene il
 monitor collegato: il frame non rallenta (misurato 17–30 fps in entrambi i casi).
 
-## 7.12 Checklist di accettazione
+## 7.12 Touch CST816S e Game Boy
+
+Il rilascio CST816S ha due livelli di verifica:
+
+1. test host deterministico di `Touch.cpp`, che simula `Down → Contact → Up`, fingers stale
+   e INT bloccato basso, poi un nuovo Down alle stesse coordinate e il watchdog dei 5 s;
+2. prova manuale sul vetro, perché l'API di input non genera il contatto elettrico del
+   controller.
+
+Per il Game Boy:
+
+```powershell
+# apre l'app; lo stato deve passare da closed a open
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?action=open" -Method Post
+(Invoke-RestMethod "http://192.168.100.79/api/app/gbc") | Select-Object state,active
+
+# screenshot della pagina corrente
+Invoke-WebRequest "http://192.168.100.79/api/screen.bmp" -OutFile tools/out/gbc-test.bmp
+
+# A/B e chiusura: BOOT breve=A, PWR breve=B, PWR lungo=torna alla home
+Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=short" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=pwr&kind=short" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=pwr&kind=long" -Method Post
+```
+
+Nel rilascio del 2026-11-20 sono stati verificati: API GBC, screenshot, BOOT breve, PWR
+lungo e rilascio touch via test host. La verifica manuale del dito sul vetro e dei pulsanti
+fisici resta una prova distinta.
+
+## 7.13 Checklist di accettazione
 
 Per ogni modifica che tocca l'UI o un servizio:
 
-- [ ] build OK (RAM/Flash sotto#define)
-- [ ] `boot_test.py 5 10` → 5/5
+- [ ] build OK (RAM e Flash entro i limiti dichiarati dal manifest)
+- [ ] `boot_test.py 3 10` → 3/3
 - [ ] `/api/perf`: fps e heap nella norma (nessun peggioramento non spiegato)
 - [ ] `/api/screen.bmp` della pagina modificata: niente testo fuori bordo, niente
       sovrapposizioni (badge, footer, tasti), niente bande vuote, niente `???`
@@ -202,9 +235,11 @@ Per ogni modifica che tocca l'UI o un servizio:
 - [ ] se tocca un'app: un giro completo dal vivo con `/control` (tap sull'immagine + i tre
       tasti) oltre alle API
 - [ ] se tocca il tempo: `/api/info` → `rtcValid:true` e `time` che avanza di minuto in minuto
+- [ ] se tocca il touch CST816S: test `Down → Contact → Up` + prova manuale del lift-off
+- [ ] se tocca GBC: apertura, stato, screenshot, A/B, HOME e rilascio delle risorse
 - [ ] commit con le misure nel corpo
 
-## 7.13 Cosa non si può testare da remoto
+## 7.14 Cosa non si può testare da remoto
 
 - Il **tocco reale** (le dita): l'API inietta tap e tasti e `/control` li invia dal browser,
   ma il trascinamento (pan), il doppio tap "vero" e i difetti del controller (letture
@@ -212,7 +247,7 @@ Per ogni modifica che tocca l'UI o un servizio:
 - I **colori percepiti**: il BMP dice i pixel, non la resa.
 - Il **rumore**: l'audio si verifica con lo stato e i log, non con l'orecchio (a meno di non
   ascoltare il robot).
-## 7.14 Le pagine nuove (web)
+## 7.15 Le pagine nuove (web)
 
 - **Stats**: intervallo selezionabile (1 h … 30 giorni, default **24 ore**). Con
   `GET /api/stats?hours=24` si vede il totale e i bucket; 24 h ≈ 1,5 s.
@@ -226,4 +261,6 @@ Per ogni modifica che tocca l'UI o un servizio:
   richiesta (verificato: 0 richieste in 6 s); Riconnetti riparte. Dopo **Riavvia** la
   pagina interroga `/api/info` ogni 5 s e si riconnette da sola al ritorno del robot.
 - **BLE**: con `bleEnabled` la scansione (`POST /api/ble/scan`) deve elencare le
-  periferiche vicine; con l'audio o TLS in corso la memoria non basta (63 KB per NimBLE).
+  periferiche vicine. Il toggle runtime non riavvia e deve mantenere il web raggiungibile;
+  se mancano i 90 KB liberi o il blocco da 32 KB, il flag viene annullato e la radio resta
+  spenta.

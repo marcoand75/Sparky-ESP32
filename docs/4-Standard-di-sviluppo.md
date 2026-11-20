@@ -30,8 +30,8 @@ onClose()  → rilascia tutto (release(), stop task, close file)
 ```
 
 **Se una risorsa si prende in `onOpen`, si rilascia in `onClose`.** Non ci sono eccezioni:
-il player rilascia 22 KB di stack e la galleria 322 KB di PSRAM. Le pagine che non lo fanno
-bruciano RAM per sempre e il heap si esaurisce.
+il player rilascia 8 KB di stack, la galleria 322 KB di PSRAM e Game Boy rilascia ROM,
+framebuffer e cart RAM. Le pagine che non lo fanno bruciano memoria per sempre.
 
 ## 4.3 Il disegno
 
@@ -72,7 +72,8 @@ bruciano RAM per sempre e il heap si esaurisce.
 ## 4.5 Il web (WebService)
 
 - Ogni route è registrata in `WebService::begin()` con `server->on("/api/...", handler)`.
-- **Il web è l'unico componente sempre attivo**: non si spegne quando un'app è aperta.
+- **Il web è sempre attivo nella modalità web normale**: non si spegne quando un'app è
+  aperta. L'unica eccezione documentata è la modalità BLE-only avviata al boot.
 - Le route POST con corpo JSON **costano ~10 s** su questo WebServer (aspetta il timeout del
   body): per i comandi si preferisce la query string (`?cmd=next&arg=2`). Il corpo JSON
   funziona, ma è lento.
@@ -84,9 +85,9 @@ bruciano RAM per sempre e il heap si esaurisce.
 | Errore | Cosa succede | Regola |
 |---|---|---|
 | `portENTER_CRITICAL` su I/O lento | interrupt off per decine di ms, il loop si pianta | solo per copie brevi (Metrics); per l'SD si usa un mutex |
-| `SD_MMC::rename()` | **non funziona** su questo core: torna sempre false | si scrive il temporaneo e lo si **copia** sulla destinazione |
+| `SD_MMC::rename()` | può tornare false su questo core | provare `.tmp` + rename; se fallisce, copiare il temporaneo sulla destinazione |
 | `Serial` bloccante | senza monitor il frame va a 1,4–4 s | `Serial.setTxTimeoutMs(0)` |
-| Stack del decoder troppo piccolo | `Stack canary watchpoint triggered` | 22 KB con `mp3dec_t` statico; 20 KB non bastano |
+| Stack del decoder troppo piccolo | `Stack canary watchpoint triggered` | `mp3dec_t` statico e `MUSIC_STACK=8192`; non aumentare il task senza misurare il heap |
 | `mp3dec_t` sullo stack | 34 KB di stack, non entra nell'heap frammentato | metterlo statico |
 | Guardia heap sul **totale** | con 70 KB liberi e 31 KB contigui il BLE parte e il decoder no | guardare il **blocco più grande** |
 | `now_`/`prev_` nel canvas | il diff parziale dimentica il contenuto: scie | semantica "toccato in questo frame o nel precedente" |
@@ -100,14 +101,18 @@ bruciano RAM per sempre e il heap si esaurisce.
 | Offset JPEGDEC sommati due volte | foto spostate di (24, 134) px, metà nera | `pDraw->x/y` sono **già assoluti** (`iXOffset` incluso) |
 | Stride dell'anteprima galleria | righe lette a metà immagine successiva (rumore) | `blit565Region(..., stride_)`, 184 per `.vth`, 368 per decode |
 | Tap sui tasti di vetro dentro la pagina | il tap della stessa pressione chiude il fullscreen | le pagine ignorano i tap con `gestureY > 89` |
-| `Settings` costruita a mano dalle chiavi NVS | salva `networks: []` / `feeds: []` sopra il file | si legge sempre con `Config::load()` (l'unico che conosce le liste) |
+| `Settings` costruita a mano da NVS | sovrascrive liste e persisted state | leggere e scrivere solo tramite i gruppi `Config::loadSystem/loadWifi/loadFeeds/loadStreams` e i corrispondenti save |
 | Caratteri tipografici nei testi (`, ·, 😀) | il font 5×7 li stampa come `??` | normalizzare in ASCII prima di disegnare (`NewsScreen::toAscii`), o usare solo ASCII nei letterali |
 | `configTime()` mai chiamato | orologio fermo a `--:--` per sempre | avviare SNTP al primo `Net::connected()` e copiare l'ora nell'RTC |
+| fingers/INT CST816S usati come unici segnali di rilascio | il dito resta premuto quando il controller mantiene dati obsoleti | decodificare l'evento CST816S `Up`; usare fingers/INT solo come fallback |
+| Timeout breve del watchdog touch | una pressione ferma legittima viene tagliata | congelare il report solo dopo 5 s identici e bloccare il report ripetuto |
+| D-pad GBC trattato come pulse | il gioco non vede la direzione tenuta | separare stato held da pulse START/SELECT |
+| Rilascio GBC senza flush del save | la cart RAM modificata viene persa | salvare la cart RAM dirty prima di liberare ROM e buffer |
 
 ## 4.7 Come si verifica una modifica
 
 1. `pio run -e vocat_amoled` (build).
-2. `boot_test.py 5 10` (5 boot, ready e panic).
+2. `boot_test.py 3 10` (3 boot, ready e panic).
 3. La misura che dimostra la modifica: `/api/perf` (fps, heap), `/api/app/<id>` (stato),
    `/api/screen.bmp` (framebuffer).
 4. Se è una pagina: `tools/snap.ps1 -App <api> -Name <nome>` (PNG leggibile) o

@@ -1,5 +1,5 @@
 // Desktop robot with a rectangular color face on the Waveshare ESP32-S3-Touch-AMOLED-1.8 V2:
-// ESP32-S3, 1.8" 368x448 AMOLED (CO5300, QSPI) with CST820 touch, ES8311 audio (speaker + mic),
+// ESP32-S3, 1.8" 368x448 AMOLED (CO5300, QSPI) with CST816S touch (CST820 fallback), ES8311 audio (speaker + mic),
 // QMI8658 IMU, AXP2101 PMU, PCF85063A RTC, microSD.
 //
 //   touch + sensors + battery -> Brain (mood, reactions) -> FaceEngine (emotion graph)
@@ -167,7 +167,8 @@ struct SideButton {
   bool raw = false;          // last raw sample
   uint32_t rawChangeMs = 0;  // when the raw level last changed
   uint32_t pressStart = 0;   // when the stable press began
-  bool longSent = false;     // long press already fired for this hold
+  bool longSent = false;     // generic long press already fired for this hold
+  bool gbcHomeSent = false;  // Game Boy HOME threshold already fired for this hold
   bool veryLongSent = false; // 1.5 s press already fired for this hold
   bool active = false;       // stable press in progress
 };
@@ -682,11 +683,12 @@ struct ScreenManager {
 
 static ScreenManager screenMgr;
 
-// Debounce one side button and report a short click, a long press (>=500 ms) and a
-// very long press (>=1.5 s, used for the PWR "power off").
+// Debounce one side button and report the generic shell events plus the two
+// Game Boy-specific events: A/B for a press shorter than one second, HOME at
+// one second. The generic long threshold remains 500 ms for every other app.
 static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt, bool &longEvt,
-                           bool &veryLongEvt) {
-  shortEvt = longEvt = veryLongEvt = false;
+                           bool &veryLongEvt, bool &gbcShortEvt, bool &gbcHomeEvt) {
+  shortEvt = longEvt = veryLongEvt = gbcShortEvt = gbcHomeEvt = false;
   if (raw != b.raw) {
     b.raw = raw;
     b.rawChangeMs = now;
@@ -697,17 +699,25 @@ static void pollSideButton(SideButton &b, bool raw, uint32_t now, bool &shortEvt
     if (b.stable) {
       b.pressStart = now;
       b.longSent = false;
+      b.gbcHomeSent = false;
       b.veryLongSent = false;
       b.active = true;
     } else {
-      if (b.active && !b.longSent && (now - b.pressStart) < LAUNCHER_LONG_MS) shortEvt = true;
+      const uint32_t heldMs = now - b.pressStart;
+      if (b.active && !b.longSent && heldMs < LAUNCHER_LONG_MS) shortEvt = true;
+      if (b.active && heldMs < GBC_HOME_LONG_MS) gbcShortEvt = true;
       b.active = false;
     }
   }
-  // Long press fires once, while still held, at the threshold.
+  // Generic long press fires once, while still held, at the threshold.
   if (b.stable && b.active && !b.longSent && (now - b.pressStart) >= LAUNCHER_LONG_MS) {
     longEvt = true;
     b.longSent = true;
+  }
+  // The Game Boy page deliberately waits longer: <1 s is A/B, >=1 s is HOME.
+  if (b.stable && b.active && !b.gbcHomeSent && (now - b.pressStart) >= GBC_HOME_LONG_MS) {
+    gbcHomeEvt = true;
+    b.gbcHomeSent = true;
   }
   if (b.stable && b.active && !b.veryLongSent && (now - b.pressStart) >= 1500) {
     veryLongEvt = true;
@@ -885,7 +895,7 @@ static void appOpenMusic() { musicScreen.open(); }
 static void appCloseMusic() {
   musicScreen.close();  // stops the song
   musicScreen.release();
-  WebService::musicRelease();  // the decoder is a resource of the player: 22 KB back
+  WebService::musicRelease();  // the decoder is a resource of the player: 8 KB back
 }
 static void appUpdateMusic(const SensorState &s, uint32_t now) { musicScreen.update(s, now); }
 static void appDrawMusic(Canvas &c, uint32_t now) { musicScreen.draw(c, now); }
@@ -921,10 +931,10 @@ static bool appKeyGallery(AppKey k) {
 #endif
 
 #if GAMEBOY_ENABLE
-// The GBC concept: the page owns the whole glass (its pad sits where the button bar
-// would be) and reads the raw touch point in update(). The bar's three keys are
-// consumed but mean nothing here; the side buttons are the page's START/SELECT (or
-// A/B in its hybrid mapping). KEY_BACK is NOT consumed: the long press is the exit.
+// The GBC page owns the whole glass (its pad sits where the button bar would be)
+// and reads the raw touch point in update(). The glass-third keys are consumed
+// but mean nothing while a game is running. BOOT/PWR are A/B; a one-second
+// hold is handled by the shell as HOME and is not consumed here.
 static bool appActiveGbc() { return gbcScreen.active(); }
 static void appOpenGbc() { gbcScreen.open(); }
 static void appCloseGbc() { gbcScreen.close(); }
@@ -933,7 +943,7 @@ static void appDrawGbc(Canvas &c, uint32_t now) { gbcScreen.draw(c, now); }
 static bool appKeyGbc(AppKey k) {
   // Long press is the shell's "home"; do NOT consume it here.
   if (k == KEY_BACK) return false;
-  // Side buttons map to START (BOOT) / SELECT (PWR) regardless of browsing/playing.
+  // BOOT/PWR are the physical A/B buttons while the Game Boy page is active.
   if (k == KEY_UP) {
     gbcScreen.sideButton(true);
     return true;
@@ -1541,7 +1551,7 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   streamScreen.begin();  // the cameras are read from /streams.json when the page opens
 #endif
   // The player is wired here; the decoder task is created on the first play, not at boot:
-  // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
+  // it costs 8 KB of internal RAM and the player is not always open (see musicTask).
   Serial.printf("heap: %u after audio\n", (unsigned)ESP.getFreeHeap());
   WebService::attach(&player, &listener);
   // BLE last: NimBLE takes internal RAM for the controller, and it must not compete
@@ -1777,23 +1787,38 @@ void loop() {
   }
 
   // ---- physical side buttons ------------------------------------------------------
-  // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). Each yields a
-  // short click and a long press (>= LAUNCHER_LONG_MS), mapped per screen below.
+  // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). The generic
+  // events keep their 500 ms threshold; the Game Boy page uses its own pair:
+  // <1 s = A/B, >=1 s = HOME.
   bool bootShort = false, bootLong = false, bootVery = false;
   bool pwrShort = false, pwrLong = false, pwrVery = false;
-  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery);
-  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong, pwrVery);
+  bool bootGbcShort = false, bootGbcHome = false;
+  bool pwrGbcShort = false, pwrGbcHome = false;
+  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery,
+                 bootGbcShort, bootGbcHome);
+  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong, pwrVery,
+                 pwrGbcShort, pwrGbcHome);
   // The buttons injected by the web join the hardware ones: an injected press is
   // indistinguishable from a real one for everything below.
   {
     bool injLong = false;
     if (sensors.takeInjected(true, injLong)) {
-      if (injLong) bootLong = true;
-      else bootShort = true;
+      if (injLong) {
+        bootLong = true;
+        bootGbcHome = true;
+      } else {
+        bootShort = true;
+        bootGbcShort = true;
+      }
     }
     if (sensors.takeInjected(false, injLong)) {
-      if (injLong) pwrLong = true;
-      else pwrShort = true;
+      if (injLong) {
+        pwrLong = true;
+        pwrGbcHome = true;
+      } else {
+        pwrShort = true;
+        pwrGbcShort = true;
+      }
     }
   }
   // ---- the answer of the assistant: a touch or any button stops it ---------------
@@ -1807,7 +1832,8 @@ void loop() {
     bool touchEvent = (touchNow && !gPttWasTouching) || s.gesture == G_TAP || s.gesture == G_STROKE ||
                       s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN;
     gPttWasTouching = touchNow;
-    bool buttonEvent = bootShort || bootLong || bootVery || pwrShort || pwrLong || pwrVery;
+    bool buttonEvent = bootShort || bootLong || bootVery || pwrShort || pwrLong || pwrVery ||
+                       bootGbcShort || bootGbcHome || pwrGbcShort || pwrGbcHome;
     if (touchEvent || buttonEvent) {
       gPttPhase = PTT_IDLE;
       // The order matters: the stream stops first (no more audio arrives), then the
@@ -1818,6 +1844,7 @@ void loop() {
       answerCancelled = true;   // this press must not also start a new recording
       Serial.println("voice: the answer was cancelled");
       bootShort = bootLong = bootVery = pwrShort = pwrLong = pwrVery = false;
+      bootGbcShort = bootGbcHome = pwrGbcShort = pwrGbcHome = false;
     } else if (gPttPhase == PTT_ANSWER && !player.playing() && !WebService::voiceBusy() && (uint32_t)(now - gPttT0) > 400) {
       // The answer has been read AND the voice task is done: the balloon ends by itself
       // (its own duration). Waiting for !voiceBusy() avoids starting a new recording while
@@ -1847,7 +1874,8 @@ void loop() {
       motion = fabsf(mag - 1.0f) > 1.0f;
     }
     bool wake = (now - screenMgr.offAt) > 600 &&
-                (bootShort || bootLong || pwrShort || pwrLong || pwrVery || motion);
+                (bootShort || bootLong || pwrShort || pwrLong || pwrVery ||
+                 bootGbcShort || bootGbcHome || pwrGbcShort || pwrGbcHome || motion);
     if (wake) screenMgr.wake(now, motion ? "moved" : "button");
     screenMgr.update(now, s);
     talk.update(now);  // keep a conversation alive behind a dark screen
@@ -1866,7 +1894,9 @@ void loop() {
   // ---- power management: idle -> low power -> screen off ---------------------------
   // "Activity" is a real input (a touch, a side button) or a conversation in progress: a
   // page left open is not activity, or the glass would never dim while browsing.
-  if (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery) screenMgr.noteActivity(now);
+  if (s.touching || bootShort || bootLong || pwrShort || pwrLong || pwrVery ||
+      bootGbcShort || bootGbcHome || pwrGbcShort || pwrGbcHome)
+    screenMgr.noteActivity(now);
   if (talk.active()) screenMgr.noteActivity(now);
   screenMgr.update(now, s);  // idle transitions (low power, screen off) + backlight
 
@@ -1883,8 +1913,15 @@ void loop() {
   }
 
   // One model for every screen: a long press (either button) is "home": it opens the
-  // launcher from the face and closes whatever is open. A short press moves the cursor.
-  bool backHome = (bootLong || pwrLong);
+  // launcher from the face and closes whatever is open. The Game Boy is the one
+  // deliberate exception: BOOT/PWR are A/B below one second and HOME at one second.
+  const bool gbcAppActive = app && app->id == APP_GBC;
+  static uint32_t gbcPwrHomePressStart = 0;
+  if (gbcAppActive && pwrGbcHome && gPwrBtn.active)
+    gbcPwrHomePressStart = gPwrBtn.pressStart;
+  if (!gPwrBtn.active) gbcPwrHomePressStart = 0;
+
+  bool backHome = gbcAppActive ? (bootGbcHome || pwrGbcHome) : (bootLong || pwrLong);
   if (backHome) {
     // The app sees BACK first: a page with a sub-state of its own may want to consume
     // it. The standard applies to the apps that let it through.
@@ -1904,8 +1941,11 @@ void loop() {
     }
   }
   // PWR held >= 1.5 s = software power off (display off), on any screen.
-  // (The hardware also cuts power at ~6 s; this is the earlier software action.)
-  if (pwrVery) {
+  // In the Game Boy, however, the one-second PWR press already means HOME: the same
+  // hold must not also switch the display off half a second later.
+  const bool pwrVeryWasGbcHome = gbcPwrHomePressStart != 0 &&
+                                 gbcPwrHomePressStart == gPwrBtn.pressStart;
+  if (pwrVery && !pwrVeryWasGbcHome) {
     screenMgr.sleep(now, "PWR 1.5s");
     Metrics::log("button", "pwr very long: screen off");
   }
@@ -1914,8 +1954,13 @@ void loop() {
   // volume in the player, zoom in the gallery, cursor everywhere else. The app decides
   // what the step means (AppKey::KEY_UP / KEY_DOWN), the shell only routes it.
   if (app) {
-    if (bootShort) app->onKey(KEY_UP);
-    else if (pwrShort) app->onKey(KEY_DOWN);
+    if (gbcAppActive) {
+      if (bootGbcShort) app->onKey(KEY_UP);       // BOOT = A
+      else if (pwrGbcShort) app->onKey(KEY_DOWN); // PWR  = B
+    } else {
+      if (bootShort) app->onKey(KEY_UP);
+      else if (pwrShort) app->onKey(KEY_DOWN);
+    }
   } else if (bootShort) {
     // The face: the left button turns the screen off (it is the "power" of the glass).
     screenMgr.sleep(now, "button");
@@ -1973,7 +2018,11 @@ void loop() {
   // then back down" on the left button.
   TouchButton btn = BTN_NONE;
   static bool btnLatch = false;
-  if (s.touching) btn = Touch::hitButton((int16_t)Canvas::toPxX(s.touchX), (int16_t)Canvas::toPxY(s.touchY));
+  // Il Game Boy disegna il proprio D-pad nella fascia inferiore, dove il guscio
+  // normalmente riconosce i tre pulsanti di vetro. Lasciare entrambi i
+  // percorsi farebbe conflitti: il DOWN centrale aprirebbe anche la ROM (A).
+  if (s.touching && !gbcAppActive)
+    btn = Touch::hitButton((int16_t)Canvas::toPxX(s.touchX), (int16_t)Canvas::toPxY(s.touchY));
   if (!s.touching) btnLatch = false;
   bool pressed = (btn != BTN_NONE && !btnLatch);
   if (pressed) {

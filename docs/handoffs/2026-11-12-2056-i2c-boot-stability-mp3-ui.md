@@ -1,5 +1,11 @@
 # Handoff — ESP32 "vocat-eyes-amoled": stabilità I2C, player MP3, UI reattiva
 
+> **Snapshot storico — superseded (2026-11-20).** Questo handoff conserva lo stato della
+> passata del 12/11/2026. Per l'architettura, l'hardware, le API, la configurazione e i
+> limiti correnti usare [`../1-Architettura.md`](../1-Architettura.md),
+> [`../2-Hardware.md`](../2-Hardware.md), [`../5-API-HTTP.md`](../5-API-HTTP.md) e
+> [`../8-Limiti-e-aperto.md`](../8-Limiti-e-aperto.md).
+
 ## Goal
 L'utente vuole (in ordine di priorità):
 1. **Nessun crash / boot stabile** del firmware Waveshare ESP32-S3-Touch-AMOLED-1.8 V2.

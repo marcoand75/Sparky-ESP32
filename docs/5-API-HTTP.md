@@ -1,8 +1,10 @@
 # 5. API HTTP
 
-Base: `http://<ip>/` (default `192.168.100.59`). Il server è **sempre attivo** (anche a
-schermo spento e con un'app aperta). Risponde in JSON, `Connection: close`, un client per
-volta. Le route sono registrate in `WebService::begin()` (`src/web/WebService.cpp`).
+Base: `http://<ip>/` (default `192.168.100.79`). Nella modalità web normale il server è
+**sempre attivo** (anche a schermo spento e con un'app aperta). L'unica eccezione è la
+modalità BLE esclusiva selezionata al boot: in quel caso il web non viene avviato.
+Risponde in JSON, `Connection: close`, un client per volta. Le route sono registrate in
+`WebService::begin()` (`src/web/WebService.cpp`).
 
 **Nota importante**: le POST con corpo JSON costano ~10 s su questo WebServer (aspetta il
 timeout del body). Dove esiste, si preferisce la **query string**: il corpo JSON funziona ma
@@ -13,6 +15,8 @@ timeout del body). Dove esiste, si preferisce la **query string**: il corpo JSON
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/info` | GET | `device, fw, uptime, heapKb, heapMinKb, psramKb, rtcValid, time, netOk, ip, rssi, ssid, sdTotalMb, sdUsedMb, screenOn, batteryValid, batteryPct, batteryMv, charging, imuValid, micLevel` |
+| `/api/serial` | GET | stato della console USB CDC e della porta seriale |
+| `/api/pmu` | GET | registri AXP2101 `0x00..0x3F` in esadecimale |
 | `/api/perf` | GET | `ok, perf, heap, heapMin, largest, psram, psramLargest` — la misura delle prestazioni (fps, per-stadio, heap, blocco più grande) |
 | `/api/stats` | GET | `uptime, heap, rssi, ip, sd, lines, types` (i contatori di `Metrics`) |
 | `/api/stats/export` | GET | il CSV dei metrics |
@@ -33,11 +37,12 @@ GET /api/perf
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/net` | GET | `state, connected, ssid, ip, rssi, attempts, maxAttempts, saved…` |
-| `/api/net/retry` | POST | riprova dopo un `FAILED` |
-| `/api/net/forget` | POST | dimentica la rete e torna a `IDLE` |
-| `/api/wifi/scan` | GET | avvia la scansione; GET di nuovo per `done,busy,nets[{ssid,rssi,open}]` |
+| `/api/net/retry` | GET/POST | riprova dopo un `FAILED` |
+| `/api/net/forget` | GET/POST | dimentica la rete e torna a `IDLE` |
+| `/api/wifi/scan` | GET/POST | avvia la scansione; GET di nuovo per `done,busy,nets[{ssid,rssi,open}]` |
 | `/api/wifi/saved` | GET | le reti salvate |
-| `/api/wifi/connect` | POST | `{"ssid":"...","pass":"..."}` |
+| `/api/wifi/connect` | POST | `{"ssid":"...","pass":"..."}` — connette e salva |
+| `/api/wifi/save` | POST | salva una rete senza cambiare la connessione corrente |
 | `/api/wifi/forget` | POST | dimentica una rete salvata (`?i=<indice>`) |
 
 Gli stati: `IDLE`, `SCANNING`, `CONNECTING`, `CONNECTED`, `FAILED` (vedi `6-Rete.md`).
@@ -47,21 +52,23 @@ Gli stati: `IDLE`, `SCANNING`, `CONNECTING`, `CONNECTED`, `FAILED` (vedi `6-Rete
 Schema unico:
 
 ```
-GET  /api/app            -> [ {id,title,api,hidden,active,state}, … ]  (8 app)
+GET  /api/app            -> [ {id,title,api,hidden,active,state}, … ]  (13 app)
 GET  /api/apps           -> lo stesso (alias)
 GET  /api/app/<id>       -> {ok,id,title,api,active,state, …campi dell'app}
 POST /api/app/<id>       -> {ok,app,action,used,state}
 ```
 
-- `<id>`: `launcher, music, gallery, info, settings, assistant, diag, wifi`.
+- `<id>`: `launcher`, `music`, `gallery`, `gbc`, `news`, `stream`, `info`, `settings`,
+  `assistant`, `diag`, `bruce`, `ble`, `wifi`.
 - `state`: la parola che dice cosa fa la pagina — `closed`, `playing`, `paused`, `stopped`,
   `slideshow`, `photo`, `busy`, `idle`, `launcher`, `setup`, `open`.
-- **`POST /api/app/<id>` su un'app già attiva non fa nulla** (idempotente): chiudere e
-  riaprire il player fermava il brano e rilasciava il decoder.
-- POST: `action|cmd|key` (sinonimi) + `arg` (quanti passi, 1..20).
-  - `open`, `close`, `back|home` → il guscio (apre/chiude).
-  - `left|prev`, `right|next`, `up|down`, `ok|play|pause|toggle`, `confirm` → il tasto.
-- La query string è la via rapida: `POST /api/app/music?cmd=next&arg=2`.
+- Una POST senza corpo equivale a `action=open`. `close`, `back` e `home` sono gestiti dal
+  guscio; gli altri verbi (`left|prev`, `right|next`, `up|down`,
+  `ok|play|pause|toggle|confirm|less|more|vol-|vol+|inc|dec`) aprono l'app richiesta se
+  necessario e poi le inviano il tasto corrispondente.
+- I parametri `action`, `cmd` e `key` sono sinonimi; `arg` indica quanti passi eseguire
+  (1..20, default 1). La query string è la via rapida:
+  `POST /api/app/music?cmd=next&arg=2`.
 
 ```json
 POST /api/app/music?cmd=ok
@@ -71,7 +78,21 @@ POST /api/app/music?cmd=ok
 
 Campi per app: `music` → `playing, paused, index, count, track, volume`;
 `gallery` → `index, count, slideshow`; `assistant` → `busy, hearing`;
-`settings` → `volume, brightness, mp3Volume, voice`.
+`settings` → `volume, brightness, mp3Volume, voice`; `gbc` usa lo stato generico
+`open|closed`.
+
+### Game Boy
+
+```powershell
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?action=open" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc" -Method Get
+Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=64&y=80" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=short" -Method Post
+```
+
+Le coordinate del tap sono in face unit. BOOT breve = A, PWR breve = B; una pressione
+lunga di almeno 1000 ms su BOOT o PWR torna alla home. Le ROM sono cercate nella SD in
+`/sparky/gbc`; i save sono scritti su LittleFS in `/sparky/gbc/<title>.sav`.
 
 ## 5.4 Schermo e input
 
@@ -89,29 +110,27 @@ si analizza con `tools/shot.py`). `/api/screen.vlq` costruisce il frame in PSRAM
 Il tap accetta valori float e viene rifiutato (400) solo fuori dal pannello: prima la
 validazione era in pixel e la metà alta del vetro non era iniettabile.
 
-## 5.5 Config e livelli
+## 5.5 Config, liste e livelli
 
 | Route | Metodo | Cosa |
 |---|---|---|
-| `/api/config` | GET | il `/config.json` completo: scalari **+ `networks` + `wifiLast` + `feeds`** |
-| `/api/config` | POST | il documento intero: valida, salva su SD (+ cache NVS) e **riapplica subito** (volume, luminosità, voce, reti, feed) |
-| `/api/levels` | POST | `{"volume":n,"brightness":n,"mp3Volume":n,"voice":"Puck"}` — la via veloce per i cursori |
-| `/api/settings` | GET/POST | alias di `/api/config` (il POST accetta anche un sottoinsieme) |
+| `/api/config` | GET | export JSON read-only dei valori correnti; non contiene password |
+| `/api/config` | POST | **disabilitato**, risponde 410 `whole-document config writes are disabled` |
+| `/api/settings` | GET/POST | soli scalari e switch di sistema; il POST applica subito |
+| `/api/levels` | POST | `{"volume":n,"brightness":n,"mp3Volume":n,"voice":"Puck"}` — via veloce per i cursori |
+| `/api/wifi/saved` | GET | reti salvate, senza password |
+| `/api/wifi/connect` | POST | connette a una rete e salva la coppia SSID/password |
+| `/api/wifi/forget` | POST | rimuove una rete salvata (`?i=<indice>`) |
+| `/api/news` | GET/POST | articoli correnti / richiesta di aggiornamento |
+| `/api/news/sources` | GET/POST | elenco e salvataggio dei feed in `/feeds.json` |
+| `/api/streams` | GET | stream configurati, senza password |
+| `/api/streams/save` | POST | aggiunge o modifica una voce di `/streams.json` |
+| `/api/streams/delete` | POST | elimina una voce |
 
-Il POST di `/api/config` passa da `Config::fromJson` (clamp inclusi) e poi dall'`apply` del
-guscio: `Net::reloadFromSettings()` confronta la lista reti con quella viva e riparte solo
-se è cambiata (un cambio di volume non stacca il Wi-Fi). Le chiavi che arrivano senza le
-liste **non** le azzerano: `networks`/`feeds` assenti significano "lascia com'è".
-
-### Le due schede del web
-
-- **News**: una sorgente per riga (`Nome | URL`), con anteprima dei titoli presa da
-  `/api/news`.
-- **Config**: editor del documento JSON intero, con "Salva e applica". È il modo per
-  aggiungere una rete Wi-Fi o un feed da un PC senza toccare la scheda SD.
-
-Chiavi: `volume, brightness, voice, talkEnd, mp3Volume, wakeWord, sounds, autonomous,
-imuEnabled, audioEnabled, csvLog, bleEnabled`.
+La persistenza è divisa in quattro file: `/system.json`, `/wifi.json`, `/feeds.json` e
+`/streams.json`. `/api/config` è solo un export di compatibilità; le scritture sono
+typed e scoped, così una scheda web obsoleta non può sovrascrivere un intero documento.
+Le password Wi-Fi e stream non vengono mai restituite nelle risposte JSON.
 
 ## 5.6 Lettore MP3 e audio
 
@@ -127,6 +146,7 @@ imuEnabled, audioEnabled, csvLog, bleEnabled`.
 | `/api/audio/delete` | POST | `{"name":"…"}` |
 | `/api/audio/cover` | GET | `?name=…` — la copertina di un brano |
 | `/api/audio/status` | GET | `state, pct, name` del lettore di clip |
+| `/api/audio` | POST | upload multipart di un WAV PCM (8/16/24/32 bit) in `/sparky/audio` |
 | `/api/photos` | GET | la lista delle foto (`/sparky/photos`) |
 | `/api/photos/list` | GET | lo stesso |
 | `/api/photos/show` | POST | `?path=…` apre la galleria su quella foto |
@@ -136,11 +156,12 @@ imuEnabled, audioEnabled, csvLog, bleEnabled`.
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/assistant` | GET | `geminiConfigured, geminiKey, geminiActive, geminiConnected, activeId, profiles` |
-| `/api/assistant/models` | POST | `{"base":"https://…","what":"models\|profiles"}` — valida il server |
-| `/api/assistant/voicebox` | POST | `{"base":"…","what":"profiles\|models"}` |
-| `/api/assistant/verify` | POST | prova la chiave/il server |
+| `/api/assistant` | POST | salva chiave Gemini, profili e `activeId` |
+| `/api/assistant/models` | POST | `{"url":"https://…","key":"…","path":"/v1/models"}` — catalogo OpenAI/Google |
+| `/api/assistant/voicebox` | POST | `{"base":"https://…","what":"profiles\|models"}` |
+| `/api/assistant/verify` | POST | `{"url":"…","key":"…","path":"…"}` — prova server e credenziali |
 | `/api/assistant/start` / `stop` | POST | avvia/ferma l'assistente |
-| `/api/chat` | POST | `?text=` (o `{"text":…}`) — una domanda all'LLM |
+| `/api/chat` | GET/POST | `?text=` (o `{"text":…}`) — una domanda all'LLM |
 | `/api/chat/status` | GET | `busy, seq, ok, reply, error, assistant` |
 | `/api/chat/profile` | GET | il profilo attivo |
 | `/api/voice/tts` | POST | `?text=` — sintesi vocale |
@@ -173,6 +194,7 @@ dall'istante in cui parte il primo campione, non dall'inizio della frase.
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/stream` | GET | `state, url, reason, frames, bytes, fps, w, h, push, audio, audioBytes` |
+| `/api/stream/play` | POST | `?i=N`: apre la Camera sul vetro e avvia lo stream N di `/streams.json` |
 | `/api/stream/open` | POST | `?url=http://…` (o `{"url":…}`) — MJPEG pull |
 | `/api/stream/close` | POST | chiude |
 | `/api/stream/audio` | POST | `?url=` — audio PCM16 16 kHz mono |
@@ -199,21 +221,28 @@ un **singolo JPEG** non è uno stream: il parser MJPEG non riceve frame (è il c
 | Route | Metodo | Cosa |
 |---|---|---|
 | `/api/ble` | GET | `started, state, connected, address, heapBefore, heapAfter, free` |
-| `/api/ble/toggle` | POST | accende/spegne (guard heap) |
-| `/api/ble/scan` | POST | `?ms=5000` |
-| `/api/ble/inspect` | POST | `?addr=…` |
+| `/api/ble/toggle` | POST | accende/spegne a runtime; non riavvia il device |
+| `/api/ble/scan` | GET/POST | `?ms=5000` (massimo 15 s) |
+| `/api/ble/inspect` | GET/POST | `?addr=…` |
 
-Il BLE è **OFF di default** e ha un guard sul blocco contiguo (≥60 KB): con il Wi‑Fi attivo
-non c'è spazio (vedi i limiti).
+L'avvio runtime è consentito solo con almeno **90 KB** di heap interno libero e un blocco
+contiguo di **32 KB**. Se il guard fallisce, il flag viene annullato e la radio resta spenta;
+il web continua a rispondere. La risposta di successo include
+`"started":true,"rebooting":false`. Al boot, invece, `bleEnabled=true` seleziona la modalità
+BLE esclusiva con web disattivato: sono due percorsi distinti.
 
 ## 5.11 Codici di risposta
 
 | Codice | Quando |
 |---|---|
-| 200 | ok |
+| 200 | ok (le operazioni che falliscono possono comunque restituire 200 con `ok:false`) |
 | 400 | JSON mancante/malformato, parametro assente, azione sconosciuta |
-| 404 | app o percorso inesistente |
-| 503 | il servizio richiesto non è pronto (es. sensori assenti) |
+| 404 | app, percorso o risorsa inesistente |
+| 409 | lista piena o conflitto di stato |
+| 410 | API monolitica disabilitata (`POST /api/config`) |
+| 415 | formato audio non supportato |
+| 500 | allocazione, persistenza o upload falliti |
+| 503 | servizio non pronto: SD non montata, framebuffer o sensori assenti |
 
 Il corpo degli errori è `{"ok":false,"error":"…"}`.
 
@@ -300,5 +329,3 @@ storico costa ~1,5 s invece di 7,6 s. Senza `hours` risponde il JSON di sessione
 
 `GET /api/pmu` → i registri 0x00..0x3F dell'AXP2101 in esadecimale. È lo strumento che ha
 permesso di correggere la mappa dei registri della batteria.
-
-| `/api/stream/play` | POST | `?i=N`: apre la pagina Camera sul vetro e avvia lo stream N (URL in `streams` di `/config.json`) |

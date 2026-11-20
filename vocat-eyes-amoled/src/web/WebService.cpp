@@ -1977,7 +1977,7 @@ static void handleApiSettingsPost() {
 
 // Fast path for the levels only (face volume, brightness, MP3 volume): the values are
 // applied to the running firmware immediately, then persisted once through Config
-// (NVS + /config.json), without reading and re-applying everything.
+// (/system.json), without reading and re-applying everything.
 // The sliders of the top bar use this on every change (the page debounces).
 static void handleApiLevels() {
   NetActivity::wifi();
@@ -2256,7 +2256,7 @@ static void stopMusicTask() {
   if (player_) player_->clear();
   // The MP3 had its own volume: the face gets the codec back.
   if (codec_) codec_->setVolume(readSettings().volume);
-  // Nothing plays now: the decoder's 22 KB of stack are not needed any more, and the TLS
+  // Nothing plays now: the decoder's 8 KB of stack are not needed any more, and the TLS
   // of the news needs that room (with the task resident a refresh failed with
   // "memoria bassa"). The next play creates it again.
   if (!gMusicName[0]) musicReleaseTask();
@@ -3463,7 +3463,7 @@ void WebService::musicWarm() {
 }
 
 // The decoder is a resource of the player: the app releases it when it closes, so the
-// 22 KB of stack go back to the heap for whoever needs them next (the TLS, the photos).
+// 8 KB of stack go back to the heap for whoever needs them next (the TLS, the photos).
 void WebService::musicRelease() {
   musicReleaseTask();
 }
@@ -3508,7 +3508,7 @@ static void reapIdleTasks(uint32_t now) {
 
 static void voiceTaskStart() {
   if (gVoiceTask) return;
-  // The assistant needs the room the decoder holds: 22 KB of stack here and ~25 KB for the
+  // The assistant needs the room the decoder holds: 8 KB of stack here and ~25 KB for the
   // TLS do not fit in what is left (57 KB free, 30 KB in one block). The music stops for
   // the conversation — like a telephone ducking the music — and the decoder is recreated on
   // the next play (the stack is sized so that it fits in the fragmented heap too).

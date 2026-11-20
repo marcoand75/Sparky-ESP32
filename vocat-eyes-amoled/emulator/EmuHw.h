@@ -35,7 +35,7 @@ struct EmuHw {
   int analogIn[EMU_PINS] = {0};
   EmuPwm pwm[EMU_PINS];
 
-  // CST820 touch, in screen pixels
+  // CST816S/CST820 touch, in screen pixels
   bool touchDown = false;
   int touchX = 184, touchY = 224;
 

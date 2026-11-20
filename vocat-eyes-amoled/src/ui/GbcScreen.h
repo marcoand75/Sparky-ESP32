@@ -2,22 +2,24 @@
 //
 // Layout (portrait 368x448):
 //   [y=0 .. 331]   emulated 160×144 LCD stretched full width (full-bleed)
-//   [y=0 .. 165]   metà ALTA: hold ≥300 ms = skip 3× (fast forward)
-//   [y=166 .. 330] metà BASSA: tap = tasto A (centro)
-//   [y=10 .. 60]   START pill top-left, SELECT pill top-right, semi-transparent,
-//                  OVER the emulated screen
+//                  split into four touch zones:
+//                    top-left    = hold 3x speed
+//                    top-right   = hold 6x speed
+//                    bottom-left = A
+//                    bottom-right= B
+//   [y=8 .. 66]    START top-left, SELECT top-right, over the emulated screen
 //   [y=331]        thin separator line
-//   [y=370 .. 440] D-pad row: 4 rounded rects [←][↑][↓][→], fills space below
+//   [y=342 .. 444] four-direction D-pad: wide LEFT/RIGHT, stacked UP/DOWN
 //
 // Control mapping:
-//   Physical BOOT short press = A     (confirm / action in-game)
-//   Physical PWR  short press = B     (back / cancel in browsing; map in game)
-//   Tap lower half of screen          = tasto A (centro)
-//   Hold upper half of screen ≥300 ms = skip 3× (fast forward)
-//   Touch START pill                  = START (immediate game button)
-//   Touch SELECT pill                 = hold ≥1 s to return to ROM list
-//   D-pad touch (bottom row)          = direction keys
-//   Long press BOOT/PWR               = close page (shell home)
+//   Physical BOOT short press (<1 s) = A
+//   Physical PWR  short press (<1 s) = B
+//   Physical BOOT/PWR hold >=1 s    = return to the shell home page
+//   Touch START pill                 = game START (immediate)
+//   Touch SELECT pill                = game SELECT; hold >=1 s returns to ROM list
+//   Touch D-pad                      = direction keys
+//   Touch top-left / top-right       = temporary 3x / 6x fast-forward
+//   Touch bottom-left / bottom-right = A / B
 //
 // Save state persists in LittleFS under /sparky/gbc/<title>.sav.
 #ifndef UI_GBCSCREEN_H
@@ -79,9 +81,9 @@ class GbcScreen {
   // ---- drawing ---------------------------------------------------------------
   void drawChassis(Canvas &c);
   void drawPanel(Canvas &c, uint32_t now);
+  void drawGameControls(Canvas &c, uint32_t now);
   void drawPad(Canvas &c);
   void drawStartSel(Canvas &c, uint32_t now);
-  void drawHints(Canvas &c);
   void drawSelector(Canvas &c, uint32_t now);
   void drawLoading(Canvas &c, uint32_t now);
 
@@ -89,11 +91,11 @@ class GbcScreen {
   struct TouchState {
     bool up = false, down = false, left = false, right = false;
     bool start = false, select = false;
-    bool center = false;   // tap in metà BASSA dello schermo emulato = tasto A
-    bool top = false;      // tocco in metà ALTA dello schermo emulato = hold per skip 3×
+    bool speed3 = false, speed6 = false;
+    bool a = false, b = false;
   };
   TouchState sampleTouch(const SensorState &s) const;
-  void pushSideButton(bool pressed);
+  void pushSideButton(bool boot);
 
   // ---- state -----------------------------------------------------------------
   static constexpr int kMaxRomEntries = 16;
@@ -116,15 +118,12 @@ class GbcScreen {
   TouchState held_;
   int8_t navDir_ = 0;
   uint32_t navNextMs_ = 0;
+  // Physical BOOT/PWR generate a short A/B pulse. Touch buttons are held in
+  // held_ for exactly as long as the finger stays on the glass.
   uint32_t aFlash_ = 0, bFlash_ = 0;
-  uint32_t startFlash_ = 0, selectFlash_ = 0;
-  bool startHeld_ = false, startFired_ = false;
   bool selectHeld_ = false, selectFired_ = false;
-  uint32_t startPressMs_ = 0, selectPressMs_ = 0;
-  uint32_t topPressMs_ = 0;          // tocco metà alta schermo: inizio hold
-  bool topHeld_ = false, topFired_ = false;
-  bool centerHeld_ = false, centerFired_ = false;
-  bool fastSkip_ = false;            // 3x emulation while centre held
+  uint32_t selectPressMs_ = 0;
+  uint8_t speedMultiplier_ = 1;       // 1x normally, 3x/6x while its zone is held
 };
 
 extern GbcScreen gbcScreen;

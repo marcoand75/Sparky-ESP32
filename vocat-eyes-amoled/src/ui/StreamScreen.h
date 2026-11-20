@@ -1,4 +1,4 @@
-// The camera page: the streams saved in /config.json ("streams": [{name, url, user, pass}]).
+// The camera page: the streams saved in /streams.json ([{name, url, user, pass}]).
 // Selecting one opens it full screen; a touch or a button stops it and brings the list
 // back. The decoding happens in CameraStream's task, so this class only lists and blits.
 #ifndef UI_STREAMSCREEN_H

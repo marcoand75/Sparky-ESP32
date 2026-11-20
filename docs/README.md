@@ -1,8 +1,8 @@
 # Sparky — documentazione
 
 Firmware del robot **Sparky**: ESP32-S3, pannello AMOLED 1.8" 368×448, voce (Gemini o
-LM Studio), lettore MP3, galleria foto, assistente, diagnostica. Una faccia (gli occhi)
-come schermata a riposo e una sola app alla volta sopra.
+LM Studio), lettore MP3, galleria foto, emulatore Game Boy, assistente e diagnostica. Una
+faccia (gli occhi) come schermata a riposo e una sola app alla volta sopra.
 
 Questa cartella è la documentazione "vera": ogni numero è stato misurato sul device o letto
 dal codice, non ricavato a memoria.
@@ -20,7 +20,7 @@ dal codice, non ricavato a memoria.
 
 ## Avvio rapido
 
-L'IP è **DHCP**: i comandi qui sotto usano `192.168.100.59`, ma l'indirizzo può cambiare
+L'IP è **DHCP**: i comandi qui sotto usano `192.168.100.79`, ma l'indirizzo può cambiare
 (è successo: `.59` → `.73`). Si legge dalla pagina **Informazioni**, dal comando seriale
 `net` (`net: connected ssid '…' ip …`) o dalla risposta di `/api/info`. Per un indirizzo
 stabile conviene una prenotazione DHCP sul router.
@@ -30,14 +30,14 @@ stabile conviene una prenotazione DHCP sul router.
 cd E:\PWA\AIesp32\vocat-eyes-amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
 
-# 5 boot di fila, con panic/ready verificati
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 5 10
+# 3 boot di fila, con panic/ready verificati
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 3 10
 
 # prestazioni e heap senza aprire il monitor seriale
-Invoke-RestMethod http://192.168.100.59/api/perf
+Invoke-RestMethod http://192.168.100.79/api/perf
 
 # tutte le API in una volta (l'IP è un argomento)
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.59
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.79
 ```
 
 ## Controllo remoto dal browser
@@ -48,13 +48,14 @@ reale, i tre tasti di vetro, i due tasti fisici (brevi e lunghi) e il pannello c
 uptime/heap/rete/ora. Parte **disconnessa**: niente viene interrogato finché non si preme
 **Start**, e **Stop** ferma tutto. Dettagli in `7-Testing.md` e `5-API-HTTP.md`.
 
-## Un solo file di configurazione
+## Quattro file di configurazione
 
-Tutti i settaggi — volumi, luminosità, voce, reti Wi-Fi **e sorgenti delle news** — stanno
-in `/config.json` nella root della SD (formato in `1-Architettura.md` §1.10). Si modificano
-in tre modi equivalenti: dalla pagina **Config** del web (editor JSON con "Salva e
-applica"), dalla scheda **News** (una sorgente per riga) o con un editor di testo sulla
-scheda. `vocat_settings.ini` del vecchio firmware non esiste più.
+La configurazione canonica è sulla SD e divisa per gruppo: `/system.json` (volumi,
+luminosità, voce e switch), `/wifi.json` (reti salvate), `/feeds.json` (news) e
+`/streams.json` (camera). Ogni pagina scrive solo il proprio file; il vecchio
+`/config.json` viene migrato al primo avvio utile e non è più la copia canonica.
+`vocat_settings.ini` del vecchio firmware non esiste più. Formato e limiti in
+`1-Architettura.md` §1.10.
 
 La connessione Wi-Fi usa la **rete usata per ultima** e, se non risponde, prova le altre in
 ciclo finché una si connette.
@@ -65,8 +66,8 @@ ciclo finché una si connette.
 1. **Il guscio non è un'app.** La faccia possiede framebuffer, loop, input, launcher, HUD e
    il servizio vocale; le app sono pagine che entrano ed escono sopra.
 2. **Una sola app per volta**, con `onOpen`/`onClose` espliciti: la risorsa si prende
-   all'apertura e si rilascia alla chiusura (il player libera 22 KB di stack, la galleria
-   322 KB di PSRAM).
+   all'apertura e si rilascia alla chiusura (il player libera 8 KB di stack, la galleria
+   322 KB di PSRAM, Game Boy ROM e buffer).
 3. **Il framebuffer è in PSRAM** (368×448×2 = 322 KB), la RAM interna (327 KB) è per gli
    stack, il Wi‑Fi e il TLS: ogni KB conta e si misura.
 4. **Il vetro si scrive a tile**: 16×19 tile da 24 px, il push manda solo le righe sporche.
@@ -85,4 +86,5 @@ ciclo finché una si connette.
 | la pagina di controllo remoto | `kControlPage` in fondo a `src/web/WebService.cpp` |
 | la rete | `src/net/Net.{h,cpp}` |
 | l'audio | `src/audio/Player.*`, `src/web/WebService.cpp` (il task `music`) |
+| l'emulatore Game Boy | `src/ui/GbcScreen.*`, `src/emulator/peanut_gb.h` |
 | i pin | `vocat-eyes-amoled/Config.h` (non in `src/`) |

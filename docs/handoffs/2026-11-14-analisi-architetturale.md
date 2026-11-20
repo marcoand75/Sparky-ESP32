@@ -1,5 +1,11 @@
 # Analisi architetturale e piano di ristrutturazione
 
+> **Snapshot storico — superseded (2026-11-20).** Il piano descrive lo stato del
+> 14/11/2026 e non è il contratto vigente del firmware. La documentazione corrente è in
+> [`../1-Architettura.md`](../1-Architettura.md), [`../5-API-HTTP.md`](../5-API-HTTP.md) e
+> [`../8-Limiti-e-aperto.md`](../8-Limiti-e-aperto.md).
+
+
 Data: 2026-11-14
 Commit di partenza: `f00c7d6` (build OK — RAM 48.9% / 160280 B, Flash 36.9% / 2322394 B)
 Target: Waveshare ESP32-S3-Touch-AMOLED-1.8 (ESP32-S3, 368×448 CO5300 QSPI, CST820, ES8311, QMI8658, AXP2101, PCF85063A)

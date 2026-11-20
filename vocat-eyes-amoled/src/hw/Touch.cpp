@@ -2,11 +2,20 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <string.h>
 
 #include "../../Config.h"
 #include "../core/Canvas.h"
 
 namespace {
+
+// The CST816S explicitly reports a lift-off in the event bits of the X-high
+// byte. The no-finger/INT fallback below is only for controllers that omit it.
+// If the controller freezes and never sends that final report, release the
+// stale press only after five seconds of a byte-for-byte identical report.
+// This is deliberately slower than the old 40-frame cutoff: a perfectly still
+// finger is valid, and the one-second SELECT hold must never be cut short.
+constexpr uint32_t kFrozenTimeoutMs = 5000;
 
 // The two controllers answer at the same I2C address but they do not share
 // the register map:
@@ -59,6 +68,10 @@ void Touch::begin() {
   readBlock(0x01, buf, sizeof(buf));
   last_.down = false;
   zeroFrames_ = 0;
+  zeroSinceMs_ = 0;
+  rawValid_ = false;
+  rawSinceMs_ = 0;
+  frozenLock_ = false;
 }
 
 TouchPoint Touch::read() {
@@ -77,6 +90,14 @@ TouchPoint Touch::read() {
   }
   misses_ = 0;
 
+  const uint32_t nowMs = millis();
+  const bool sameRaw = rawValid_ && memcmp(b, lastRaw_, sizeof(b)) == 0;
+  if (!sameRaw) {
+    memcpy(lastRaw_, b, sizeof(b));
+    rawValid_ = true;
+    rawSinceMs_ = nowMs;
+  }
+
   // The two readings of the very same bytes.
   int16_t x820 = (int16_t)(((b[0] & 0x0F) << 8) | b[1]);
   int16_t y820 = (int16_t)(((b[2] & 0x0F) << 8) | b[3]);
@@ -86,22 +107,49 @@ TouchPoint Touch::read() {
   int16_t y816 = (int16_t)(((b[4] & 0x0F) << 8) | b[5]);
   uint8_t fingers816 = b[1];
 
+  // CST816S event bits live in the top two bits of the X-high byte:
+  // 0 = Down, 1 = Up, 2 = Contact. The lower nibble is still X-high, so the
+  // event can be decoded without changing the coordinate.
+  const uint8_t event816 = (uint8_t)((b[2] >> 6) & 0x03);
+
   // Use the layout that was identified at startup. The other one is only
   // taken when it is the only one that gives coordinates inside the panel.
   int16_t x, y;
   uint8_t fingers;
+  bool used816Layout;
   if (cst816s_) {
     x = x816; y = y816; fingers = fingers816;
+    used816Layout = true;
     if (!(fingers > 0 && x816 < SCREEN_W && y816 < SCREEN_H) && fingers820 > 0 &&
         x820 < SCREEN_W && y820 < SCREEN_H) {
       x = x820; y = y820; fingers = fingers820;
+      used816Layout = false;
     }
   } else {
     x = x820; y = y820; fingers = fingers820;
+    used816Layout = false;
     if (!(fingers > 0 && x820 < SCREEN_W && y820 < SCREEN_H) && fingers816 > 0 &&
         x816 < SCREEN_W && y816 < SCREEN_H) {
       x = x816; y = y816; fingers = fingers816;
+      used816Layout = true;
     }
+  }
+
+  // A CST816S announces the lift-off explicitly. Trust that event even if the
+  // stale finger count or the INT line still says "contact": this is the path
+  // that makes every on-screen button release on the first frame after lifting.
+  if ((cst816s_ || used816Layout) && event816 == 1) {
+    if (last_.down && releases_ < 8) {
+      releases_++;
+      Serial.printf("touch: release event=up int=%d raw=[%02X %02X %02X %02X %02X %02X]\n",
+                    digitalRead(PIN_TOUCH_INT) == LOW ? 0 : 1,
+                    b[0], b[1], b[2], b[3], b[4], b[5]);
+    }
+    last_.down = false;
+    zeroFrames_ = 0;
+    zeroSinceMs_ = 0;
+    frozenLock_ = false;
+    return last_;
   }
 
   // The interrupt line is the most reliable "a finger is on the glass" signal,
@@ -138,7 +186,6 @@ TouchPoint Touch::read() {
       last_.down = false;
       zeroFrames_ = 0;
       zeroSinceMs_ = 0;
-      frozen_ = 0;
       frozenLock_ = false;  // a real lift-off: the next touch is a new one
       return last_;
     }
@@ -187,14 +234,17 @@ TouchPoint Touch::read() {
                   b[0], b[1], b[2], b[3], b[4], b[5]);
   }
 
-  // The controller can FREEZE on the last point after a long hold: the INT stays low and
-  // the lift-off is never reported, so the push-to-talk would keep recording until another
-  // touch. A real finger always jitters by a pixel or two; a frozen report repeats the very
-  // same x and y. 40 identical readings (about 2.5 s at 15 fps) are a lift-off.
+  // The controller can FREEZE after a long hold: the INT stays low and the
+  // lift-off is never reported, so a push-to-talk could keep recording until
+  // another touch. A frozen controller repeats the complete six-byte report,
+  // not merely x/y. Use a generous time threshold so a steady, legitimate
+  // finger is never released early; the explicit Up event above is the normal
+  // and immediate release path.
   if (frozenLock_) {
-    // After a frozen release the controller keeps repeating that point: it must not look
-    // like a new touch. The lock is dropped when the point really changes.
-    if (p.x != lockX_ || p.y != lockY_) {
+    // After a frozen release the controller may keep repeating the same report:
+    // it must not look like a new touch. A different report (normally the next
+    // Down event) starts a new gesture.
+    if (memcmp(b, frozenRaw_, sizeof(frozenRaw_)) != 0) {
       frozenLock_ = false;
     } else {
       p.down = false;
@@ -202,22 +252,15 @@ TouchPoint Touch::read() {
       return p;
     }
   }
-  if (last_.down && p.x == last_.x && p.y == last_.y) {
-    if (frozen_ < 255) frozen_++;
-  } else {
-    frozen_ = 0;
-  }
-  if (last_.down && frozen_ >= 40) {
+  if (last_.down && sameRaw && (uint32_t)(nowMs - rawSinceMs_) >= kFrozenTimeoutMs) {
     if (releases_ < 8) {
       releases_++;
-      Serial.printf("touch: frozen at %d,%d (no report for %u frames) -> release\n", p.x, p.y,
-                    (unsigned)frozen_);
+      Serial.printf("touch: frozen at %d,%d (same raw report for %u ms) -> release\n", p.x, p.y,
+                    (unsigned)(uint32_t)(nowMs - rawSinceMs_));
     }
     last_.down = false;
-    frozen_ = 0;
     frozenLock_ = true;
-    lockX_ = p.x;
-    lockY_ = p.y;
+    memcpy(frozenRaw_, b, sizeof(frozenRaw_));
     p.down = false;  // this frame is the lift-off, not a touch
   }
 

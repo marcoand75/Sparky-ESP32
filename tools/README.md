@@ -13,14 +13,14 @@ l'interprete di PlatformIO (`C:\Users\marco\.platformio\penv\Scripts\python.exe`
 | `shot.py <app> <nome>` | apre l'app, cattura `/api/screen.bmp`, stampa la mappa ASCII, le bande, le statistiche; salva il BMP in `out/` |
 | `shot.py -raw <nome>` | solo cattura (per la faccia, che non è un'app) |
 | `shot.py -lum <nome>` | mappa di luminanza (per le foto) |
-| `api_sweep.py <ip>` | tutte le route di lettura + le 8 app: `N ok, M not ok` |
+| `api_sweep.py <ip>` | route core in sola lettura, quattro POST che validano il body e stato GET delle 13 app: `N ok, M not ok` |
 
 ## Uso tipico
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 5 10
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 3 10
 & "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\shot.py launcher launcher
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.59
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.79
 ```
 
 ## Note

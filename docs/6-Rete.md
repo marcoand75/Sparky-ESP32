@@ -25,10 +25,9 @@ API: `Net::begin()` (con la `Settings` del firmware), `Net::poll(nowMs)` (mai bl
 `Net::scan()`/`scanResult()`/`scanDone()`/`scanBusy()`,
 `Net::saveNetwork()/savedCount()/savedAt()/forgetSaved()`, `Net::state()/connected()/ip()/ssid()/rssi()`.
 
-**La lista delle reti è nei settaggi**: `networks[]` e `wifiLast` dentro `/config.json`
-(vedi `1-Architettura.md` §1.10). L'NVS `wifi` resta solo come sorgente di migrazione per
-un robot installato con il firmware precedente: alla prima accensione viene copiato nel
-file e non è più usato.
+**La lista delle reti è nella configurazione dedicata**: `networks[]` e `wifiLast` dentro
+`/wifi.json` sulla SD (vedi `1-Architettura.md` §1.10). NVS e vecchi file JSON restano
+soltanto come sorgente di migrazione: dopo la prima conversione non sono più usati.
 
 ## 6.2 Il retry e il ciclo fra le reti
 
@@ -56,7 +55,8 @@ finiscono sotto il badge.
 
 ## 6.4 Il web server
 
-- Porta **80**, sempre attivo, un client per volta.
+- Porta **80**, attiva nella modalità web normale, un client per volta. In modalità BLE
+  esclusiva avviata al boot il web viene invece saltato.
 - Le route in `5-API-HTTP.md`.
 - La pagina è fatta di file (`src/web/assets/`) cotti in `PROGMEM` da `extra_script.py`
   (`src/web/WebAssets.h`) e serviti uno per richiesta sotto `/app/`, più la seconda pagina
@@ -90,9 +90,14 @@ canvas, niente tile diff).
 
 ## 6.7 Il BLE
 
-`NimBLE-Arduino` 2.5.2, GATT `0000FFE0`/`FFE1`. **OFF di default**, guard sul blocco contiguo
-(≥60 KB): con il Wi‑Fi attivo il BLE costa ~63 KB e lascia il TLS senza blocco. `Ble::end()`
-non è sicuro su questo core (double-free in `nimble_port_deinit`): si usa `deinit(false)`.
+`NimBLE-Arduino` 2.5.2, GATT `0000FFE0`/`FFE1`. **OFF di default**.
+
+Il toggle web `/api/ble/toggle` tenta l'avvio a runtime: il web resta raggiungibile e il
+device non si riavvia. La radio richiede almeno **90 KB** di heap interno libero e un
+blocco contiguo di **32 KB**; se il guard fallisce, il flag viene annullato e la richiesta
+riporta l'errore. Al boot, `bleEnabled=true` avvia invece la modalità BLE esclusiva: radio
+prima del Wi-Fi e web disattivato. Il comando seriale `ble on` salva il flag e riavvia in
+questa modalità; `ble off` libera la radio e riattiva il web.
 
 ## 6.8 Le porte
 

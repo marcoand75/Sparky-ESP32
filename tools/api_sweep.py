@@ -1,11 +1,11 @@
-"""API sweep: calls every read-only endpoint and prints what answers.
+"""API sweep: calls the core read-only endpoints and prints what answers.
 
-    python temp/api_sweep.py [ip]
+    python tools/api_sweep.py [ip]
 
-It is the smoke test of the HTTP surface: every route is listed with the HTTP code, the
-time it took and a short body, so a regression (a route that 404s, a page that hangs, a
-field that disappeared) is visible without a browser. The routes are the ones registered in
-src/web/WebService.cpp; the new ones are at the end.
+It is the smoke test of the HTTP surface: every checked route is listed with the HTTP code,
+the time it took and a short body, so a regression (a route that 404s, a page that hangs, a
+field that disappeared) is visible without a browser. Mutating or destructive endpoints
+(reboot, uploads, deletes, reconnects) are intentionally left to targeted tests.
 """
 import json
 import sys
@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-IP = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.59"
+IP = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.79"
 BASE = "http://%s" % IP
 
 # (path, what it must answer) — the expected status is 200 unless the device cannot
@@ -47,7 +47,10 @@ ROUTES = [
     ("/api/diag", "diag"),
     ("/api/fs/list?path=/", "sd root"),
 ]
-APPS = ["launcher", "music", "gallery", "info", "settings", "assistant", "diag", "wifi"]
+APPS = [
+    "launcher", "music", "gallery", "gbc", "news", "stream", "info",
+    "settings", "assistant", "diag", "bruce", "ble", "wifi",
+]
 # These are POST-only (the write side of the same resource): a GET falls through to the
 # page, which is the correct answer but not the one to assert on.
 POSTS = [

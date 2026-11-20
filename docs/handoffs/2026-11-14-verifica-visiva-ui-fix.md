@@ -1,5 +1,10 @@
 # Passata di verifica visiva e correzioni UI — 14/11/2026 (sera)
 
+> **Snapshot storico — superseded (2026-11-20).** Il registro conserva i difetti e le
+> correzioni della passata del 14/11/2026. Per procedure e checklist correnti usare
+> [`../7-Testing.md`](../7-Testing.md) e [`../8-Limiti-e-aperto.md`](../8-Limiti-e-aperto.md).
+
+
 Obiettivo: rivedere ogni schermata del firmware `vocat-eyes-amoled`, correggere difetti
 grafici e di usabilità, e verificare il comportamento funzionale (musica, galleria, API).
 Tutte le correzioni sono state compilate, flashate su COM10 e verificate con screenshot

@@ -23,7 +23,7 @@ const int Settings::IDLE_DIM_COUNT = 6;
 const uint16_t Settings::IDLE_OFF_MIN[] = {0, 5, 10, 30, 60};
 const int Settings::IDLE_OFF_COUNT = 5;
 // The news page needs at least one source out of the box; the users add their own in
-// /config.json ("feeds": [{"name":"…","url":"…"}]).
+// /feeds.json ([{"name":"…","url":"…"}]).
 const char *const Settings::DEFAULT_FEED_NAME = "Hacker News";
 const char *const Settings::DEFAULT_FEED_URL = "https://hnrss.org/frontpage";
 

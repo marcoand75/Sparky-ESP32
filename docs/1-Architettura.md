@@ -62,19 +62,25 @@ Regole:
 
 | id | api | titolo | icona | hidden | overFace | barra | frameMs |
 |---|---|---|---|---|---|---|---|
-| 0 | `launcher` | App | android | **sì** | – | menu | 0 |
-| 1 | `music` | MP3 player | music | – | – | trasporto | 40 |
-| 2 | `gallery` | Foto | photo | – | – | slide ▶/■ | 33 |
-| 3 | `news` | News | news | – | – | menu | 0 |
-| 4 | `info` | Informazioni | info | – | sì | menu | 0 |
-| 5 | `settings` | Impostazioni | settings | – | sì | menu | 0 |
-| 6 | `assistant` | Assistente AI | assistant | – | – | menu | 0 |
-| 7 | `diag` | Verifica globale | check | – | – | menu | 0 |
-| 8 | `wifi` | Wi-Fi | network | **sì** | sì | menu | 0 |
+| `launcher` | `launcher` | App | android | **sì** | – | menu | 0 |
+| `music` | `music` | MP3 player | music | – | – | trasporto | 40 |
+| `gallery` | `gallery` | Foto | photo | – | – | slide ▶/■ | 33 |
+| `gbc` | `gbc` | Game Boy | game | – | – | – | 0 |
+| `news` | `news` | News | news | – | – | menu | 0 |
+| `stream` | `stream` | Camera | camera | – | – | – | 0 |
+| `info` | `info` | Informazioni | info | – | sì | menu | 0 |
+| `settings` | `settings` | Impostazioni | settings | – | sì | menu | 0 |
+| `assistant` | `assistant` | Assistente AI | assistant | – | – | menu | 0 |
+| `diag` | `diag` | Verifica globale | check | – | – | menu | 0 |
+| `bruce` | `bruce` | Strumenti di rete | network | – | – | menu | 0 |
+| `ble` | `ble` | BLE Scanner | network | – | – | menu | 0 |
+| `wifi` | `wifi` | Wi-Fi | network | **sì** | sì | menu | 0 |
 
-Il launcher è **nascosto come il Wi-Fi**: prima la prima riga della lista era "App" con
-l'icona verde e apriva la pagina che si stava già guardando. Adesso la lista comincia dal
-player (7 voci visibili: music, gallery, news, info, settings, assistant, diag).
+Il registro contiene **13 app** oltre alla faccia. Launcher e Wi-Fi sono nascosti; con le
+feature attive restano 11 voci visibili: player, foto, Game Boy, news, camera, info,
+impostazioni, assistente, diagnostica, strumenti di rete e scanner BLE. Il launcher è una
+porta nascosta e non una riga uselesse: prima apriva la pagina già visibile.
+
 
 La barra in basso ha tre modalità (`drawTouchButtons(c, hot, visible, mode, on)`): **menu**
 (frecce + ✓), **trasporto** del player (|◀ ⏯ ▶|) e **galleria** (frecce + ▶/■ dello
@@ -118,19 +124,24 @@ launcher il draw scende e si arriva a 24 fps.
 
 | nome | stack | core | prio | quando |
 |---|---|---|---|---|
-| `loop` (setup/loop) | 8192 | 1 | 1 | sempre |
+| `loop` (setup/loop) | 16384 | 1 | 1 | sempre |
 | `player` (I2S) | 4096 | 1 | 6 | sempre (audio) |
 | `listener` (microfono) | 6144 | 0 | 7 | sempre |
-| `music` (decoder MP3) | 22528 | 1 | 1 | al primo play, liberato alla chiusura |
+| `music` (decoder MP3) | 8192 | 1 | 1 | al primo play, rilasciato alla fine |
 | `news` (feed RSS/Atom) | 12288 | 1 | 1 | solo durante un aggiornamento (task one-shot) |
-| `voice` (TTS + LLM) | 20480 | 1 | 1 | su richiesta, liberato dopo 60 s |
+| `camera` (stream MJPEG) | 12288 | 1 | 1 | mentre la camera è attiva |
+| `voice` (TTS + LLM) | 24576 | 1 | 1 | su richiesta, rilasciato al termine |
 | `chat` | 24576 | 1 | 1 | su richiesta |
 | `gemini` (Live) | 24576 | 0 | 3 | su richiesta |
-| `ble_scan` / `ble_insp` | 6144 / 8192 | 0 | 2 | BLE attivo (default OFF) |
+| `mp3conv` (conversione audio) | 32768 | 1 | 3 | conversione temporanea |
+| `ble_scan` / `ble_insp` | 6144 / 8192 | 0 | 2 | BLE attivo |
 
-**Il decoder è una risorsa del player**: `mp3dec_t` (6,7 KB) è statico, i buffer (16 KB)
-sono in PSRAM, `MUSIC_STACK` 22 KB. A riposo l'heap interno è **88 KB liberi, 45 KB nel
-blocco più grande** (con il decoder residente erano 65/31).
+Il loop Arduino usa 16 KB perché il firmware sovrascrive la funzione weak
+`getArduinoLoopTaskStackSize()`; gli 8 KB del core fanno scattare il canary quando status
+bar e pagina sono insieme. **Il decoder è una risorsa del player**: `mp3dec_t` (6,7 KB) è
+statico, i buffer sono in PSRAM e `MUSIC_STACK` è ora 8192 byte. Il task viene creato al
+primo play e cancellato quando la riproduzione termina, restituendo la memoria al heap.
+
 
 ## 1.6 La RAM
 
@@ -140,9 +151,12 @@ blocco più grande** (con il decoder residente erano 65/31).
 | PSRAM | buffer del decoder (inBuf/pcm/mono/outBuf) | 16 KB |
 | PSRAM | buffer MJPEG (frame + jpeg + JPEGDEC) | ~700 KB |
 | PSRAM | anteprime galleria (184×224×2 per foto) | ~80 KB |
-| interna | stack dei task | ~90 KB |
+| PSRAM | ROM GBC caricata in memoria | 32 KB–8 MB |
+| PSRAM | framebuffer GBC (160×144×2) + cart RAM | ~78 KB |
+| interna | stack dei task | variabile; il loop usa 16 KB |
 | interna | Wi‑Fi/lwIP, TLS, web server | ~40 KB |
-| interna | NVS, codecvt, stack vari | il resto |
+| interna | NVS, codecvt, backup cart RAM GBC, stack vari | il resto |
+
 
 `CONFIG_SPIRAM_USE_MALLOC=1`, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`,
 `CONFIG_SPIRAM_IGNORE_NOTFOUND=1`: il framebuffer e i buffer grandi vanno in PSRAM,
@@ -191,32 +205,48 @@ Il primo tentativo avviene appena `Net::connected()` è vero; se dopo 30 s l'ora
 questo passaggio il clock di sistema resta al 1970, l'RTC (uscito di fabbrica al
 2000-01-01) non viene mai scritto e l'orologio mostra `--:--` per sempre.
 
-## 1.10 Un solo file di configurazione
+## 1.10 Quattro file JSON di configurazione
 
-Tutti i settaggi stanno in **`/config.json`**, in un solo documento:
+La configurazione canonica è sulla SD e divisa per gruppo, così una pagina modifica solo
+il file che le compete:
+
+| File | Contenuto | Uso |
+|---|---|---|
+| `/system.json` | scalari e switch di sistema | sempre in RAM (~40 B utili) |
+| `/wifi.json` | `networks[]` e `wifiLast` | caricato dal servizio `Net` |
+| `/feeds.json` | `feeds[]` | caricato quando la pagina News viene aperta |
+| `/streams.json` | `streams[]` | caricato quando serve la pagina Camera |
+
+Esempi:
 
 ```json
-{
-  "volume": 25, "brightness": 75, "voice": 0, "talkEnd": 2, "mp3Volume": 30,
-  "wakeWord": true, "sounds": true, "autonomous": true, "imuEnabled": false,
-  "audioEnabled": false, "csvLog": true, "bleEnabled": false,
-  "networks": [{"ssid": "MARCO", "pass": "…"}, {"ssid": "NETGEAR-72", "pass": "…"}],
-  "wifiLast": "MARCO",
-  "feeds": [{"name": "Hacker News", "url": "https://hnrss.org/frontpage"}]
-}
+// /system.json
+{"volume":25,"brightness":75,"voice":0,"talkEnd":2,"pttMax":0,
+ "mp3Volume":30,"idleDim":3,"idleOff":0,"wakeWord":true,"sounds":true,
+ "autonomous":true,"imuEnabled":false,"audioEnabled":false,"csvLog":true,
+ "bleEnabled":false,"statusBattery":true,"statusNet":true,"statusActivity":true,
+ "statusPower":true,"micAlways":false,"eco":false,"wifiSleep":false}
+
+// /wifi.json
+{"wifiLast":"MARCO","networks":[{"ssid":"MARCO","pass":"…"}]}
+
+// /feeds.json
+{"feeds":[{"name":"Hacker News","url":"https://hnrss.org/frontpage"}]}
+
+// /streams.json
+{"streams":[{"name":"Camera","url":"http://…","user":"","pass":""}]}
 ```
 
-- `Settings` (`src/ui/Settings.h`) contiene anche le due liste (`SavedNet networks[]`,
-  `FeedSrc feeds[]`) e `wifiLast`.
-- `Config::toJson/fromJson` è l'unico posto che conosce i nomi delle chiavi.
-- La cache NVS è **lo stesso JSON** sotto la chiave `cfg/json` (le vecchie chiavi scalari
-  si leggono ancora per migrare un robot già installato).
-- `vocat_settings.ini` era l'avanzo del firmware precedente: non è mai stato letto da
-  questa versione ed è stato rimosso dalle schede.
+- `src/app/Config.cpp` è l'unico posto che conosce i nomi delle chiavi e i limiti dei
+  campi. Ogni file viene scritto in `<file>.tmp` e poi rinominato; se il VFS FAT non
+  supporta la rinomina, il temporaneo viene copiato sulla destinazione.
+- NVS non è più la copia canonica: viene letta solo per migrare i vecchi formati
+  (`/config.bin`, il vecchio `/config.json` e la chiave NVS `cfg/json`). Al primo avvio
+  utile la migrazione scrive i quattro file e conserva il sorgente legacy.
+- `GET /api/config` restituisce un export dei valori correnti; la scrittura di un
+  documento monolitico via `POST /api/config` è disabilitata e risponde HTTP 410.
+- `vocat_settings.ini` era l'avanzo del firmware precedente e non viene più letto.
 
-Chi legge i settaggi in una `Settings` **deve** passare da `Config::load()` (che include
-le liste): costruire una `Settings` dalle sole chiavi NVS e salvarla riscriveva il file
-con `networks: []` e `feeds: []` — era il difetto per cui il file sembrava incompleto.
 ## 1.11 Status bar, risparmio e batteria
 
 **Status bar** (`src/ui/StatusBar.*`): una sola zona, un solo gestore. La barra occupa la
@@ -248,7 +278,8 @@ due strade — `multipart/x-mixed-replace` (MJPEG: cerca SOI/EOI frame per frame
 JPEG singolo (`current.jpg`) ri-scaricato ogni ~350 ms. Il JPEG viene decodificato in un
 buffer PSRAM 368×448 (RGB565) e la pagina `Camera` (`src/ui/StreamScreen.*`) lo blitta a
 schermo intero: nessun chrome, e un tocco o un tasto fermano lo stream.
-Gli URL stanno in `streams: [{name, url, user, pass}]` dentro `/config.json`; la pagina web
+Gli URL stanno in `streams: [{name, url, user, pass}]` dentro `/streams.json`; la pagina web
+
 **Stream** li gestisce (aggiungi/modifica/elimina) e `POST /api/stream/play?i=N` li avvia
 sul vetro. `WiFiClient`/`WiFiClientSecure` sono oggetti statici: costruirli sullo stack del
 task lo faceva traboccare (canary e riavvio del robot).
@@ -262,3 +293,40 @@ task lo faceva traboccare (canary e riavvio del robot).
 - **Stack del loop**: `getArduinoLoopTaskStackSize()` è `weak` nel core; il firmware lo
   ridefinisce a 16 KB. Con gli 8 KB di default la catena status bar + disegno pagina faceva
   scattare il canary ~1 s dopo il boot (`Stack canary watchpoint triggered (loopTask)`).
+
+## 1.14 L'emulatore Game Boy
+
+`GbcScreen` (`src/ui/GbcScreen.*`) incorpora Peanut-GB e non usa un task separato:
+l'emulatore viene aggiornato e disegnato nel loop, con le ROM e i buffer in PSRAM.
+
+- ROM: SD FAT, `/sparky/gbc/*.gb`, `.gbc`, `.rom`; dimensione ammessa 32 KB–8 MB.
+- Save: LittleFS, `/sparky/gbc/<title>.sav`; in caricamento è accettato anche il percorso
+  legacy `/sparky/saves/<title>.sav`.
+- Stato API: `state=closed` quando l'app non è aperta e `state=open` quando è attiva
+  (browser ROM o gioco in esecuzione).
+- Apertura: `POST /api/app/gbc?action=open`; stato: `GET /api/app/gbc`.
+- Controlli esterni: `POST /api/input/tap?x=&y=` e
+  `POST /api/input/button?btn=boot|pwr&kind=short|long`; quest'ultima via è pensata per
+  test e automazione, non sostituisce la lettura dei tasti fisici.
+
+I tasti touch sono divisi in zone: D-pad laterale per LEFT/RIGHT e centrale per UP/DOWN,
+A e B in basso, START e SELECT in alto. Il D-pad mantiene lo stato premuto finché il
+dito resta sul vetro; START e SELECT generano invece un pulse. I due tasti fisici
+corrispondono ad A e B con pressione breve; una pressione lunga (1 s) torna alla home.
+
+## 1.15 Il percorso di un tocco
+
+```
+CST816S Up / fingers=0 / watchdog 5 s
+       ↓
+Touch::read() → rilascio conservando l'ultima coordinata
+       ↓
+Sensors::update() → gesture G_TAP, G_HOLD, swipe o nessuno
+       ↓
+guscio / app corrente
+```
+
+Il rilascio è un evento, non una posizione: azzerare X/Y nel frame di lift-off trasformerebbe
+ogni tap in uno swipe da `(0,0)`. CST816S e CST820 condividono l'indirizzo I2C ma hanno mappe
+di registri diverse; il driver identifica il controller al boot e seleziona il layout. I
+dettagli elettrici e i fallback sono in `2-Hardware.md` §2.2.

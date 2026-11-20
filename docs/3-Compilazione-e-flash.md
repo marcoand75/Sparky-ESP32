@@ -2,13 +2,17 @@
 
 ## 3.1 Toolchain
 
-| Cosa | Dove |
+| Cosa | Dove / versione |
 |---|---|
 | PlatformIO | `C:\Users\marco\.platformio\penv\Scripts\pio.exe` |
 | Firmware | `E:\PWA\AIesp32\vocat-eyes-amoled` |
-| Env | `vocat_amoled` (board `esp32-s3-devkitc-1`) |
-| Framework | arduino-esp32 (core 3.x) |
-| Librerie | `bblanchon/ArduinoJson@7.4.3`, `bitbank2/JPEGDEC@1.1.3`, `h2zero/NimBLE-Arduino@2.5.2` |
+| Env | `vocat_amoled` |
+| Board | `waveshare_esp32_s3_touch_amoled_18` |
+| Platform | `espressif32@8.0.0` |
+| Framework | Arduino-ESP32 `framework-arduinoespressif32@4.30312.261024` |
+| Toolchain | `toolchain-xtensa-esp-elf@14.2.0+20260121` |
+| Flash / PSRAM | 16 MB / OPI 8 MB |
+| Librerie | ArduinoJson 7.4.x, PNGdec 1.1.6, JPEGDEC 1.8.4, NimBLE-Arduino 2.5.2, WebSockets 2.7.3, GFX Library 1.6.9 |
 | Monitor | 115200, USB CDC |
 
 **Il comando si lancia da `vocat-eyes-amoled`**: `platformio.ini` è lì, dalla root di
@@ -20,31 +24,41 @@ cd E:\PWA\AIesp32\vocat-eyes-amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
 ```
 
-Build di riferimento (2026-11-15): **RAM 45,4% (148.656 B), Flash 37,3% (2.346.786 B)**.
+Build di riferimento (2026-11-20): **RAM 47,2% (154.736 B), Flash 42,7% (2.688.458 B
+su 6.291.456 B)**. La flash fisica è 16 MB; il limite applicativo dipende dalla tabella
+partizioni custom.
 
 ## 3.2 `Config.h`
 
 `vocat-eyes-amoled/Config.h` (non in `src/`, incluso da `main.cpp` come `"../Config.h"`)
 contiene **pin, frequenze e soglie**. Non va in `src/` perché è la "scheda", non il firmware.
 
-Cosa contiene: display (QSPI 80 MHz, offset X 16), tocco (I2C 400 kHz, 0x15), audio (ES8311,
-16 kHz), IMU, PMU, RTC, SD (1 bit), tasti (BOOT/PWR/EXIO4), frame (30 fps nominali, 33 ms),
-soglie di tocco, comportamento, suoni, modello Gemini, `WEB_POLL_MS`.
+Cosa contiene: display (QSPI 80 MHz, offset X 16), touch (CST816S con fallback CST820,
+I2C 400 kHz, 0x15), audio (ES8311, 16 kHz mono), IMU, PMU, RTC, SD (1 bit), tasti
+(BOOT/PWR/EXIO4), frame (30 fps nominali, 33 ms), soglie di tocco, comportamento, suoni,
+modello Gemini e `WEB_POLL_MS`.
 
 ## 3.3 Partizioni e `extra_script.py`
 
-`partitions.csv` e `firmware.elf` sono **generati/patchati** da `extra_script.py`: il
-risultato è fragile ma funzionante. `platformio.ini` viene riscritto da `pio pkg install`
-(i commenti si perdono): **ripristinarlo da git** e integrare a mano.
+`platformio.ini` seleziona la tabella custom `partitions.csv`. `extra_script.py` genera
+`src/BuildVersion.h` con l'hash Git e cuoce `src/web/assets/` in `src/web/WebAssets.h`; non
+modifica `platformio.ini` e non patcha `firmware.elf`.
 
-`.gitignore` copre `src/BuildVersion.h` (riscritto a ogni build), `.locomotive/`, `data/`.
+`.gitignore` copre i file generati `src/BuildVersion.h` e `src/web/WebAssets.h`, oltre a
+`.locomotive/` e `data/`. Le versioni delle librerie restano nel manifest: non usare
+`pio pkg install --save` per allinearle, perché cambierebbe il lockfile effettivo.
 
 ## 3.4 Flash e primo avvio
 
-1. `pio run -t upload --upload-port COM10` (USB CDC, il reset lo fa esptool).
-2. La prima volta: formattare la SD in FAT32, creare `/sparky/music`, `/sparky/photos`.
-3. La config: `/config.json` in root (creato dal firmware al primo salvataggio) con sezioni
-   `net`, `audio`, `display`, `assistant`, `apps`; la cache dei valori critici resta in NVS.
+1. `pio run -e vocat_amoled -t upload --upload-port COM10` (USB CDC, il reset lo fa esptool).
+2. La prima volta: formattare la SD in FAT32. Il firmware crea `/sparky` e le directory
+   necessarie; per le ROM Game Boy preparare `/sparky/gbc` e copiare dentro file `.gb`,
+   `.gbc` o `.rom`.
+3. La configurazione canonica è composta da `/system.json`, `/wifi.json`, `/feeds.json` e
+   `/streams.json` sulla SD. I file vengono creati quando una pagina salva il proprio
+   gruppo; NVS contiene soltanto dati di migrazione e altri stati non coperti dalla SD.
+4. I save Game Boy sono su LittleFS in `/sparky/gbc/<title>.sav`; la directory
+   `/sparky/saves` viene letta come fallback dei save preesistenti.
 
 ## 3.5 Il monitor seriale
 
@@ -91,7 +105,21 @@ in `src/web/ChartJs.h` (`kChartJs`), servito su `/app/chart.umd.min.js`.
 Il web ha `/api/reboot` (riavvio) e `/api/fs/upload` (file sulla SD). Non c'è OTA: si
 ricompila e si carica via USB.
 
-## 3.8 Commit
+## 3.8 L'emulatore host
+
+La directory `emulator/` contiene una build desktop separata dal firmware, con Makefile e
+stub di hardware. Richiede un toolchain C/C++ (`make`, compilatore e `g++`).
+
+```powershell
+make -C E:\PWA\AIesp32\vocat-eyes-amoled\emulator
+```
+
+La build completa dell'emulatore non era disponibile nell'ambiente Windows usato per il
+rilascio del 2026-11-20 (`make`/`g++` non erano nel PATH). Il file modificato
+`emulator/EmuStubs.cpp` è stato comunque controllato con il compiler Xtensa del firmware;
+prima di considerare l'emulatore utilizzabile va completata una build host reale.
+
+## 3.9 Commit
 
 ```powershell
 cd E:\PWA\AIesp32

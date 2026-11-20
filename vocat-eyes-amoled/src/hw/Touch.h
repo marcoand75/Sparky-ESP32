@@ -33,9 +33,15 @@ class Touch {
   uint8_t releases_ = 0;  // how many releases were printed (diagnostics)
   uint8_t zeroFrames_ = 0;  // consecutive readings with no finger on the glass
   uint32_t zeroSinceMs_ = 0;  // when the empty readings began (a stuck INT is a release too)
-  uint8_t frozen_ = 0;  // consecutive readings with the SAME point (a frozen controller)
-  bool frozenLock_ = false;  // after a frozen release: ignore the repeated point
-  int16_t lockX_ = 0, lockY_ = 0;  // the point the frozen controller keeps repeating
+
+  // A controller that stops producing new reports keeps returning the same six
+  // bytes. Keep that raw report (not just x/y) so a new press can be distinguished
+  // from the frozen one even at the same coordinates.
+  uint8_t lastRaw_[6] = {};
+  bool rawValid_ = false;
+  uint32_t rawSinceMs_ = 0;
+  bool frozenLock_ = false;
+  uint8_t frozenRaw_[6] = {};
 };
 
 #endif

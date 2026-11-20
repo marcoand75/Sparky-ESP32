@@ -5,16 +5,18 @@ dice **cosa**, **perché** e **come lo si è verificato**.
 
 ## 8.1 Limiti strutturali (non bug)
 
-### BLE + Wi‑Fi non convivono
-Il BLE costa ~63 KB di heap interno (137.276 → 73.800 B); con Wi‑Fi + web + stream restano
-~30 KB e il link non si connette (`wrong password` con password corretta), o il boot abortisce
-in `lock_acquire_generic`. Il guard è sul **blocco contiguo** (≥60 KB), non sul totale libero.
-Default OFF. `Ble::end()` non è sicuro su questo core (double-free in `nimble_port_deinit`).
+### BLE e Wi‑Fi: due modalità distinte
+NimBLE costa circa 63 KB di heap interno. L'avvio runtime tramite `/api/ble/toggle` tenta
+di mantenere anche il web raggiungibile: richiede almeno **90 KB liberi** e un blocco
+contiguo di **32 KB**. Se il guard fallisce, il flag viene annullato e la radio non parte.
+Al boot, invece, `bleEnabled=true` seleziona una modalità BLE esclusiva: la radio parte
+prima del Wi-Fi e il web non viene avviato. Default OFF.
 
 ### Il TLS dell'assistente e il decoder MP3
-Il TLS vuole ~30 KB contigui; il decoder (22 KB di stack) residente li porta via. Per questo il
-decoder si **rilascia** quando parte l'assistente (e al play successivo si ricrea): se un brano
-è in riproduzione, la conversazione lo interrompe.
+Il TLS vuole circa 30 KB contigui. Il task `music` usa ora 8 KB di stack e viene comunque
+rilasciato quando parte l'assistente (e ricreato al play successivo): se un brano è in
+riproduzione, la conversazione lo interrompe.
+
 
 ### La SD non ha un mutex unico (P9)
 `musicTask`, il loop (galleria, web) e il writer della config leggono/scrivono la stessa SD.
@@ -36,16 +38,20 @@ blocco più grande è sotto 30 KB. Con l'assistente in corso la lista non si agg
 scelta, non un bug: meglio nessun titolo che una mano libera presa al TLS. Il fetch gira in
 un task `news` (12 KB) e non blocca il vetro.
 
-### L'emulatore non compila (P6)
-`emulator/Makefile` non include `main.cpp` né metà `src/` (UiKit, Launcher, MusicScreen,
-GalleryScreen, Assistant, Diagnostics, NetActivity, Metrics, Perf, ThumbCache) e
-`emulator/main.cpp` dichiara `extern void setup()/loop()`: l'emulatore non è linkabile. La UI
-non è validabile fuori dal device.
+### L'emulatore host non ha una build verificata (P6)
+`emulator/Makefile` ora include `src/main.cpp` e le schermate reali (UiKit, Launcher, Music,
+Gallery, Assistant, Diagnostics, Game Boy e altre) contro gli stub hardware. La struttura
+dell'integrazione è presente, ma nel rilascio del 2026-11-20 non era disponibile un
+toolchain host (`make`/`g++` nel PATH), quindi non è stata prodotta una build completa.
+Non concludere che l'emulatore "non compila": serve eseguire `make -C emulator` e correggere
+gli errori reali, se presenti.
 
-### `SD_MMC::rename()` non funziona
-Il VFS FAT di questo core non lo implementa: torna sempre `false`. La config si scrive su
-`.tmp` e si **copia** sulla destinazione. È il motivo per cui la "scrittura atomica" del piano
-non è ottenibile.
+### `SD_MMC::rename()` può non essere supportato
+Il VFS FAT di questo core può restituire `false` a `rename()`. Ogni writer JSON prova prima
+`<file>.tmp` → rename; se la rinomina fallisce, copia il temporaneo sulla destinazione e
+rimuove il `.tmp`. La persistenza resta quindi funzionante, ma la sostituzione non è
+atomica in quel fallback.
+
 
 ## 8.2 Decisioni prese (e perché)
 
@@ -54,10 +60,12 @@ non è ottenibile.
 | La faccia è il guscio, non un'app | possiede framebuffer, loop, input, launcher, HUD, servizio vocale |
 | Una sola app per volta | una risorsa per volta: l'heap interno è il vincolo |
 | `onOpen`/`onClose` espliciti + tabella di factory | il ciclo di vita è dichiarato, non dedotto |
-| Config JSON su SD, NVS solo cache | l'utente può modificare `/config.json` con l'editor |
+| Quattro JSON su SD, NVS solo per migrazione | l'utente modifica il gruppo interessato senza sovrascrivere le altre liste |
+
 | `Net` servizio con 4 stati + badge | la rete non appartiene all'assistente |
 | Il web è l'unico componente sempre attivo | l'utente deve poterlo raggiungere sempre |
-| Decoder creato al play e rilasciato alla chiusura | 22 KB di stack non si tengono per un player chiuso |
+| Decoder creato al play e rilasciato alla chiusura | 8 KB di stack non si tengono per un player chiuso |
+
 | Il tile-diff è "toccato in questo frame o nel precedente" | il diff XOR lasciava scie: la correttezza prima dei fps |
 | QSPI a 80 MHz | push 27 → 21 ms, pannello pulito (verificato a video) |
 | `Serial.setTxTimeoutMs(0)` | senza monitor la USB CDC bloccava il loop per 1,4–4 s |
@@ -69,11 +77,17 @@ non è ottenibile.
 | SNTP con `TZ=CET-1CEST` e copia nell'RTC | senza `configTime()` l'ora restava al 1970 e l'RTC al 2000: orologio `--:--` |
 | Retry Wi‑Fi fino a 5 min, mai terminale | spegnere la radio in `FAILED` impediva di riprendere la rete tornata disponibile |
 | `/api/screen.vlq` per l'anteprima | 494 KB di BMP non reggono 1 fps: 92×112 (31 KB) costruiti in PSRAM e inviati in blocco |
-| Un solo `config.json` con `networks[]`, `wifiLast`, `feeds[]` | l'utente aggiunge una rete o un feed da un PC; NVS resta solo cache/migrazione |
+| Quattro file JSON: `system`, `wifi`, `feeds`, `streams` | ogni pagina scrive solo il proprio gruppo; le API non accettano più la sovrascrittura monolitica |
+
 | Wi-Fi: ultima usata, poi ciclo su tutte | "la prima rete disponibile", non "la prima del file"; 2 tentativi per rete e wrap |
 | A schermo spento il tocco non sveglia | il pannello è scuro di proposito: il dito non vede dove tocca; sveglia solo un tasto fisico |
 | Il launcher non è nella propria lista | la riga "App" (icona android) apriva la pagina già aperta: nascosta |
 | News in un task one-shot | il TLS nella loop task (8 KB) sarebbe al limite; 10–14 s senza congelare il vetro |
+| CST816S decodifica l'evento `Up` | il conteggio delle dita e INT possono restare obsoleti: senza l'evento il tocco non veniva rilasciato |
+| Il watchdog touch è 5 s e congela il report | una pressione ferma legittima non deve essere tagliata; il lock evita di riinterpreterla come nuovo Down |
+| GBC: D-pad held, START/SELECT pulse | i due modelli di input hanno semantica diversa: tenere un tasto e premere un tasto |
+| ROM GBC in PSRAM e save su LittleFS | la ROM può occupare fino a 8 MB; il filesystem FAT è lento e il save deve essere piccolo e durevole |
+
 
 ## 8.3 Tentativi da non ripetere
 
@@ -99,8 +113,8 @@ non è ottenibile.
 |---|---|---|
 | P8 | heap/TLS: ridurre i 40 KB di Wi‑Fi/lwIP per far convivere TLS e decoder | aperto |
 | P9 | `SdMutex` unico su `SD_MMC` | aperto |
-| P6 | emulatore linkabile | aperto |
-| P10 | BLE con guard heap e default OFF | guard presente, convivenza no |
+| P6 | build host dell'emulatore verificata | integrazione presente, build non eseguita per assenza di `make`/`g++` |
+| P10 | BLE con guard heap e default OFF | guard runtime 90 KB/32 KB presente; modalità boot BLE-only separata |
 | – | stream da webcam snapshot (polling) | aperto |
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
 | – | OTA (oggi solo USB) | aperto |
@@ -136,20 +150,42 @@ non è ottenibile.
 - **Il modello LLM scelto nel web si perdeva al riavvio**: `POST /api/llm/select` scrive
   `Models:Llm:FileName` in `appsettings.json`.
 
-## 8.5 Le misure di riferimento (2026-11-15)
+### Risolti il 2026-11-20 (touch CST816S e GBC)
 
-- Build: **RAM 47,6% (156.080 B)**, **Flash 37,7% (2.370.290 B)**.
+- **Il tocco non veniva rilasciato**: CST816S ha un evento `Up` esplicito, ma il driver
+  leggeva solo fingers/INT; con INT basso e fingers obsoleto la pressione restava attiva.
+  Ora l'evento `Up` rilascia subito, conservando l'ultima coordinata per la classificazione
+  della gesture.
+- **Il controller congelato**: un report identico per 5 s viene trattato come freeze e
+  rilasciato una volta sola; il lock impedisce che il report ripetuto venga letto come
+  nuovo tocco.
+- **GBC sul device**: apertura, ROM picker, D-pad, A/B, START/SELECT, HOME e save sono
+  collegati all'app; il rilascio delle risorse alla chiusura è stato verificato via API.
+- **Config e API**: la configurazione è divisa in quattro JSON; `POST /api/config` monolitico
+  è disabilitato con 410 e le scritture sono typed per gruppo.
+
+## 8.5 Le misure di riferimento
+
+- Build storico (2026-11-15): **RAM 47,6% (156.080 B)**, **Flash 37,7% (2.370.290 B)**.
 - Build con il lavoro sulla voce (2026-11-17): **RAM 29,8% (97.632 B)**, **Flash 39,4% (2.475.918 B)**.
-- Boot: **5/5** puliti (e 3/3, 8/8 nei giri precedenti).
+- Build corrente (2026-11-20): **RAM 47,2% (154.736 B)**, **Flash 42,7% (2.688.458 B
+  su 6.291.456 B)**.
+- Boot del rilascio touch/GBC: **3/3 puliti**.
+
 - Heap a riposo: **77–88 KB liberi, 35–45 KB nel blocco più grande** (PSRAM 5,2 MB).
 - Frame: faccia 22–24 fps, launcher 24, galleria 30, player fermo 22, player in riproduzione
   13–15, news a riposo 24.
-- API: **39 ok / 0 errori** (`api_sweep.py`).
+- API sweep: il tool precedente ha riportato **39 ok / 0 errori**; dopo l'estensione alle
+  13 app il totale cambia e viene registrato nella verifica finale.
+
 - Orologio: `rtcValid:true` dopo il primo SNTP; l'ora avanza fra i riavvii grazie all'RTC.
 - Telecomando `/control`: anteprima 92×112, **1,3–1,8 fps**, frame 230–600 ms.
 - News: 2 sorgenti (HN + BBC) → **24 titoli** in 10–14 s; il fetch costa ~10 KB di heap
   interno nel punto più basso (guardia a 30 KB contigui).
 - Foto: 64; brani: 62 (la cartella `/sparky/music` ha 90 file: 62 mp3 + copertine).
+- Touch CST816S: test host `Down → Contact → Up` + watchdog 5 s superato; rilascio API GBC
+  verificato sul device.
+
 
 ## 8.6 Dove guardare i dettagli
 
@@ -161,7 +197,9 @@ non è ottenibile.
   `gemini_live_model_free_tier`, `gemini_live_ws_tls_not_viable`,
   `boot_pmu_i2c_dependency`, `mp3_decoder_task_priority`, `mp3_cover_decode_in_screen_task`,
   `i2c_100khz_no_benefit`, `no_return_inside_portenter_critical`.
-## 8.7 Memoria: il numero che conta (2026-11-15, sera)
+## 8.7 Memoria: il numero che conta
+
+Riferimento storico della modalità BLE-only (2026-11-15):
 
 | Configurazione | heap libero | blocco più grande |
 |---|---|---|
@@ -169,12 +207,12 @@ non è ottenibile.
 | Wi-Fi + web (BLE **off**) | **78–79 KB** | 36 KB |
 | Wi-Fi + web + **BLE on** | **15 KB** | 7,6 KB |
 
-Il BLE (NimBLE) costa **63 KB** di RAM interna: si avvia solo se `bleEnabled` è vero e
-parte *prima* del Wi-Fi, quando il blocco libero è ancora ~98 KB. Con BLE attivo restano
-15 KB: musica, assistente e news TLS non possono allocare. Quindi BLE è opt-in e va
-spento quando serve l'audio. **Non è un problema hardware**: la scansione non trovava
-nulla perché il task leggeva `getResults()` senza aver mai avviato la scansione; ora usa
-`getResults(durata)` e trova i dispositivi (verificato: 3 periferiche, tra cui un Quest 3).
+La modalità runtime attuale usa guard più espliciti: **90 KB** di heap interno libero e
+**32 KB** di blocco contiguo. Il toggle non riavvia e, se il guard passa, mantiene il web
+raggiungibile. La tabella sopra descrive il vecchio percorso BLE-only e non va usata come
+soglia del toggle corrente. La scansione usa `getResults(durata)` e trova i dispositivi
+(verificato in precedenza: 3 periferiche, tra cui un Quest 3).
+
 
 Le statistiche a intervallo leggono il CSV dal punto giusto (offset calcolato dagli epoch):
 24 h ≈ 1,5 s, 6 h ≈ 0,7 s, 1 h ≈ 0,6 s — solo quando la pagina le chiede.

@@ -26,7 +26,7 @@ enum Gesture : uint8_t {
 
 // One consolidated sensor snapshot for the Brain.
 struct SensorState {
-  // Microphones (ES7210 via I2S TDM)
+  // Mono microphone envelope (ES8311 I2S RX)
   bool soundDirValid = false;
   float soundDir = 0.0f;    // degrees, + = right of robot
   float soundLevel = 0.0f;  // rms 0..1
@@ -42,7 +42,7 @@ struct SensorState {
   float audioFloor = 0.01f;       // background floor level
   uint32_t audioDirMs_ = 0;       // last direction estimate timestamp (ms)
 
-  // Touch (CST820) - coordinates in face units (128x64 stage)
+  // Touch (CST816S/CST820) - coordinates in face units (128x64 stage)
   bool touching = false;
   float touchX = 0.0f, touchY = 0.0f;
   Gesture gesture = G_NONE;

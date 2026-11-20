@@ -1,6 +1,6 @@
 // A camera on the glass: an MJPEG stream (multipart/x-mixed-replace) or a JPEG snapshot
 // URL polled a few times a second. The URL and the optional basic credentials come from
-// /config.json ("streams"), so the page can be started from the robot itself.
+// /streams.json, so the page can be started from the robot itself.
 //
 // The work happens in a task of its own: the HTTP read and the JPEG decode are slow and
 // must never stall the glass. The decoded frame lives in PSRAM (368x448 RGB565), like the

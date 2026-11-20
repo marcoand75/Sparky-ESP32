@@ -291,7 +291,7 @@ bool begin() {
   // 1 KB free (the device aborted with "allocate_dma_buf: not enough mem").
   //
   // The rule: start only if, after BLE, there is still enough ROOM for WiFi + the web
-  // server + the MP3 decoder task (~22 KB of stack). That means a big free heap AND a
+  // server + the MP3 decoder task (8 KB of stack). That means a big free heap AND a
   // big contiguous block. Below the limits BLE is skipped and the device keeps the
   // web server, the music and the news.
   const uint32_t kMinFree = 90000;    // BLE (64) + WiFi (44) + web (16) + margin

@@ -1,19 +1,14 @@
-// Web service for settings management and tools (audio upload / playback).
-// Lightweight page, dark and to the point: control the device without touching it.
+// Web service: HTTP API, embedded control page and the multi-tab device UI.
+// The page is generated from src/web/assets/ and exposed at /; /control is the
+// low-bandwidth remote-control view.
 //
-// Pages (tabs):
-//   /                 Settings (volume, brightness, voice, Wi-Fi, wake word, ...)
-//   /?tab=tools       Tools (upload an audio clip, play it, delete it)
+// Main JSON API groups:
+//   GET  /api/info, /api/perf, /api/stats, /api/config, /api/net, /api/apps
+//   GET/POST /api/settings, /api/wifi/*, /api/news/sources, /api/streams/*
+//   GET  /api/audio/list, /api/music/*, /api/photos/*, /api/face/*
+//   POST /api/audio (multipart upload), /api/audio/play, /api/audio/delete
 //
-// JSON API:
-//   GET  /api/settings
-//   POST /api/settings    (form data)
-//   GET  /api/info        (device + battery + Wi-Fi)
-//   GET  /api/audio/list  (names of uploaded clips)
-//   POST /api/audio       (multipart upload, ?name=foo)
-//   POST /api/audio/raw   (raw s16le 16 kHz mono body, ?name=foo)
-//   POST /api/audio/play  { "name": "foo" }
-//   POST /api/audio/delete{ "name": "foo" }
+// The full route catalog is documented in docs/5-API-HTTP.md.
 #ifndef WEB_WEBSERVICE_H
 #define WEB_WEBSERVICE_H
 
@@ -56,9 +51,11 @@ bool screenOn();
 // Mirror-only: the firmware tells the web the glass changed (idle/PWR/BOOT), so
 // /api/info's screenOn matches reality without re-triggering the apply callback.
 void setScreenState(bool on);
-// ---- the configuration file (the same /config.json a human edits on the SD) -----
-void configGet(JsonObject out);              // the current settings as JSON
-bool configPost(const String &body, bool &sd);  // applies and saves; sd = written to the card
+// ---- configuration export ---------------------------------------------------------
+// GET /api/config is a read-only compatibility export. Writes are scoped to the
+// typed /api/settings, /api/wifi/*, /api/news/sources and /api/streams/* APIs.
+void configGet(JsonObject out);
+bool configPost(const String &body, bool &sd);
 // ---- one API per app -----------------------------------------------------------
 // Registers the per-app JSON hook (called by /api/app/<id>).
 void setAppJson(AppJsonFn fn);
@@ -67,10 +64,9 @@ void setAppJson(AppJsonFn fn);
 typedef void (*AppOpenFn)(uint8_t appId);
 typedef void (*AppCloseFn)();
 void setAppControl(AppOpenFn open, AppCloseFn close);
-// The player is wired early (setup) and the MP3 decoder task is created right there,
-// while the heap is still in one piece: after the web server has run, the largest free
-// block (30 KB on this board) is smaller than the decoder stack (34 KB) and the player
-// would not start at all. See musicTask().
+// The player is wired during setup. The MP3 decoder task is created lazily on the
+// first play, with an 8 KB stack, and released when playback ends or the assistant
+// needs the room. See musicTask().
 void attach(Player *player, Listener *listener);
 // The decoder task is a resource of the player: created on the first play, released when
 // the app closes (or when the assistant needs the room). See musicTask().

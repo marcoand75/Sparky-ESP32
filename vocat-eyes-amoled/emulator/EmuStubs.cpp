@@ -122,19 +122,42 @@ const uint8_t A_RTC = 0x51;
 
 uint8_t bcd(uint8_t v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
 
+// CST816S event state: the controller reports Down once, Contact while the
+// finger remains, and Up on lift-off. The firmware uses that final event for
+// an immediate release, so the mock must expose the same transition.
+static bool emuTouchWasDown = false;
+static int emuTouchLastX = 0, emuTouchLastY = 0;
+
 void fillI2C(uint8_t addr, uint8_t reg, uint8_t *out, uint8_t n) {
   for (uint8_t i = 0; i < n; i++) out[i] = 0;
   if (addr == A_TOUCH) {
     if (reg == 0xA7) { out[0] = 0xB5; return; }  // "I am a CST816S"
     if (reg == 0x00) { out[0] = 0x00; return; }
     if (reg == 0x01) {
-      // CST816S layout over the shared 6-byte window: b[1]=fingers, b[2..3]=x, b[4..5]=y.
+      // CST816S layout over the shared 6-byte window: b[1]=fingers,
+      // b[2]=event + X-high, b[3]=X-low, b[4..5]=Y.
       int x = emuHw.touchX, y = emuHw.touchY;
-      if (x < 0) x = 0; if (x >= SCREEN_W) x = SCREEN_W - 1;
-      if (y < 0) y = 0; if (y >= SCREEN_H) y = SCREEN_H - 1;
+      if (x < 0) x = 0;
+      if (x >= SCREEN_W) x = SCREEN_W - 1;
+      if (y < 0) y = 0;
+      if (y >= SCREEN_H) y = SCREEN_H - 1;
+
+      uint8_t event = 1;  // Up
+      if (emuHw.touchDown) {
+        if (!emuTouchWasDown) event = 0;  // Down
+        else event = 2;                    // Contact
+        emuTouchWasDown = true;
+        emuTouchLastX = x;
+        emuTouchLastY = y;
+      } else {
+        emuTouchWasDown = false;
+        x = emuTouchLastX;
+        y = emuTouchLastY;
+      }
+
       out[0] = 0;
       out[1] = emuHw.touchDown ? 1 : 0;
-      out[2] = (uint8_t)((x >> 8) & 0x0F);
+      out[2] = (uint8_t)((event << 6) | ((x >> 8) & 0x0F));
       out[3] = (uint8_t)(x & 0xFF);
       out[4] = (uint8_t)((y >> 8) & 0x0F);
       out[5] = (uint8_t)(y & 0xFF);

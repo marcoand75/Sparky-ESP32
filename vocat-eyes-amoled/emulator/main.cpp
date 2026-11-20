@@ -404,7 +404,7 @@ static void drawPanel(int x0, int winH) {
 
   led(x + 8, y + 10, s.touching, OK_C);
   label("Touch", x + 22, y + 5, TXT);
-  label("CST820", x + 90, y + 5, DIM);
+  label("CST816S", x + 90, y + 5, DIM);
   label(s.touching ? TextFormat("%.0f,%.0f", s.touchX, s.touchY) : "none", x + 160, y + 5, s.touching ? TXT : DIM);
   if (button({(float)x + 332, (float)y, 80, 20}, "clock  [I]")) brain.requestInfo();
   y += row;
