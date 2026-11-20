@@ -1435,6 +1435,16 @@ static void appJson(const App &app, JsonObject out) {
       out["slideshow"] = galleryScreen.slideshow();
       break;
 #endif
+#if GAMEBOY_ENABLE
+    case APP_GBC:
+      out["state"] = gbcScreen.browsing() ? "browsing" : "playing";
+      out["title"] = gbcScreen.title();
+      out["apu"] = gbcScreen.apuEnabled();
+      out["audioFrames"] = gbcScreen.audioFrames();
+      out["audioNonZeroFrames"] = gbcScreen.audioNonZeroFrames();
+      out["audioPeak"] = gbcScreen.audioPeak();
+      break;
+#endif
     case APP_ASSISTANT:
       out["state"] = (WebService::voiceBusy() || WebService::chatBusy()) ? "busy" : "idle";
       out["busy"] = WebService::voiceBusy() || WebService::chatBusy();
@@ -1538,6 +1548,11 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   // The ring of the player is the only way sound comes out: if the allocation fails,
   // NOTHING plays (voice, music, chirps) and it must be visible at boot.
   if (!player.begin(&audio, &codec)) Serial.println("player: ring allocation FAILED (no sound at all)");
+#if GAMEBOY_ENABLE
+  // The Game Boy APU feeds the same Player queue as the voice and the music:
+  // one I2S writer, one PA state, no races between two tasks.
+  gbcScreen.begin(&player);
+#endif
   listener.begin(&audio, &sensors);
   wakeWord.begin(&listener);
   gemini.begin(&player, &listener);

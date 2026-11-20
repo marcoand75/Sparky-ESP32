@@ -203,7 +203,7 @@ Il rilascio CST816S ha due livelli di verifica:
 Per il Game Boy:
 
 ```powershell
-# apre l'app; lo stato deve passare da closed a open
+# apre l'app; lo stato deve passare da closed a browsing
 Invoke-RestMethod "http://192.168.100.79/api/app/gbc?action=open" -Method Post
 (Invoke-RestMethod "http://192.168.100.79/api/app/gbc") | Select-Object state,active
 
@@ -216,9 +216,43 @@ Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=pwr&kind=short" -M
 Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=pwr&kind=long" -Method Post
 ```
 
+### L'audio del Game Boy
+
+L'audio si verifica senza orecchio: l'APU MiniGB viene renderizzata nel loop, i campioni
+mono a 16 kHz finiscono nella coda del `Player` e l'I2S li scrive nel codec. I numeri
+nell'API dicono se la catena funziona.
+
+```powershell
+# 1. avvia una ROM dal picker (14 = Tetris DX nell'elenco del device)
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=right&arg=14" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=up" -Method Post
+Start-Sleep -Seconds 12
+
+# 2. la ROM suona?
+(Invoke-RestMethod "http://192.168.100.79/api/app/gbc") |
+  Select-Object state,title,apu,audioFrames,audioNonZeroFrames,audioPeak
+
+# 3. i campioni sono usciti davvero?
+(Invoke-RestMethod "http://192.168.100.79/api/diag") |
+  Select-Object pa,pPushed,pQueued,i2sWritten,i2sTimeouts,codecOk,rxPeak
+```
+
+I criteri sono: `state=playing`, `apu:true`, `audioNonZeroFrames>0`, `audioPeak>0`;
+`pPushed` e `i2sWritten` crescono insieme (~16.000 campioni al secondo, il tasso
+dell'APU), `pQueued` resta sotto un secondo di audio (nessun backlog), `i2sTimeouts:0` e
+`codecOk:true`. `rxPeak` non zero indica il ritorno acustico del codec.
+
+Misure del rilascio del 2026-11-20 (Tetris DX sul device): `audioFrames:403536`,
+`audioNonZeroFrames:50272`, `audioPeak:14322`; in 5 s `pPushed` e `i2sWritten` sono
+cresciuti di ~81.600 campioni, `pQueued:2832`, `i2sTimeouts:0`, `codecOk:true`,
+`rxPeak:9648`. La prova host (harness Peanut-GB + APU compilato con MSVC) dà gli stessi
+picchi: Tetris 14322, Rayman 21483, Blade 17899; Aliens e Asteroids restano muti
+(nessuna musica in quei dump).
+
 Nel rilascio del 2026-11-20 sono stati verificati: API GBC, screenshot, BOOT breve, PWR
-lungo e rilascio touch via test host. La verifica manuale del dito sul vetro e dei pulsanti
-fisici resta una prova distinta.
+lungo, rilascio touch via test host e audio (APU, catena I2S, codec). La verifica manuale
+del dito sul vetro, dei pulsanti fisici e dell'udibilità sullo speaker resta una prova
+distinta.
 
 ## 7.13 Checklist di accettazione
 
@@ -236,7 +270,8 @@ Per ogni modifica che tocca l'UI o un servizio:
       tasti) oltre alle API
 - [ ] se tocca il tempo: `/api/info` → `rtcValid:true` e `time` che avanza di minuto in minuto
 - [ ] se tocca il touch CST816S: test `Down → Contact → Up` + prova manuale del lift-off
-- [ ] se tocca GBC: apertura, stato, screenshot, A/B, HOME e rilascio delle risorse
+- [ ] se tocca GBC: apertura, stato, screenshot, A/B, HOME, rilascio delle risorse e
+      audio (`apu:true`, `audioNonZeroFrames>0`, `audioPeak>0`, `i2sTimeouts:0`)
 - [ ] commit con le misure nel corpo
 
 ## 7.14 Cosa non si può testare da remoto

@@ -38,12 +38,15 @@ struct RomEntry {
   uint8_t *data = nullptr;
 };
 
+class Player;
+
 class GbcScreen {
  public:
   // ---- save-state constants --------------------------------------------------
   static constexpr int kMaxSaveBytes = 32 * 1024;
   static constexpr int kDirtyThreshold = 64;
 
+  void begin(Player *player);
   void open();
   void close();
   bool active() const { return open_; }
@@ -51,6 +54,13 @@ class GbcScreen {
 
   void update(const SensorState &s, uint32_t nowMs);
   void draw(Canvas &c, uint32_t nowMs);
+
+  // Audio diagnostics: NR52 state and the samples produced by the APU.
+  bool apuEnabled() const;
+  uint32_t audioFrames() const;
+  uint32_t audioNonZeroFrames() const;
+  uint32_t audioPeak() const;
+  const char *title() const;
 
   // SHORT press of a side button: BOOT -> A, PWR -> B.
   void sideButton(bool boot);
@@ -130,9 +140,6 @@ extern GbcScreen gbcScreen;
 GbcScreen *gbcActive();
 
 #endif
-
-
-
 
 
 

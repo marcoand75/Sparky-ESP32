@@ -78,8 +78,8 @@ POST /api/app/music?cmd=ok
 
 Campi per app: `music` → `playing, paused, index, count, track, volume`;
 `gallery` → `index, count, slideshow`; `assistant` → `busy, hearing`;
-`settings` → `volume, brightness, mp3Volume, voice`; `gbc` usa lo stato generico
-`open|closed`.
+`settings` → `volume, brightness, mp3Volume, voice`; `gbc` → `title, apu, audioFrames,
+audioNonZeroFrames, audioPeak` con `state=browsing|playing`.
 
 ### Game Boy
 
@@ -93,6 +93,29 @@ Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=short" -
 Le coordinate del tap sono in face unit. BOOT breve = A, PWR breve = B; una pressione
 lunga di almeno 1000 ms su BOOT o PWR torna alla home. Le ROM sono cercate nella SD in
 `/sparky/gbc`; i save sono scritti su LittleFS in `/sparky/gbc/<title>.sav`.
+
+La stessa app si pilota anche a parole chiave (`cmd`), senza toccare il vetro: nel picker
+`right`/`left` spostano la selezione (`arg` = quanti passi, max 20) e `up` conferma la ROM
+scelta (è il pulsante A).
+
+```powershell
+# sceglie la 15ª ROM (indice 0) e la avvia
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=right&arg=14" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=up" -Method Post
+```
+
+L'audio è diagnosticabile dagli stessi campi dell'app:
+
+```json
+GET /api/app/gbc
+{"ok":true,"id":11,"title":"TETRIS DX","api":"gbc","active":true,"state":"playing",
+ "apu":true,"audioFrames":403536,"audioNonZeroFrames":50272,"audioPeak":14322}
+```
+
+`apu` è il bit 7 di NR52 (l'APU è accesa), `audioFrames` i campioni resi,
+`audioNonZeroFrames` quelli non nulli, `audioPeak` l'ampiezza massima. Con `apu:true` e
+`audioNonZeroFrames>0` il gioco sta suonando: per la prova completa (campioni usciti dal
+codec) leggere `/api/diag` → `pPushed`, `i2sWritten`, `i2sTimeouts`, `codecOk`.
 
 ## 5.4 Schermo e input
 

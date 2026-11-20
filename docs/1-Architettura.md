@@ -302,8 +302,8 @@ l'emulatore viene aggiornato e disegnato nel loop, con le ROM e i buffer in PSRA
 - ROM: SD FAT, `/sparky/gbc/*.gb`, `.gbc`, `.rom`; dimensione ammessa 32 KB–8 MB.
 - Save: LittleFS, `/sparky/gbc/<title>.sav`; in caricamento è accettato anche il percorso
   legacy `/sparky/saves/<title>.sav`.
-- Stato API: `state=closed` quando l'app non è aperta e `state=open` quando è attiva
-  (browser ROM o gioco in esecuzione).
+- Stato API: `state=closed` quando l'app non è aperta, `state=browsing` quando è
+  aperta sul picker delle ROM e `state=playing` quando un gioco è in esecuzione.
 - Apertura: `POST /api/app/gbc?action=open`; stato: `GET /api/app/gbc`.
 - Controlli esterni: `POST /api/input/tap?x=&y=` e
   `POST /api/input/button?btn=boot|pwr&kind=short|long`; quest'ultima via è pensata per
@@ -313,6 +313,30 @@ I tasti touch sono divisi in zone: D-pad laterale per LEFT/RIGHT e centrale per 
 A e B in basso, START e SELECT in alto. Il D-pad mantiene lo stato premuto finché il
 dito resta sul vetro; START e SELECT generano invece un pulse. I due tasti fisici
 corrispondono ad A e B con pressione breve; una pressione lunga (1 s) torna alla home.
+
+### L'audio (APU)
+
+Il suono non è un task: è l'APU MiniGB (`src/emulator/minigb_apu.*`, MIT, da Peanut-GB)
+renderizzata dentro il loop dell'emulatore.
+
+- Peanut-GB chiama `audio_read()`/`audio_write()` sui registri 0xFF10–0xFF3F: la callback
+  gira in `GbcScreen`, non nel core.
+- I campioni sono stereo a 16 kHz; lo speaker del robot è mono, quindi i due canali sono
+  mediati e il risultato finisce nella coda condivisa del `Player` (`push16k`): **un solo
+  writer I2S**, nessun secondo percorso audio.
+- Il rendering segue il tempo reale: il buffer è calcolato sul `dt` effettivo (max 250 ms)
+  e accodato a pezzi da 320 campioni. In fast-forward (3x/6x) l'audio resta a velocità
+  reale: nessun backlog, nessun ritardo accumulato.
+- Diagnostica: `GET /api/app/gbc` espone `apu` (bit 7 di NR52), `audioFrames` (campioni
+  resi), `audioNonZeroFrames` (campioni non nulli) e `audioPeak` (ampiezza massima).
+  Con `apu:true`, `audioNonZeroFrames>0` e `audioPeak>0` il gioco sta suonando;
+  `GET /api/diag` dice se i campioni sono usciti (`pPushed`, `i2sWritten`, `i2sTimeouts`,
+  `codecOk`).
+- Differenze rispetto all'APU MiniGB originale: il volume della wave è 1/32 (upstream
+  1/64) e il nibble viene firmsato *prima* dello shift, così i tre livelli sono 100/50/25%
+  come sull'hardware reale (upstream sposta il nibble unsigned e sottrae 8, introducendo
+  un offset DC). Ci sono inoltre guard di divisione per zero sul length counter e di
+  indice sui registri NR50/NR51.
 
 ## 1.15 Il percorso di un tocco
 

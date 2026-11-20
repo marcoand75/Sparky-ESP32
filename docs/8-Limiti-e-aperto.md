@@ -44,7 +44,9 @@ Gallery, Assistant, Diagnostics, Game Boy e altre) contro gli stub hardware. La 
 dell'integrazione è presente, ma nel rilascio del 2026-11-20 non era disponibile un
 toolchain host (`make`/`g++` nel PATH), quindi non è stata prodotta una build completa.
 Non concludere che l'emulatore "non compila": serve eseguire `make -C emulator` e correggere
-gli errori reali, se presenti.
+gli errori reali, se presenti. Il solo pezzo che è stato compilato in host è l'APU:
+Peanut-GB + `minigb_apu.cpp` girano in un harness nativo compilato con MSVC (su Windows
+non c'è `g++`), e i suoi picchi coincidono con quelli del device.
 
 ### `SD_MMC::rename()` può non essere supportato
 Il VFS FAT di questo core può restituire `false` a `rename()`. Ogni writer JSON prova prima
@@ -113,7 +115,7 @@ atomica in quel fallback.
 |---|---|---|
 | P8 | heap/TLS: ridurre i 40 KB di Wi‑Fi/lwIP per far convivere TLS e decoder | aperto |
 | P9 | `SdMutex` unico su `SD_MMC` | aperto |
-| P6 | build host dell'emulatore verificata | integrazione presente, build non eseguita per assenza di `make`/`g++` |
+| P6 | build host dell'emulatore verificata | integrazione presente, build non eseguita per assenza di `make`/`g++` (solo l'APU è compilata in host con MSVC) |
 | P10 | BLE con guard heap e default OFF | guard runtime 90 KB/32 KB presente; modalità boot BLE-only separata |
 | – | stream da webcam snapshot (polling) | aperto |
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
@@ -161,6 +163,12 @@ atomica in quel fallback.
   nuovo tocco.
 - **GBC sul device**: apertura, ROM picker, D-pad, A/B, START/SELECT, HOME e save sono
   collegati all'app; il rilascio delle risorse alla chiusura è stato verificato via API.
+- **GBC muto**: l'emulatore non produceva suono perché non c'era un'APU. Ora c'è
+  `src/emulator/minigb_apu.*` (MiniGB, MIT): i campioni mono a 16 kHz finiscono nella
+  coda condivisa del `Player` e l'I2S li scrive nel codec (un solo writer). Sul device
+  Tetris DX dà `audioPeak:14322` con `audioNonZeroFrames:50272` e la catena I2S resta
+  pulita (`i2sTimeouts:0`, `codecOk:true`); l'harness host dà gli stessi picchi
+  (Tetris 14322, Rayman 21483, Blade 17899).
 - **Config e API**: la configurazione è divisa in quattro JSON; `POST /api/config` monolitico
   è disabilitato con 410 e le scritture sono typed per gruppo.
 
@@ -168,8 +176,8 @@ atomica in quel fallback.
 
 - Build storico (2026-11-15): **RAM 47,6% (156.080 B)**, **Flash 37,7% (2.370.290 B)**.
 - Build con il lavoro sulla voce (2026-11-17): **RAM 29,8% (97.632 B)**, **Flash 39,4% (2.475.918 B)**.
-- Build corrente (2026-11-20): **RAM 47,2% (154.736 B)**, **Flash 42,7% (2.688.458 B
-  su 6.291.456 B)**.
+- Build corrente (2026-11-20, con APU GBC): **RAM 47,7% (156.296 B)**, **Flash 42,8%
+  (2.691.834 B su 6.291.456 B)**.
 - Boot del rilascio touch/GBC: **3/3 puliti**.
 
 - Heap a riposo: **77–88 KB liberi, 35–45 KB nel blocco più grande** (PSRAM 5,2 MB).

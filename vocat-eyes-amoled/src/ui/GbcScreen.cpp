@@ -11,21 +11,36 @@
 #if !defined(EMULATOR)
 #include <esp_heap_caps.h>
 #endif
+#include "../audio/Player.h"
+#include "../emulator/minigb_apu.h"
+
 #define ENABLE_SOUND 1
-#include "../audio/AudioIo.h"
-extern AudioIo audio;
 
 namespace {
-uint8_t sApu[0x30] = {};
-float sPh1 = 0.0f, sPh2 = 0.0f;
+MinigbApu::Context sApu;
+Player *sPlayer = nullptr;
+// The counters are written by the loop task and read by the web task, so they
+// are volatile like the other cross-task diagnostics of the firmware.
+volatile uint32_t sAudioFrames = 0;
+volatile uint32_t sAudioNonZeroFrames = 0;
+volatile uint32_t sAudioPeak = 0;
+volatile bool sApuEnabled = false;
+
+void resetAudioDiagnostics() {
+  sAudioFrames = 0;
+  sAudioNonZeroFrames = 0;
+  sAudioPeak = 0;
+  sApuEnabled = false;
 }
+}  // namespace
 
 static uint8_t audio_read(uint32_t addr) {
-  const uint32_t i = (addr >= 0xFF10 && addr <= 0xFF3F) ? addr - 0xFF10 : 0;
-  return sApu[i & 0x3F];
+  if (addr < 0xFF10 || addr > 0xFF3F) return 0xFF;
+  return MinigbApu::readRegister(&sApu, (uint16_t)addr);
 }
 static void audio_write(uint32_t addr, uint8_t val) {
-  if (addr >= 0xFF10 && addr <= 0xFF3F) sApu[addr - 0xFF10] = val;
+  if (addr < 0xFF10 || addr > 0xFF3F) return;
+  MinigbApu::writeRegister(&sApu, (uint16_t)addr, val);
 }
 
 #ifdef LCD_WIDTH
@@ -173,48 +188,52 @@ void textLeft(Canvas &c, int x, int y, const char *s, int dot, Rgb color, float 
 }
 
 #if !defined(EMULATOR)
+// Renders the elapsed wall time into 16 kHz mono samples and hands them to the
+// shared Player queue: one I2S writer, one PA state, no second audio path.
+// The APU renders stereo; the little speaker of the robot is mono, so the two
+// channels are averaged (and clipped, just in case).
 void apuRender(uint32_t dtMs) {
-  static bool outOk = true;
-  if (!outOk || !audio.ok()) return;
-  if (!(sApu[0x16] & 0x80) || dtMs == 0) return;
-  int n = (int)(16000u * dtMs / 1000u);
-  if (n <= 0) return;
-  if (n > 1600) n = 1600;
-  static int16_t buf[320];
-  const float dutyTab[4] = {0.125f, 0.25f, 0.5f, 0.75f};
-  int done = 0;
-  while (done < n) {
-    int k = n - done;
-    if (k > 320) k = 320;
-    for (int i = 0; i < k; i++) {
-      int mix = 0;
-      const uint8_t v1 = sApu[0x12] >> 4;
-      const int f1 = ((sApu[0x14] & 7) << 8) | sApu[0x13];
-      if (v1 && f1) {
-        sPh1 += (131072.0f / (float)(2048 - f1)) / 16000.0f;
-        if (sPh1 >= 1.0f) sPh1 -= 1.0f;
-        mix += (sPh1 < dutyTab[(sApu[0x11] >> 6) & 3]) ? (v1 * 600) : -(v1 * 600);
-      }
-      const uint8_t v2 = sApu[0x17] >> 4;
-      const int f2 = ((sApu[0x19] & 7) << 8) | sApu[0x18];
-      if (v2 && f2) {
-        sPh2 += (131072.0f / (float)(2048 - f2)) / 16000.0f;
-        if (sPh2 >= 1.0f) sPh2 -= 1.0f;
-        mix += (sPh2 < dutyTab[(sApu[0x16] >> 6) & 3]) ? (v2 * 600) : -(v2 * 600);
-      }
-      if (mix > 16000) mix = 16000;
-      if (mix < -16000) mix = -16000;
-      buf[i] = (int16_t)mix;
+  if (!sPlayer || !sPlayer->ok() || dtMs == 0) return;
+
+  sApuEnabled = (MinigbApu::readRegister(&sApu, 0xFF26) & 0x80) != 0;
+  if (!sApuEnabled) return;
+
+  size_t remaining = (size_t)MinigbApu::kSampleRate * dtMs / 1000u;
+  if (!remaining) return;
+
+  static int16_t stereo[320 * 2];
+  static int16_t mono[320];
+  while (remaining) {
+    const size_t count = remaining > 320 ? 320 : remaining;
+    MinigbApu::render(&sApu, stereo, count);
+    for (size_t i = 0; i < count; i++) {
+      int32_t sample = ((int32_t)stereo[i * 2] + stereo[i * 2 + 1]) / 2;
+      if (sample > INT16_MAX) sample = INT16_MAX;
+      if (sample < INT16_MIN) sample = INT16_MIN;
+      mono[i] = (int16_t)sample;
+      if (sample) sAudioNonZeroFrames = sAudioNonZeroFrames + 1;
+      const uint32_t magnitude = sample < 0 ? (uint32_t)(-sample) : (uint32_t)sample;
+      if (magnitude > sAudioPeak) sAudioPeak = magnitude;
     }
-    if (audio.writeMono(buf, (size_t)k) != (size_t)k) {
-      outOk = false;
-      return;
-    }
-    done += k;
+    sPlayer->push16k(mono, count);
+    sAudioFrames += count;
+    remaining -= count;
   }
 }
 #endif
 }  // namespace
+
+void GbcScreen::begin(Player *player) {
+  sPlayer = player;
+  MinigbApu::init(&sApu);
+  resetAudioDiagnostics();
+}
+
+bool GbcScreen::apuEnabled() const { return sApuEnabled; }
+uint32_t GbcScreen::audioFrames() const { return sAudioFrames; }
+uint32_t GbcScreen::audioNonZeroFrames() const { return sAudioNonZeroFrames; }
+uint32_t GbcScreen::audioPeak() const { return sAudioPeak; }
+const char *GbcScreen::title() const { return sTitle; }
 
 bool GbcScreen::tryLoadSave(const char *romName) {
   char key[64];
@@ -260,12 +279,14 @@ void GbcScreen::flushSaveIfNeeded() {
 
 void GbcScreen::open() {
   open_ = true;
+  if (sPlayer) sPlayer->clear();
   reset();
   scanRomList();
 }
 
 void GbcScreen::close() {
   flushSaveIfNeeded();
+  if (sPlayer) sPlayer->clear();
   unloadCurrent();
   open_ = false;
 }
@@ -290,6 +311,8 @@ void GbcScreen::reset() {
   cartRamDirty_ = false;
   dirtyCount_ = 0;
   emuAccumMs_ = 0.0f;
+  MinigbApu::init(&sApu);
+  resetAudioDiagnostics();
 }
 
 void GbcScreen::unloadCurrent() {
@@ -380,6 +403,8 @@ void GbcScreen::loadSelected() {
   }
   memset(cartRam_, 0, kMaxSaveBytes);
   cartRamDirty_ = false; dirtyCount_ = 0; saveScheduled_ = false;
+  MinigbApu::init(&sApu);
+  resetAudioDiagnostics();
   enum gb_init_error_e err = gb_init(sGb, romRead, cramRead, cramWrite, errorCb, nullptr);
   if (err != GB_INIT_NO_ERROR) {
     Serial.printf("gbc: init err %d\n", (int)err);
@@ -459,7 +484,9 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_) return;
   uint32_t dt = lastMs_ ? (nowMs - lastMs_) : 0;
   lastMs_ = nowMs;
-  if (dt > 100) dt = 100;
+  // The core is slower than a real Game Boy. Keep the full elapsed time (up to
+  // a quarter second) so the APU produces enough samples to cover the pause.
+  if (dt > 250) dt = 250;
   animMs_ += (float)dt;
 
   auto flashActive = [nowMs](uint32_t t) {
@@ -540,13 +567,18 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     sGb->direct.joypad = j;
 
     // Emulazione: una sola velocità normale, tre o sei frame per fast-forward.
+    // Ogni frame genera la sua parte di campioni: il fast-forward non crea
+    // un backlog nella coda del Player e l'audio resta allineato al tempo.
     uint32_t _t0 = micros();
-    for (uint8_t i = 0; i < speedMultiplier_; i++) gb_run_frame(sGb);
-    const uint32_t _emu = micros() - _t0;
-
+    const uint32_t audioDt = dt / speedMultiplier_;
+    const uint32_t audioExtra = dt % speedMultiplier_;
+    for (uint8_t i = 0; i < speedMultiplier_; i++) {
+      gb_run_frame(sGb);
 #if !defined(EMULATOR)
-    apuRender(dt);
+      apuRender(audioDt + (i < audioExtra ? 1 : 0));
 #endif
+    }
+    const uint32_t _emu = micros() - _t0;
 
     static uint32_t emuSum = 0, emuN = 0, emuReport = 0;
     emuSum += _emu;
@@ -737,6 +769,9 @@ void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
 void GbcScreen::backToLibrary() {
   if (!open_ || browsing_) return;
   flushSaveIfNeeded();
+  if (sPlayer) sPlayer->clear();
+  MinigbApu::init(&sApu);
+  resetAudioDiagnostics();
   unloadCurrent();
   emuFree(sGb); sGb = nullptr;
   emuFree(sFb); sFb = nullptr;

@@ -39,6 +39,7 @@ SRCS += \
   $(FW)/ui/NetActivity.cpp $(FW)/ui/NetBadge.cpp $(FW)/ui/Launcher.cpp $(FW)/ui/MusicScreen.cpp \
   $(FW)/ui/GalleryScreen.cpp $(FW)/ui/AssistantScreen.cpp $(FW)/ui/Diagnostics.cpp \
   $(FW)/ui/GbcScreen.cpp \
+  $(FW)/emulator/minigb_apu.cpp \
   $(FW)/ui/WifiSetup.cpp \
   $(FW)/app/Registry.cpp $(FW)/app/InputMap.cpp
 
