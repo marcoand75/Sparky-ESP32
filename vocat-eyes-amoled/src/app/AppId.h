@@ -19,6 +19,9 @@ enum AppId : uint8_t {
   APP_NEWS,          // news feed reader (sources in the config)
   APP_STREAM,        // camera streams (urls in the config)
   APP_GBC,           // Game Boy: layout and usability concept (no emulator yet)
+  // ---- Bruce-firmware-inspired network tools (only if BRUCE_APPS_ENABLE) -----
+  APP_BRUCE_MENU,    // "Strumenti di rete": contains all Bruce apps
+  APP_BLE_SCANNER,   // BLE scan (Bruce: BLE Scan)
   APP_COUNT
 };
 

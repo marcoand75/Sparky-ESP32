@@ -39,16 +39,33 @@
 #include "ui/UiTheme.h"
 #include "ui/UiKit.h"
 #include "ui/Launcher.h"
+#if MUSIC_ENABLE
 #include "ui/MusicScreen.h"
+#endif
+#if GALLERY_ENABLE
 #include "ui/GalleryScreen.h"
+#endif
+#if GAMEBOY_ENABLE
 #include "ui/GbcScreen.h"
+#endif
+#if NEWS_ENABLE
 #include "ui/NewsScreen.h"
+#endif
+#if STREAM_ENABLE
 #include "ui/StreamScreen.h"
+#endif
 #include "ui/NetActivity.h"
 #include "ui/NetBadge.h"
 #include "ui/StatusBar.h"
 #include "ui/AssistantScreen.h"
 #include "ui/Diagnostics.h"
+#if GAMEBOY_ENABLE
+#include "ui/GbcScreen.h"
+#endif
+#if BRUCE_APPS_ENABLE
+#include "ui/BruceAppsScreen.h"
+#include "ui/BleScanner.h"
+#endif
 #include "web/WebService.h"
 #include "net/Net.h"
 #include "ble/BleManager.h"
@@ -97,8 +114,18 @@ SettingsScreen settingsScreen;
 Launcher launcher;
 AssistantScreen assistantScreen;
 DiagnosticsScreen diagScreen;
+#if MUSIC_ENABLE
 MusicScreen musicScreen;
+#endif
+#if GALLERY_ENABLE
 GalleryScreen galleryScreen;
+#endif
+#if GAMEBOY_ENABLE
+// GbcScreen gbcScreen is declared extern in GbcScreen.h; defined there.
+#endif
+#if BRUCE_APPS_ENABLE
+BruceAppsScreen bruceAppsScreen;
+#endif
 
 static uint32_t gBootMs = 0;       // for the uptime line of the diagnostics screen
 static bool gLcdOk = false;        // the display answered at start
@@ -280,13 +307,21 @@ static void runCommand(char *line) {
       Serial.println("ble: scan busy");
     }
   } else if (!strcmp(line, "gallery")) {
+#if GALLERY_ENABLE
     galleryScreen.open();
+#endif
   } else if (!strcmp(line, "music")) {
+#if MUSIC_ENABLE
     musicScreen.open();  // the MP3 player
+#endif
   } else if (!strcmp(line, "mtoggle")) {
+#if MUSIC_ENABLE
     musicScreen.toggle();  // play / pause
+#endif
   } else if (!strcmp(line, "mcover")) {
+#if MUSIC_ENABLE
     musicScreen.toggleCover();  // the cover full screen with the spectrogram
+#endif
   } else if (!strcmp(line, "ptt")) {
     // Push-to-talk simulation: 3 s of record, then the same chain as the button
     // (the loop takes it from here and shows the answer in the balloon).
@@ -301,7 +336,9 @@ static void runCommand(char *line) {
     brain.forceAct(Acts::find("Wait"));
     Serial.println("wait: spinner");
   } else if (!strcmp(line, "mnext")) {
+#if MUSIC_ENABLE
     musicScreen.next();
+#endif
   } else if (!strcmp(line, "csv")) {
     Metrics::setEnabled(!Metrics::enabled());
     Serial.printf("csv logging: %s\n", Metrics::enabled() ? "on" : "off");
@@ -637,7 +674,9 @@ struct ScreenManager {
     Serial.printf("power: %s, cpu %u MHz\n", why, (unsigned)(on ? CPU_LOW_MHZ : CPU_FULL_MHZ));
     Metrics::log("power", on ? "low" : "full");
     settingsScreen.invalidate();
+#if MUSIC_ENABLE
     musicScreen.invalidate();
+#endif
   }
 };
 
@@ -721,6 +760,7 @@ static void applySetting(SettingsScreen::Item item) {
   }
 }
 
+#if MUSIC_ENABLE
 // The player's volume: a short press on a side button, while the player is open.
 // It is the MP3 volume, not the face one: they are two different things.
 static void musicVolume(int delta) {
@@ -728,6 +768,7 @@ static void musicVolume(int delta) {
   WebService::setMusicVolume(settings.mp3Volume);
   player.chirp(CH_BLIP);  // to hear the new level
 }
+#endif
 
 // Apply settings coming from the web UI (the web works on the live object, so this is
 // usually the same object: the copy is skipped).
@@ -750,9 +791,15 @@ static void applyWebSettings(const Settings &s) {
   // The pages cache their furniture: a change from the web must redraw them (the status
   // bar reads `settings` every frame, a list does not).
   settingsScreen.invalidate();
+#if MUSIC_ENABLE
   musicScreen.invalidate();
+#endif
+#if NEWS_ENABLE
   newsScreen.invalidate();
+#endif
+#if STREAM_ENABLE
   streamScreen.invalidate();
+#endif
   Serial.println("web: settings applied");
 }
 
@@ -768,7 +815,9 @@ static void applyLevels(const Settings &s) {
   else codec.setVolume(settings.volume);
   // The two screens cache their furniture: let them redraw the changed value.
   settingsScreen.invalidate();
+#if MUSIC_ENABLE
   musicScreen.invalidate();
+#endif
 }
 
 // The screen switch from the web: the same thing as a short press on BOOT.
@@ -830,6 +879,7 @@ static bool appKeyAssistant(AppKey k) {
   return true;
 }
 
+#if MUSIC_ENABLE
 static bool appActiveMusic() { return musicScreen.active(); }
 static void appOpenMusic() { musicScreen.open(); }
 static void appCloseMusic() {
@@ -848,7 +898,9 @@ static bool appKeyMusic(AppKey k) {
   else return false;
   return true;
 }
+#endif
 
+#if GALLERY_ENABLE
 static bool appActiveGallery() { return galleryScreen.active(); }
 static void appOpenGallery() { galleryScreen.open(); }
 static void appCloseGallery() {
@@ -866,7 +918,9 @@ static bool appKeyGallery(AppKey k) {
   else return false;
   return true;
 }
+#endif
 
+#if GAMEBOY_ENABLE
 // The GBC concept: the page owns the whole glass (its pad sits where the button bar
 // would be) and reads the raw touch point in update(). The bar's three keys are
 // consumed but mean nothing here; the side buttons are the page's START/SELECT (or
@@ -907,6 +961,7 @@ static bool appKeyGbc(AppKey k) {
   }
   return true;
 }
+#endif
 
 static bool appActiveDiag() { return diagScreen.active(); }
 static void appOpenDiag() { diagScreen.open(); }
@@ -933,6 +988,7 @@ static bool appKeyWifi(AppKey k) {
   return false;
 }
 
+#if STREAM_ENABLE
 // ---- the camera page ----------------------------------------------------------------
 static bool appActiveStream() { return streamScreen.active(); }
 static void appOpenStream() { streamScreen.open(); }
@@ -950,8 +1006,10 @@ static bool appKeyStream(AppKey k) {
   else return false;
   return true;
 }
+#endif
 static bool appActiveLauncher() { return launcher.active(); }
 
+#if NEWS_ENABLE
 // ---- the news page ------------------------------------------------------------------
 static bool appActiveNews() { return newsScreen.active(); }
 static void appOpenNews() { newsScreen.open(); }
@@ -964,7 +1022,10 @@ static bool appKeyNews(AppKey k) {
   else if (k == KEY_OK) newsScreen.requestRefresh();
   else return false;
   return true;
-}static void appOpenLauncher() { launcher.open(); }
+}
+#endif
+
+static void appOpenLauncher() { launcher.open(); }
 static void appCloseLauncher() { launcher.close(); }
 static void appUpdateLauncher(const SensorState &s, uint32_t now) { launcher.update(s, now); }
 static void appDrawLauncher(Canvas &c, uint32_t now) { launcher.draw(c, now); }
@@ -976,33 +1037,89 @@ static bool appKeyLauncher(AppKey k) {
   return true;
 }
 
+#if BRUCE_APPS_ENABLE
+// ---- Bruce apps menu -----------------------------------------------------------
+static bool appActiveBruceMenu() { return bruceAppsScreen.active(); }
+static void appOpenBruceMenu() { bruceAppsScreen.open(); }
+static void appCloseBruceMenu() { bruceAppsScreen.back(); }
+static void appUpdateBruceMenu(const SensorState &s, uint32_t now) {
+  bruceAppsScreen.update(s, now);
+}
+static void appDrawBruceMenu(Canvas &c, uint32_t now) { bruceAppsScreen.draw(c, now); }
+static bool appKeyBruceMenu(AppKey k) {
+  if (k == KEY_LEFT || k == KEY_UP) bruceAppsScreen.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) bruceAppsScreen.move(1);
+  else if (k == KEY_OK) bruceAppsScreen.activate();
+  else return false;
+  return true;
+}
+
+// ---- BLE scanner ---------------------------------------------------------------
+static bool appActiveBleScanner() { return bleScanner.active(); }
+static void appOpenBleScanner() { bleScanner.open(); }
+static void appCloseBleScanner() { bleScanner.close(); }
+static void appUpdateBleScanner(const SensorState &s, uint32_t now) {
+  bleScanner.update(s, now);
+}
+static void appDrawBleScanner(Canvas &c, uint32_t now) { bleScanner.draw(c, now); }
+static bool appKeyBleScanner(AppKey k) {
+  if (k == KEY_LEFT || k == KEY_UP) bleScanner.move(-1);
+  else if (k == KEY_RIGHT || k == KEY_DOWN) bleScanner.move(1);
+  else if (k == KEY_OK) bleScanner.activate();
+  else return false;
+  return true;
+}
+#endif  // BRUCE_APPS_ENABLE
+
 static const App kApps[] = {
     // The launcher is not in its own list: its first row used to be "App" with a green
     // robot icon, and tapping it only re-opened the page you were already on. Hidden,
     // like the Wi-Fi setup (the shell opens it with a long press / the web).
     {APP_LAUNCHER, "App", "launcher", UiKit::ICON_ANDROID, true, false, false, 0, appActiveLauncher,
      appOpenLauncher, appCloseLauncher, appUpdateLauncher, appDrawLauncher, appKeyLauncher},
+#if MUSIC_ENABLE
     {APP_MUSIC, "MP3 player", "music", UiKit::ICON_MUSIC, false, false, true, 40,
      appActiveMusic, appOpenMusic, appCloseMusic, appUpdateMusic, appDrawMusic, appKeyMusic},
+#endif
+#if GALLERY_ENABLE
     {APP_GALLERY, "Foto", "gallery", UiKit::ICON_PHOTO, false, false, false, 33,
-     appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery, appKeyGallery},
-    {APP_GBC, "Game Boy", "gbc", UiKit::ICON_GAME, false, false, false, 0, appActiveGbc, appOpenGbc,
-     appCloseGbc, appUpdateGbc, appDrawGbc, appKeyGbc},
-    {APP_NEWS, "News", "news", UiKit::ICON_NEWS, false, false, false, 0, appActiveNews, appOpenNews,
-     appCloseNews, appUpdateNews, appDrawNews, appKeyNews},
-    {APP_STREAM, "Camera", "stream", UiKit::ICON_CAMERA, false, false, false, 0, appActiveStream, appOpenStream,
-     appCloseStream, appUpdateStream, appDrawStream, appKeyStream},
+     appActiveGallery, appOpenGallery, appCloseGallery, appUpdateGallery, appDrawGallery,
+     appKeyGallery},
+#endif
+#if GAMEBOY_ENABLE
+    {APP_GBC, "Game Boy", "gbc", UiKit::ICON_GAME, false, false, false, 0, appActiveGbc,
+     appOpenGbc, appCloseGbc, appUpdateGbc, appDrawGbc, appKeyGbc},
+#endif
+#if NEWS_ENABLE
+    {APP_NEWS, "News", "news", UiKit::ICON_NEWS, false, false, false, 0, appActiveNews,
+     appOpenNews, appCloseNews, appUpdateNews, appDrawNews, appKeyNews},
+#endif
+#if STREAM_ENABLE
+    {APP_STREAM, "Camera", "stream", UiKit::ICON_CAMERA, false, false, false, 0,
+     appActiveStream, appOpenStream, appCloseStream, appUpdateStream, appDrawStream,
+     appKeyStream},
+#endif
     {APP_INFO, "Informazioni", "info", UiKit::ICON_INFO, false, true, false, 0, appActiveInfo,
      appOpenInfo, appCloseInfo, appUpdateInfo, appDrawInfo, appKeyInfo},
     {APP_SETTINGS, "Impostazioni", "settings", UiKit::ICON_SETTINGS, false, true, false, 0,
-     appActiveSettings, appOpenSettings, appCloseSettings, appUpdateSettings, appDrawSettings, appKeySettings},
+     appActiveSettings, appOpenSettings, appCloseSettings, appUpdateSettings, appDrawSettings,
+     appKeySettings},
     {APP_ASSISTANT, "Assistente AI", "assistant", UiKit::ICON_ASSISTANT, false, false, false, 0,
-     appActiveAssistant, appOpenAssistant, appCloseAssistant, appUpdateAssistant, appDrawAssistant, appKeyAssistant},
-    {APP_DIAGNOSTICS, "Verifica globale", "diag", UiKit::ICON_CHECK, false, false, false, 0, appActiveDiag,
-     appOpenDiag, appCloseDiag, appUpdateDiag, appDrawDiag, appKeyDiag},
+     appActiveAssistant, appOpenAssistant, appCloseAssistant, appUpdateAssistant,
+     appDrawAssistant, appKeyAssistant},
+    {APP_DIAGNOSTICS, "Verifica globale", "diag", UiKit::ICON_CHECK, false, false, false, 0,
+     appActiveDiag, appOpenDiag, appCloseDiag, appUpdateDiag, appDrawDiag, appKeyDiag},
+#if BRUCE_APPS_ENABLE
+    {APP_BRUCE_MENU, "Strumenti di rete", "bruce", UiKit::ICON_NETWORK, false, false, false, 0,
+     appActiveBruceMenu, appOpenBruceMenu, appCloseBruceMenu, appUpdateBruceMenu,
+     appDrawBruceMenu, appKeyBruceMenu},
+    {APP_BLE_SCANNER, "BLE Scanner", "ble", UiKit::ICON_NETWORK, false, false, false, 0,
+     appActiveBleScanner, appOpenBleScanner, appCloseBleScanner, appUpdateBleScanner,
+     appDrawBleScanner, appKeyBleScanner},
+#endif
     // Hidden: opened from the settings screen, not from the launcher.
-    {APP_WIFI, "Wi-Fi", "wifi", UiKit::ICON_NETWORK, true, true, false, 0, appActiveWifi, appOpenWifi,
-     appCloseWifi, appUpdateWifi, appDrawWifi, appKeyWifi},
+    {APP_WIFI, "Wi-Fi", "wifi", UiKit::ICON_NETWORK, true, true, false, 0, appActiveWifi,
+     appOpenWifi, appCloseWifi, appUpdateWifi, appDrawWifi, appKeyWifi},
 };
 static const int kAppCount = (int)(sizeof(kApps) / sizeof(kApps[0]));
 
@@ -1286,11 +1403,12 @@ static void appJson(const App &app, JsonObject out) {
     return;
   }
   switch (app.id) {
+#if MUSIC_ENABLE
     case APP_MUSIC:
       // Paused first: "playing" is true while the decoder holds the song, paused or not.
       out["state"] = WebService::musicIsPaused() ? "paused"
-                       : WebService::musicIsPlaying() ? "playing"
-                                                      : "stopped";
+                   : WebService::musicIsPlaying() ? "playing"
+                                                  : "stopped";
       out["playing"] = WebService::musicIsPlaying();
       out["paused"] = WebService::musicIsPaused();
       out["index"] = musicScreen.index();
@@ -1298,12 +1416,15 @@ static void appJson(const App &app, JsonObject out) {
       out["track"] = WebService::musicTitle();  // not "title": that is the app's name
       out["volume"] = settings.mp3Volume;
       break;
+#endif
+#if GALLERY_ENABLE
     case APP_GALLERY:
       out["state"] = galleryScreen.slideshow() ? "slideshow" : "photo";
       out["index"] = galleryScreen.cursor();
       out["count"] = galleryScreen.count();
       out["slideshow"] = galleryScreen.slideshow();
       break;
+#endif
     case APP_ASSISTANT:
       out["state"] = (WebService::voiceBusy() || WebService::chatBusy()) ? "busy" : "idle";
       out["busy"] = WebService::voiceBusy() || WebService::chatBusy();
@@ -1322,6 +1443,15 @@ static void appJson(const App &app, JsonObject out) {
     case APP_WIFI:
       out["state"] = "setup";
       break;
+#if BRUCE_APPS_ENABLE
+    case APP_BRUCE_MENU:
+      out["state"] = bruceAppsScreen.active() ? "open" : "closed";
+      out["count"] = kBruceAppCount;
+      break;
+    case APP_BLE_SCANNER:
+      bleScanner.json(out);
+      break;
+#endif
     default:
       out["state"] = "open";  // the read-only pages: open, or closed (see above)
       break;
@@ -1404,8 +1534,12 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   talk.begin(&brain, &face, &sensors, &player, &listener, &gemini, &wakeWord);
   Serial.printf("heap: %u before net\n", (unsigned)ESP.getFreeHeap());
   Net::begin(&settings);  // the network service: list and last-used come from the settings
+#if NEWS_ENABLE
   newsScreen.begin();  // the sources are read from /feeds.json when the page opens
+#endif
+#if STREAM_ENABLE
   streamScreen.begin();  // the cameras are read from /streams.json when the page opens
+#endif
   // The player is wired here; the decoder task is created on the first play, not at boot:
   // it costs 22 KB of internal RAM and the player is not always open (see musicTask).
   Serial.printf("heap: %u after audio\n", (unsigned)ESP.getFreeHeap());
@@ -1436,8 +1570,15 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   // the web API lists: one table, registered once, at the end of the setup.
   AppRegistry::begin(kApps, kAppCount);
   launcher.begin(&openApp);
+#if MUSIC_ENABLE
   musicScreen.begin(&settings);
+#endif
+#if GALLERY_ENABLE
   galleryScreen.begin();
+#endif
+#if BRUCE_APPS_ENABLE
+  bruceAppsScreen.begin(&openApp);
+#endif
   assistantScreen.begin(&gemini, &settings);
   DiagnosticsScreen::Sources dsrc;
   dsrc.sensors = &sensors.state();
@@ -1534,7 +1675,9 @@ void loop() {
   static char showPhoto[96];
   if (WebService::pendingPhoto(showPhoto, sizeof(showPhoto))) {
     closeAllApps();
+#if GALLERY_ENABLE
     galleryScreen.openAt(showPhoto);
+#endif
     Metrics::log("gallery", "web");
   }
 
@@ -1591,7 +1734,9 @@ void loop() {
   // start, so closing it does not bring it back while the song goes on.
   static bool wasMusic = false;
   bool isMusic = WebService::isMusic();
+#if MUSIC_ENABLE
   if (isMusic && !wasMusic && !musicScreen.active()) musicScreen.open();
+#endif
   wasMusic = isMusic;
 
   // Uploaded clips (Tools page) keep the simple now-playing face; a touch stops it.
@@ -1963,12 +2108,22 @@ void loop() {
       // the photo would have three buttons on top of it.
       // The full screen pages (the gallery photo, a running camera) take the whole glass:
       // no bar, no badge, no title.
-      bool fullScreen = ((app->id == APP_GALLERY) && galleryScreen.fullScreen()) ||
-                        ((app->id == APP_STREAM) && streamScreen.playing()) ||
-                        ((app->id == APP_GBC) && gbcScreen.fullBleed());
+      bool fullScreen = false;
+#if GALLERY_ENABLE
+      fullScreen = fullScreen || ((app->id == APP_GALLERY) && galleryScreen.fullScreen());
+#endif
+#if STREAM_ENABLE
+      fullScreen = fullScreen || ((app->id == APP_STREAM) && streamScreen.playing());
+#endif
+#if GAMEBOY_ENABLE
+      fullScreen = fullScreen || ((app->id == APP_GBC) && gbcScreen.fullBleed());
+#endif
       bool bar = !fullScreen;
       int barMode = app->playerBar ? 1 : (app->id == APP_GALLERY ? 2 : 0);
-      bool barOn = app->playerBar ? WebService::musicIsPlaying() : galleryScreen.slideshow();
+      bool barOn = app->playerBar ? WebService::musicIsPlaying() : false;
+#if GALLERY_ENABLE
+      if (!app->playerBar) barOn = galleryScreen.slideshow();
+#endif
       drawTouchButtons(canvas, btn, bar, barMode, barOn);
       pushFrame(canvas, bar, &s.battery, false);  // a page: no battery, the title is there
       if (app->frameMs) nextFrame = now + app->frameMs;  // the budget of the page (player 25 fps, gallery 30 fps)
