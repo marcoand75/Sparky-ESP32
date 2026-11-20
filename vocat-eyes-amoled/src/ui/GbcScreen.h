@@ -3,17 +3,19 @@
 // Layout (portrait 368x448):
 //   [y=0 .. 331]   emulated 160×144 LCD stretched full width (full-bleed)
 //   [y=331]        thin separator line
-//   [y=350..390]   START touch-pill        (right side, tap = game START)
-//   [y=400..440]   SELECT touch-pill       (right side, hold 1 s = exit)
-//   [y=350..438]   D-pad cross             (left side, large, cx=110 cy=394)
+//   [y=345..385]   START pill  (top-left,  semi-transparent, tap = game START)
+//   [y=345..385]   SELECT pill (top-right, semi-transparent, hold 1 s = exit)
+//   [y=315..448]   D-pad cross  (centre 184,410, arms 50×95, fills space below)
 //
 // Control mapping:
 //   Physical BOOT short press = A     (confirm / action in-game)
 //   Physical PWR  short press = B     (back / cancel in browsing; map in game)
-//   Touch START pill            = START (immediate game button, no hold)
-//   Touch SELECT pill           = hold ≥1 s to return to ROM list
-//   D-pad touch                 = direction keys
-//   Long press BOOT/PWR         = close page (shell home)
+//   Tap upper half of screen          = centre action (A) — hold ≥300 ms = 3×
+//                                     fast skip (fast forward)
+//   Touch START pill                  = START (immediate game button)
+//   Touch SELECT pill                 = hold ≥1 s to return to ROM list
+//   D-pad touch                       = direction keys
+//   Long press BOOT/PWR               = close page (shell home)
 //
 // Save state persists in LittleFS under /sparky/gbc/<title>.sav.
 #ifndef UI_GBCSCREEN_H
@@ -85,6 +87,7 @@ class GbcScreen {
   struct TouchState {
     bool up = false, down = false, left = false, right = false;
     bool start = false, select = false;
+    bool center = false;   // tap in the upper half of the emulated screen
   };
   TouchState sampleTouch(const SensorState &s) const;
   void pushSideButton(bool pressed);
@@ -115,6 +118,9 @@ class GbcScreen {
   bool startHeld_ = false, startFired_ = false;
   bool selectHeld_ = false, selectFired_ = false;
   uint32_t startPressMs_ = 0, selectPressMs_ = 0;
+  uint32_t centerPressMs_ = 0;   // centre-of-screen hold start
+  bool centerHeld_ = false, centerFired_ = false;
+  bool fastSkip_ = false;        // 3x emulation while centre held
 };
 
 extern GbcScreen gbcScreen;

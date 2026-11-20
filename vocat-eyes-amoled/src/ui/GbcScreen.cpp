@@ -101,13 +101,13 @@ static void lcdLine(struct gb_s *gb, const uint8_t *pixels, const uint_fast8_t l
     const uint8_t v = pixels[x];
     uint16_t c = 0;
     if (useCgb) {
-      // fixPalette[] is rebuilt by the CGB core on every palette write:
-      // entries 0x00..0x1F hold the 32 BG colours (palette*4 + shade) and
-      // 0x20..0x3F the 32 OAM colours, each as a 16-bit BGR555 value. The
-      // pixel word the core emits is already that linear index, so it can be
-      // used directly — no palette/shade unpacking needed.
+      // fixPalette[] is rebuilt by the CGB core on every palette write as a
+      // linear 16-bit value indexed by the pixel word. The CO5300 framebuffer
+      // expects BGR565 ordering, so interpret the stored value as BGR555
+      // (swap red/blue back) rather than RGB555 — this fixes the red/cyan
+      // inversion seen on the glass.
       const uint16_t raw = gb->cgb.fixPalette[v & 0x3F];
-      const uint8_t r5 = raw & 0x1F, g5 = (raw >> 5) & 0x1F, b5 = (raw >> 10) & 0x1F;
+      const uint8_t b5 = raw & 0x1F, g5 = (raw >> 5) & 0x1F, r5 = (raw >> 10) & 0x1F;
       c = to565((Rgb)((uint32_t)(r5 << 3) << 16 | (uint32_t)(g5 << 3) << 8 |
                       (uint32_t)(b5 << 3)));
     } else {
@@ -402,18 +402,24 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
     return x >= x0 && x <= x1 && y >= y0 && y <= y1;
   };
 
-  // D-pad: centred at (110, 394), arms 44×88 px, entirely below the panel
-  // (y 350..438) so it never overlaps the emulated screen (0..331).
-  const bool onPad = inRect(tx, ty, 22, 350, 198, 438);
+  // Tap in the upper half of the emulated screen (y 0..165) = centre action.
+  if (tx >= 0 && tx < PANEL_W && ty >= 0 && ty < PANEL_H / 2) t.center = true;
+
+  // START / SELECT pills at the top, semi-transparent, sx / dx.
+  if (inRect(tx, ty, 10, 345, 100, 385)) t.start = true;
+  if (inRect(tx, ty, 268, 345, 358, 385)) t.select = true;
+
+  // Big d-pad filling the space below the emulated panel (y 331..448),
+  // centred at (184, 410), arms 50×95 px.
+  const int cx = 184, cy = 410;
+  const bool onPad = inRect(tx, ty, 89, 315, 279, 405) ||
+                     inRect(tx, ty, 134, 360, 234, 455);
   if (onPad) {
-    if (tx < 110 - 20) t.left = true;
-    if (tx > 110 + 20) t.right = true;
-    if (ty < 394 - 20) t.up = true;
-    if (ty > 394 + 20) t.down = true;
+    if (tx < cx - 25) t.left = true;
+    if (tx > cx + 25) t.right = true;
+    if (ty < cy - 25) t.up = true;
+    if (ty > cy + 25) t.down = true;
   }
-  // START / SELECT stacked on the right, below the panel separator.
-  if (inRect(tx, ty, 210, 350, 340, 390)) t.start = true;
-  if (inRect(tx, ty, 210, 400, 340, 440)) t.select = true;
   return t;
 }
 
@@ -458,15 +464,33 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     return;
   } else {
     const TouchState t = sampleTouch(s);
-    // START pill: a tap fires START on the emulated joypad immediately
-    // (no hold-to-trigger — it's a game button, not an exit). The pill flashes
-    // while the finger rests on it.
+    // Centre of the emulated screen (upper half): short tap = centre action
+    // (A). Hold ≥ 300 ms = fast skip: run the emulator 3× per display frame.
+    if (t.center) {
+      if (!centerHeld_) {
+        centerHeld_ = true;
+        centerPressMs_ = nowMs;
+        centerFired_ = false;
+        fastSkip_ = false;
+        aFlash_ = nowMs ? nowMs : 1;          // immediate centre press = A
+      } else if (!centerFired_ &&
+                 (uint32_t)(nowMs - centerPressMs_) >= 300) {
+        centerFired_ = true;
+        fastSkip_ = true;                      // keep fast-forwarding
+      }
+    } else {
+      centerHeld_ = false;
+      centerFired_ = false;
+      fastSkip_ = false;
+    }
+    // START pill (top left): tap fires START on the emulated joypad
+    // immediately — a game button, not an exit.
     if (t.start) {
       startFlash_ = nowMs ? nowMs : 1;
     } else {
       startFlash_ = 0;
     }
-    // SELECT pill: hold ≥1 s to leave the game and return to the ROM list.
+    // SELECT pill (top right): hold ≥ 1 s to leave the game.
     if (t.select) {
       if (!selectHeld_) {
         selectHeld_ = true;
@@ -492,11 +516,15 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     if (flashActive(startFlash_)) j &= ~(1u << 3);  // START
     // SELECT is not a game button here: it exits to the library.
     sGb->direct.joypad = j;
-    // One emulated frame per display refresh: the CGB core costs ~70 ms per
-    // frame on this S3, so running extra frames starves the whole shell.
+    // Emulate 1 frame normally, or 3 frames when fast-skipping (centre held).
     uint32_t _t0 = micros();
     gb_run_frame(sGb);
-    gb_run_frame(sGb);   // 2x: the core needs ~25 ms/frame, display ~10 fps
+    if (fastSkip_) {
+      gb_run_frame(sGb);
+      gb_run_frame(sGb);
+    } else {
+      gb_run_frame(sGb);
+    }
     const uint32_t _emu = micros() - _t0;
 #if !defined(EMULATOR)
     apuRender(dt);
@@ -551,11 +579,11 @@ void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
 }
 
 void GbcScreen::drawPad(Canvas &c) {
-  // Huge translucent d-pad centred at (110, 394), arms 44×88 px, entirely
-  // below the emulated panel (y 350..438 < 448, > 331) so it never overlaps
-  // the screen. Hit-test in sampleTouch() uses ±20 px around cx/cy.
-  const int cx = 110, cy = 394;
-  const int th = 44, len = 88;
+  // Big translucent d-pad centred at (184, 410), arms 50×95 px, filling the
+  // space below the emulated panel (y 315..455 clamped to 448). It never
+  // overlaps the screen (0..331). Hit-test in sampleTouch() uses ±25 px.
+  const int cx = 184, cy = 410;
+  const int th = 50, len = 95;
   const Rgb base = 0x1B222C, lit = 0x2C4A63;
   const float ka = 0.70f;
 
@@ -570,16 +598,16 @@ void GbcScreen::drawPad(Canvas &c) {
   c.fillRectPx(cx - th, cy - th, th * 2, th * 2, base, ka);
 
   // centre pivot
-  c.fillCircle(ux((float)cx), uy((float)cy), uw(15.0f), Paint(0x232C38, 0.85f));
-  c.ring(ux((float)cx), uy((float)cy), uw(15.0f), uw(1.6f), Paint(0x5A6B80, 0.9f));
+  c.fillCircle(ux((float)cx), uy((float)cy), uw(18.0f), Paint(0x232C38, 0.85f));
+  c.ring(ux((float)cx), uy((float)cy), uw(18.0f), uw(2.0f), Paint(0x5A6B80, 0.9f));
 
-  // Four arrows: small triangles at the end of each arm.
+  // Four arrows: larger triangles at the end of each arm.
   const Rgb ink = 0xE6EEF7;
-  const float ay0 = uy((float)(cy - len + 30));
-  const float ay1 = uy((float)(cy + len - 30));
-  const float ax0 = ux((float)(cx - len + 30));
-  const float ax1 = ux((float)(cx + len - 30));
-  const float w = uw(16.0f), h = uw(13.0f);
+  const float ay0 = uy((float)(cy - len + 35));
+  const float ay1 = uy((float)(cy + len - 35));
+  const float ax0 = ux((float)(cx - len + 35));
+  const float ax1 = ux((float)(cx + len - 35));
+  const float w = uw(20.0f), h = uw(16.0f);
   c.fillTriangle(ux((float)cx) - w, ay0 + h, ux((float)cx) + w, ay0 + h,
                  ux((float)cx), ay0 - h, Paint(ink, 0.95f));
   c.fillTriangle(ux((float)cx) - w, ay1 - h, ux((float)cx) + w, ay1 - h,
@@ -589,27 +617,27 @@ void GbcScreen::drawPad(Canvas &c) {
   c.fillTriangle(ax1 - h, uy((float)cy) - w, ax1 - h, uy((float)cy) + w,
                  ax1 + h, uy((float)cy), Paint(ink, 0.95f));
 }
-// START / SELECT touch pills stacked on the right, below the panel separator.
-// START fires immediately as a game button (tap = START). SELECT needs a
-// full second of pressure to exit to the ROM list.
+// START / SELECT pills at the top, semi-transparent: START top-left, SELECT
+// top-right. START taps immediately as a game button. SELECT holds ≥1 s to
+// exit to the ROM list (progress bar shown below the pill).
 void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
   const Rgb base = 0x1B222C, lit = 0x2C4A63, rim = 0x3A4757;
   const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
   const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
 
-  // START: tap = game START button. Flashes while touched, no progress bar.
-  c.fillRectPx(210, 350, 130, 40, st ? lit : base, st ? 0.95f : 0.85f);
-  c.rect(ux(210), uy(350), uw(130), uw(40), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, 275, 366, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
+  // START: top-left, tap = game START button. Flashes while touched.
+  c.fillRectPx(10, 345, 90, 40, st ? lit : base, st ? 0.95f : 0.60f);
+  c.rect(ux(10), uy(345), uw(90), uw(40), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 55, 361, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
 
-  // SELECT: hold ≥1 s to leave the game. Progress bar below the pill.
-  c.fillRectPx(210, 400, 130, 40, se ? lit : base, se ? 0.95f : 0.85f);
-  c.rect(ux(210), uy(400), uw(130), uw(40), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, 275, 416, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
+  // SELECT: top-right, hold ≥1 s to leave the game. Progress bar below it.
+  c.fillRectPx(268, 345, 90, 40, se ? lit : base, se ? 0.95f : 0.60f);
+  c.rect(ux(268), uy(345), uw(90), uw(40), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 313, 361, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
   if (selectHeld_ && !selectFired_) {
-    int w = (int)(130 * (millis() - selectPressMs_) / 1000);
-    if (w > 130) w = 130;
-    c.fillRectPx(210, 436, w, 4, 0x35E0FF, 0.9f);
+    int w = (int)(90 * (millis() - selectPressMs_) / 1000);
+    if (w > 90) w = 90;
+    c.fillRectPx(268, 382, w, 4, 0x35E0FF, 0.9f);
   }
 }
 
