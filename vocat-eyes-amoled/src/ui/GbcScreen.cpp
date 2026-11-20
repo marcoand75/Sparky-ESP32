@@ -58,19 +58,22 @@ static void emuFree(void *p) {
 constexpr int EMU_W = LCD_WIDTH;
 constexpr int EMU_H = LCD_HEIGHT;
 
-// Layout: schermo emulatore 0..331, controlli 331..448 (117px)
+// Layout: schermo emulatore 0..331 (full width), controlli sotto y 331..448.
+// START / SELECT in alto, sovrapposti allo schermo emulato (top-left / top-right).
 constexpr int PANEL_X = 0, PANEL_Y = 0, PANEL_W = 368, PANEL_H = 331;
 constexpr int CTRL_Y0 = 331, CTRL_Y1 = 448;
 
-// D-pad: 4 tasti compatti a sinistra
-constexpr int PAD_Y0 = 340, PAD_Y1 = 390;
-constexpr int PAD_BTN_W = 45, PAD_BTN_H = 45;
-constexpr int PAD_BTN_X[4] = {10, 60, 110, 160};
+// START / SELECT: in alto, sovrapposti allo schermo.
+constexpr int SS_Y0 = 10, SS_Y1 = 60;
+constexpr int START_X = 10, START_W = 90;
+constexpr int SELECT_X = 268, SELECT_W = 90;
 
-// START / SELECT: a destra
-constexpr int SS_Y0 = 350, SS_Y1 = 385;
-constexpr int START_X = 215, START_W = 65;
-constexpr int SELECT_X = 290, SELECT_W = 65;
+// D-pad a croce (4 tasti direzionali, grafica come screenshot).
+// LEFT / RIGHT laterali e grandi, UP / DOWN centrali e più piccoli.
+constexpr int PAD_LEFT_X = 10,   PAD_LEFT_Y  = 375, PAD_LEFT_W  = 70, PAD_LEFT_H  = 65;
+constexpr int PAD_RIGHT_X = 288, PAD_RIGHT_Y = 375, PAD_RIGHT_W = 70, PAD_RIGHT_H = 65;
+constexpr int PAD_UP_X    = 140, PAD_UP_Y    = 345, PAD_UP_W    = 80, PAD_UP_H    = 45;
+constexpr int PAD_DOWN_X  = 140, PAD_DOWN_Y  = 400, PAD_DOWN_W  = 80, PAD_DOWN_H  = 45;
 
 const Rgb DMG_PAL[4][4] = {
   {0x0B1B0F, 0x123B1C, 0x2F6B2A, 0x9BBC4A},
@@ -404,31 +407,21 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
     return x >= x0 && x <= x1 && y >= y0 && y <= y1;
   };
 
-  // START / SELECT nella zona controlli (non sovrapposti allo schermo)
-  if (inRect(tx, ty, START_X, CTRL_Y0, START_X + START_W, CTRL_Y1)) t.start = true;
-  if (inRect(tx, ty, SELECT_X, CTRL_Y0, SELECT_X + SELECT_W, CTRL_Y1)) t.select = true;
+  // START / SELECT in alto, sovrapposti allo schermo emulato (top-left / top-right).
+  if (inRect(tx, ty, START_X, SS_Y0, START_X + START_W, SS_Y1)) t.start = true;
+  if (inRect(tx, ty, SELECT_X, SS_Y0, SELECT_X + SELECT_W, SS_Y1)) t.select = true;
 
-  // Schermo emulatore (0..331): metà alta = fast forward, metà bassa = tasto A
-  // Escluso se si tocca START/SELECT (anche se ora sono in un'altra zona, per sicurezza)
+  // Schermo emulatore (0..331): metà alta = fast forward, metà bassa = tasto A.
   if (tx >= 0 && tx < PANEL_W && ty >= 0 && ty < PANEL_H) {
     if (ty < PANEL_H / 2) t.top = true;
     else t.center = true;
   }
 
-  // D-pad
-  if (ty >= PAD_Y0 && ty <= PAD_Y1) {
-    for (int i = 0; i < 4; i++) {
-      if (tx >= PAD_BTN_X[i] && tx <= PAD_BTN_X[i] + PAD_BTN_W) {
-        switch (i) {
-          case 0: t.left = true; break;
-          case 1: t.up = true; break;
-          case 2: t.down = true; break;
-          case 3: t.right = true; break;
-        }
-        break;
-      }
-    }
-  }
+  // D-pad a croce: 4 tasti direzionali (LEFT, UP, DOWN, RIGHT) sotto lo schermo.
+  if (inRect(tx, ty, PAD_LEFT_X, PAD_LEFT_Y, PAD_LEFT_X + PAD_LEFT_W, PAD_LEFT_Y + PAD_LEFT_H)) t.left = true;
+  else if (inRect(tx, ty, PAD_UP_X, PAD_UP_Y, PAD_UP_X + PAD_UP_W, PAD_UP_Y + PAD_UP_H)) t.up = true;
+  else if (inRect(tx, ty, PAD_DOWN_X, PAD_DOWN_Y, PAD_DOWN_X + PAD_DOWN_W, PAD_DOWN_Y + PAD_DOWN_H)) t.down = true;
+  else if (inRect(tx, ty, PAD_RIGHT_X, PAD_RIGHT_Y, PAD_RIGHT_X + PAD_RIGHT_W, PAD_RIGHT_Y + PAD_RIGHT_H)) t.right = true;
   return t;
 }
 
@@ -601,30 +594,49 @@ void GbcScreen::drawPad(Canvas &c) {
   const bool heldLeft = held_.left, heldUp = held_.up,
              heldDown = held_.down, heldRight = held_.right;
 
+  // Disegna i 4 tasti del D-pad a croce con le loro posizioni effettive.
+  struct PadBtn { int x, y, w, h; bool held; };
+  PadBtn btns[4] = {
+    {PAD_LEFT_X,  PAD_LEFT_Y,  PAD_LEFT_W,  PAD_LEFT_H,  heldLeft},
+    {PAD_UP_X,    PAD_UP_Y,    PAD_UP_W,    PAD_UP_H,    heldUp},
+    {PAD_DOWN_X,  PAD_DOWN_Y,  PAD_DOWN_W,  PAD_DOWN_H,  heldDown},
+    {PAD_RIGHT_X, PAD_RIGHT_Y, PAD_RIGHT_W, PAD_RIGHT_H, heldRight},
+  };
   for (int i = 0; i < 4; i++) {
-    const bool held = (i == 0 && heldLeft) || (i == 1 && heldUp) ||
-                      (i == 2 && heldDown) || (i == 3 && heldRight);
-    c.fillRectPx(PAD_BTN_X[i], PAD_Y0, PAD_BTN_W, PAD_BTN_H,
+    const bool held = btns[i].held;
+    c.fillRectPx(btns[i].x, btns[i].y, btns[i].w, btns[i].h,
                  held ? lit : base, held ? 0.95f : ka);
-    c.rect(ux((float)PAD_BTN_X[i]), uy((float)PAD_Y0), uw((float)PAD_BTN_W),
-           uw((float)PAD_BTN_H), uw(1.5f), Paint(0x3A4757, 0.85f));
+    c.rect(ux((float)btns[i].x), uy((float)btns[i].y),
+           uw((float)btns[i].w), uw((float)btns[i].h), uw(1.5f), Paint(0x3A4757, 0.85f));
   }
 
-  // Triangoli direzionali corretti e simmetrici
+  // Triangoli direzionali (bianchi), centrati in ogni tasto.
   const Rgb ink = 0xE6EEF7;
   const float triW = 12.0f, triH = 10.0f;
-  for (int i = 0; i < 4; i++) {
-    float cx = ux((float)(PAD_BTN_X[i] + PAD_BTN_W / 2));
-    float cy = uy((float)(PAD_Y0 + PAD_BTN_H / 2));
-    if (i == 0) { // Left
-      c.fillTriangle(cx + triW, cy - triH, cx + triW, cy + triH, cx - triW, cy, Paint(ink, 0.95f));
-    } else if (i == 1) { // Up
-      c.fillTriangle(cx - triW, cy + triH, cx + triW, cy + triH, cx, cy - triH, Paint(ink, 0.95f));
-    } else if (i == 2) { // Down
-      c.fillTriangle(cx - triW, cy - triH, cx + triW, cy - triH, cx, cy + triH, Paint(ink, 0.95f));
-    } else if (i == 3) { // Right
-      c.fillTriangle(cx - triW, cy - triH, cx - triW, cy + triH, cx + triW, cy, Paint(ink, 0.95f));
-    }
+
+  // LEFT (tasto 0)
+  {
+    float cx = ux((float)(PAD_LEFT_X + PAD_LEFT_W / 2));
+    float cy = uy((float)(PAD_LEFT_Y + PAD_LEFT_H / 2));
+    c.fillTriangle(cx + triW, cy - triH, cx + triW, cy + triH, cx - triW, cy, Paint(ink, 0.95f));
+  }
+  // UP (tasto 1)
+  {
+    float cx = ux((float)(PAD_UP_X + PAD_UP_W / 2));
+    float cy = uy((float)(PAD_UP_Y + PAD_UP_H / 2));
+    c.fillTriangle(cx - triW, cy + triH, cx + triW, cy + triH, cx, cy - triH, Paint(ink, 0.95f));
+  }
+  // DOWN (tasto 2)
+  {
+    float cx = ux((float)(PAD_DOWN_X + PAD_DOWN_W / 2));
+    float cy = uy((float)(PAD_DOWN_Y + PAD_DOWN_H / 2));
+    c.fillTriangle(cx - triW, cy - triH, cx + triW, cy - triH, cx, cy + triH, Paint(ink, 0.95f));
+  }
+  // RIGHT (tasto 3)
+  {
+    float cx = ux((float)(PAD_RIGHT_X + PAD_RIGHT_W / 2));
+    float cy = uy((float)(PAD_RIGHT_Y + PAD_RIGHT_H / 2));
+    c.fillTriangle(cx - triW, cy - triH, cx - triW, cy + triH, cx + triW, cy, Paint(ink, 0.95f));
   }
 }
 
@@ -633,15 +645,17 @@ void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
   const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
   const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
 
-  // START
-  c.fillRectPx(START_X, SS_Y0, START_W, SS_Y1 - SS_Y0, st ? lit : base, st ? 0.95f : 0.85f);
+  // START: top-left, sovrapposto allo schermo emulato, semitrasparente.
+  // Tap = game START button. Flashes while touched.
+  c.fillRectPx(START_X, SS_Y0, START_W, SS_Y1 - SS_Y0, st ? lit : base, st ? 0.95f : 0.50f);
   c.rect(ux((float)START_X), uy((float)SS_Y0), uw((float)START_W), uw((float)(SS_Y1 - SS_Y0)), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, START_X + START_W / 2, SS_Y0 + 12, "START", 2, st ? 0xFFFFFF : 0xEAF2FA);
+  textPx(c, START_X + START_W / 2, SS_Y0 + 14, "START", 2, st ? 0xFFFFFF : 0xEAF2FA);
 
-  // SELECT
-  c.fillRectPx(SELECT_X, SS_Y0, SELECT_W, SS_Y1 - SS_Y0, se ? lit : base, se ? 0.95f : 0.85f);
+  // SELECT: top-right, sovrapposto allo schermo emulato, semitrasparente.
+  // Hold ≥1 s to leave the game. Progress bar shown below it.
+  c.fillRectPx(SELECT_X, SS_Y0, SELECT_W, SS_Y1 - SS_Y0, se ? lit : base, se ? 0.95f : 0.50f);
   c.rect(ux((float)SELECT_X), uy((float)SS_Y0), uw((float)SELECT_W), uw((float)(SS_Y1 - SS_Y0)), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, SELECT_X + SELECT_W / 2, SS_Y0 + 12, "SELECT", 2, se ? 0xFFFFFF : 0xEAF2FA);
+  textPx(c, SELECT_X + SELECT_W / 2, SS_Y0 + 14, "SELECT", 2, se ? 0xFFFFFF : 0xEAF2FA);
 
   // Barra progresso SELECT hold
   if (selectHeld_ && !selectFired_) {
