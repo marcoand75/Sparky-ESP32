@@ -405,20 +405,28 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
   // Tap in the upper half of the emulated screen (y 0..165) = centre action.
   if (tx >= 0 && tx < PANEL_W && ty >= 0 && ty < PANEL_H / 2) t.center = true;
 
-  // START / SELECT pills at the top, semi-transparent, sx / dx.
-  if (inRect(tx, ty, 10, 345, 100, 385)) t.start = true;
-  if (inRect(tx, ty, 268, 345, 358, 385)) t.select = true;
+  // START / SELECT in alto, sovrapposti allo schermo emulato, semitrasparenti.
+  if (inRect(tx, ty, 10, 10, 100, 60)) t.start = true;
+  if (inRect(tx, ty, 268, 10, 358, 60)) t.select = true;
 
-  // Big d-pad filling the space below the emulated panel (y 331..448),
-  // centred at (184, 410), arms 50×95 px.
-  const int cx = 184, cy = 410;
-  const bool onPad = inRect(tx, ty, 89, 315, 279, 405) ||
-                     inRect(tx, ty, 134, 360, 234, 455);
-  if (onPad) {
-    if (tx < cx - 25) t.left = true;
-    if (tx > cx + 25) t.right = true;
-    if (ty < cy - 25) t.up = true;
-    if (ty > cy + 25) t.down = true;
+  // D-pad in basso: fila orizzontale di 5 rounded rect (y 370..440).
+  // [←] [↑] [↓] [→] [ ]  —  il quinto è senza azione.
+  const int padY0 = 370, padY1 = 440;
+  const int padBtnW = 62;
+  const int padBtnX[5] = {10, 80, 150, 220, 290};
+  if (ty >= padY0 && ty <= padY1) {
+    for (int i = 0; i < 5; i++) {
+      if (tx >= padBtnX[i] && tx <= padBtnX[i] + padBtnW) {
+        switch (i) {
+          case 0: t.left = true; break;
+          case 1: t.up = true; break;
+          case 2: t.down = true; break;
+          case 3: t.right = true; break;
+          case 4: break;  // quinto pulsante senza azione
+        }
+        break;
+      }
+    }
   }
   return t;
 }
@@ -579,65 +587,70 @@ void GbcScreen::drawPanel(Canvas &c, uint32_t /*now*/) {
 }
 
 void GbcScreen::drawPad(Canvas &c) {
-  // Big translucent d-pad centred at (184, 410), arms 50×95 px, filling the
-  // space below the emulated panel (y 315..455 clamped to 448). It never
-  // overlaps the screen (0..331). Hit-test in sampleTouch() uses ±25 px.
-  const int cx = 184, cy = 410;
-  const int th = 50, len = 95;
+  // D-pad in basso: fila orizzontale di 5 rounded rect (stile screenshot).
+  // [←] [↑] [↓] [→] [ ] — il quinto è senza azione.
+  const int padY0 = 370, padY1 = 440;
+  const int padBtnW = 62, padBtnH = 70;
+  const int padBtnX[5] = {10, 80, 150, 220, 290};
   const Rgb base = 0x1B222C, lit = 0x2C4A63;
   const float ka = 0.70f;
 
-  c.fillRectPx(cx - len, cy - th, len - th, th * 2, held_.left ? lit : base,
-               held_.left ? 0.92f : ka);
-  c.fillRectPx(cx + th, cy - th, len - th, th * 2, held_.right ? lit : base,
-               held_.right ? 0.92f : ka);
-  c.fillRectPx(cx - th, cy - len, th * 2, len - th, held_.up ? lit : base,
-               held_.up ? 0.92f : ka);
-  c.fillRectPx(cx - th, cy + th, th * 2, len - th, held_.down ? lit : base,
-               held_.down ? 0.92f : ka);
-  c.fillRectPx(cx - th, cy - th, th * 2, th * 2, base, ka);
+  const bool heldLeft = held_.left, heldUp = held_.up, heldDown = held_.down,
+             heldRight = held_.right;
 
-  // centre pivot
-  c.fillCircle(ux((float)cx), uy((float)cy), uw(18.0f), Paint(0x232C38, 0.85f));
-  c.ring(ux((float)cx), uy((float)cy), uw(18.0f), uw(2.0f), Paint(0x5A6B80, 0.9f));
+  for (int i = 0; i < 5; i++) {
+    const bool held = (i == 0 && heldLeft) || (i == 1 && heldUp) ||
+                      (i == 2 && heldDown) || (i == 3 && heldRight);
+    c.fillRectPx(padBtnX[i], padY0, padBtnW, padBtnH,
+                 held ? lit : base, held ? 0.92f : ka);
+    c.rect(ux((float)padBtnX[i]), uy((float)padY0), uw((float)padBtnW),
+           uw((float)padBtnH), uw(1.5f), Paint(0x3A4757, 0.85f));
+  }
 
-  // Four arrows: larger triangles at the end of each arm.
+  // Triangoli direzionali (bianchi).
   const Rgb ink = 0xE6EEF7;
-  const float ay0 = uy((float)(cy - len + 35));
-  const float ay1 = uy((float)(cy + len - 35));
-  const float ax0 = ux((float)(cx - len + 35));
-  const float ax1 = ux((float)(cx + len - 35));
-  const float w = uw(20.0f), h = uw(16.0f);
-  c.fillTriangle(ux((float)cx) - w, ay0 + h, ux((float)cx) + w, ay0 + h,
-                 ux((float)cx), ay0 - h, Paint(ink, 0.95f));
-  c.fillTriangle(ux((float)cx) - w, ay1 - h, ux((float)cx) + w, ay1 - h,
-                 ux((float)cx), ay1 + h, Paint(ink, 0.95f));
-  c.fillTriangle(ax0 - h, uy((float)cy) - w, ax0 - h, uy((float)cy) + w,
-                 ax0 + h, uy((float)cy), Paint(ink, 0.95f));
-  c.fillTriangle(ax1 - h, uy((float)cy) - w, ax1 - h, uy((float)cy) + w,
-                 ax1 + h, uy((float)cy), Paint(ink, 0.95f));
+  const float cy = 405.0f;  // centro verticale dei pulsanti
+  const float triW = 14.0f, triH = 12.0f;
+  // ←  (pulsante 0, x=10)
+  c.fillTriangle(ux(10.0f) + triW, uy(cy) - triH,
+                 ux(10.0f) + triW, uy(cy) + triH,
+                 ux(10.0f), uy(cy), Paint(ink, 0.95f));
+  // ↑  (pulsante 1, x=80)
+  c.fillTriangle(ux(80.0f) + 31.0f, uy(cy) + triH,
+                 ux(80.0f) + 31.0f - triW, uy(cy),
+                 ux(80.0f) + 31.0f + triW, uy(cy), Paint(ink, 0.95f));
+  // ↓  (pulsante 2, x=150)
+  c.fillTriangle(ux(150.0f) + 31.0f, uy(cy) - triH,
+                 ux(150.0f) + 31.0f - triW, uy(cy),
+                 ux(150.0f) + 31.0f + triW, uy(cy), Paint(ink, 0.95f));
+  // →  (pulsante 3, x=220)
+  c.fillTriangle(ux(220.0f) + 62.0f - triW, uy(cy) - triH,
+                 ux(220.0f) + 62.0f - triW, uy(cy) + triH,
+                 ux(220.0f) + 62.0f, uy(cy), Paint(ink, 0.95f));
 }
-// START / SELECT pills at the top, semi-transparent: START top-left, SELECT
-// top-right. START taps immediately as a game button. SELECT holds ≥1 s to
-// exit to the ROM list (progress bar shown below the pill).
+// START / SELECT in alto, sovrapposti allo schermo emulato, semitrasparenti.
+// START top-left, SELECT top-right. START taps immediately as a game button.
+// SELECT holds ≥1 s to exit to the ROM list (progress bar shown below it).
 void GbcScreen::drawStartSel(Canvas &c, uint32_t now) {
   const Rgb base = 0x1B222C, lit = 0x2C4A63, rim = 0x3A4757;
   const bool st = startFlash_ != 0 && (uint32_t)(now - startFlash_) < 160;
   const bool se = selectFlash_ != 0 && (uint32_t)(now - selectFlash_) < 160;
 
-  // START: top-left, tap = game START button. Flashes while touched.
-  c.fillRectPx(10, 345, 90, 40, st ? lit : base, st ? 0.95f : 0.60f);
-  c.rect(ux(10), uy(345), uw(90), uw(40), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, 55, 361, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
+  // START: top-left, sovrapposto allo schermo emulato, semitrasparente.
+  // Tap = game START button. Flashes while touched.
+  c.fillRectPx(10, 10, 90, 40, st ? lit : base, st ? 0.95f : 0.50f);
+  c.rect(ux(10), uy(10), uw(90), uw(40), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 55, 26, "START", 3, st ? 0xFFFFFF : 0xEAF2FA);
 
-  // SELECT: top-right, hold ≥1 s to leave the game. Progress bar below it.
-  c.fillRectPx(268, 345, 90, 40, se ? lit : base, se ? 0.95f : 0.60f);
-  c.rect(ux(268), uy(345), uw(90), uw(40), uw(1.2f), Paint(rim, 0.85f));
-  textPx(c, 313, 361, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
+  // SELECT: top-right, sovrapposto allo schermo emulato, semitrasparente.
+  // Hold ≥1 s to leave the game. Progress bar below it.
+  c.fillRectPx(268, 10, 90, 40, se ? lit : base, se ? 0.95f : 0.50f);
+  c.rect(ux(268), uy(10), uw(90), uw(40), uw(1.2f), Paint(rim, 0.85f));
+  textPx(c, 313, 26, "SELECT", 3, se ? 0xFFFFFF : 0xEAF2FA);
   if (selectHeld_ && !selectFired_) {
     int w = (int)(90 * (millis() - selectPressMs_) / 1000);
     if (w > 90) w = 90;
-    c.fillRectPx(268, 382, w, 4, 0x35E0FF, 0.9f);
+    c.fillRectPx(268, 48, w, 4, 0x35E0FF, 0.9f);
   }
 }
 

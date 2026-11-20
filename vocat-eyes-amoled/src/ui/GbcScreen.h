@@ -2,10 +2,11 @@
 //
 // Layout (portrait 368x448):
 //   [y=0 .. 331]   emulated 160×144 LCD stretched full width (full-bleed)
+//   [y=10 .. 60]   START pill  top-left,  semi-transparent, OVER the emulated
+//   [y=10 .. 60]   SELECT pill top-right, semi-transparent, OVER the emulated
 //   [y=331]        thin separator line
-//   [y=345..385]   START pill  (top-left,  semi-transparent, tap = game START)
-//   [y=345..385]   SELECT pill (top-right, semi-transparent, hold 1 s = exit)
-//   [y=315..448]   D-pad cross  (centre 184,410, arms 50×95, fills space below)
+//   [y=370 .. 440] D-pad row: 5 rounded rects [←][↑][↓][→][ ],
+//                  centred horizontally, fills space below the panel
 //
 // Control mapping:
 //   Physical BOOT short press = A     (confirm / action in-game)
@@ -14,7 +15,7 @@
 //                                     fast skip (fast forward)
 //   Touch START pill                  = START (immediate game button)
 //   Touch SELECT pill                 = hold ≥1 s to return to ROM list
-//   D-pad touch                       = direction keys
+//   D-pad touch (bottom row)          = direction keys
 //   Long press BOOT/PWR               = close page (shell home)
 //
 // Save state persists in LittleFS under /sparky/gbc/<title>.sav.
