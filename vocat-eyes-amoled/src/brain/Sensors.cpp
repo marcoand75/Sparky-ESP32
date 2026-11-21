@@ -283,6 +283,9 @@ void Sensors::pollInjected(uint32_t nowMs) {
   if (!injTap_) return;
   injTap_ = false;
   state_.gesture = G_TAP;
+  // The injected point is in face units, like the touch controller's output (the real
+  // path converts with Canvas::fromPxX/fromPxY): the web's /control page and the API
+  // both speak face units, so the tap lands where the caller aimed it.
   state_.gestureX = injTapX_;
   state_.gestureY = injTapY_;
   // The app that reads the gesture also reads the position for the hit-test: set both,

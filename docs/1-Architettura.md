@@ -81,6 +81,12 @@ feature attive restano 11 voci visibili: player, foto, Game Boy, news, camera, i
 impostazioni, assistente, diagnostica, strumenti di rete e scanner BLE. Il launcher è una
 porta nascosta e non una riga uselesse: prima apriva la pagina già visibile.
 
+La pagina `ble` è l'unica app che cambia una **modalità di boot** (non solo una pagina): la
+riga "Bluetooth" salva `bleEnabled` e, se la radio non entra accanto al web, chiede il
+riavvio (`AppRegistry::requestRestart`, esguìto dal loop). È lo stesso hook che userebbe
+qualsiasi app per "riavviare in un'altra configurazione": le app non possono riavviare da
+sole, lo chiedono al guscio.
+
 
 La barra in basso ha tre modalità (`drawTouchButtons(c, hot, visible, mode, on)`): **menu**
 (frecce + ✓), **trasporto** del player (|◀ ⏯ ▶|) e **galleria** (frecce + ▶/■ dello

@@ -24,6 +24,13 @@ const App *visible(int &count);
 // The app the user is looking at, or null (the face).
 const App *active();
 
+// The restart hook: the host owns the restart (the shell does it at the top of its
+// loop, where the frame and the web are still alive). An app that needs the whole
+// internal heap back (the BLE radio, which cannot start next to the web server)
+// asks for a restart; the host decides if and when it happens.
+void setRestartHook(void (*hook)());
+void requestRestart();
+
 }  // namespace AppRegistry
 
 #endif

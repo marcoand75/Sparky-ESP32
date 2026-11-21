@@ -345,12 +345,30 @@ bool begin() {
   snprintf(gAddr, sizeof(gAddr), "%s", a);
   Serial.printf("ble: ready, MAC %s (heap %u -> %u, %ld bytes)\n", gAddr, (unsigned)gHeapBefore, (unsigned)gHeapAfter,
                 (long)((int32_t)gHeapAfter - (int32_t)gHeapBefore));
+  // The radio goes on the air here, not later: whoever turned the BLE on (the web
+  // switch, the app, the boot flag) expects a peripheral that a phone can see. Before
+  // this the stack was initialized but never advertised, so "BLE attivo" left the
+  // robot invisible.
+  startAdvertising();
   return true;
 }
 
-void end() {
-  if (!gStarted) return;
+bool end() {
+  if (!gStarted) return true;
+  if (gScanBusy) {
+    // The scan task is inside NimBLE right now: releasing the stack under it would
+    // leave the task with a freed scan object (the crash shows up as a random
+    // exception in the "ble_scan" task). The caller has to wait for the scan.
+    Serial.println("ble: scan in corso, la radio resta accesa");
+    return false;
+  }
   if (gAdv) gAdv->stop();
+  // The clients first: a peer connected to a stack that disappears under it is a
+  // dead connection (and the phone never sees the disconnection).
+  if (gServer) {
+    std::vector<uint16_t> peers = gServer->getPeerDevices();
+    for (uint16_t h : peers) gServer->disconnect(h);
+  }
   // deinit(false): the stack is stopped and the controller is released, but the
   // wrapper's own objects are NOT deleted. With clearAll=true this framework build
   // frees them twice (the wrapper holds static pointers that survive the deinit)
@@ -363,9 +381,24 @@ void end() {
   gChr = nullptr;
   gAdv = nullptr;
   gConnected = false;
+  gAdvRestart = false;
   gState = State::OFF;
   Serial.printf("ble: stopped (free internal heap %u)\n",
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+  return true;
+}
+
+// The loop calls it every frame: the radio is put back on the air when a client
+// disconnects (the callback cannot do it itself) and when the stack is up but idle
+// (the advertising failed once, e.g. the phone was connected).
+void poll() {
+  if (!gStarted) return;
+  if (gAdvRestart) {
+    gAdvRestart = false;
+    if (!gConnected) startAdvertising();
+    return;
+  }
+  if (gState == State::IDLE && !gConnected) startAdvertising();
 }
 
 bool startAdvertising() {

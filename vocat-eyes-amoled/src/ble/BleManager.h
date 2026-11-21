@@ -57,8 +57,15 @@ enum class State : uint8_t {
 // Returns false when there is not enough contiguous internal heap.
 bool begin();
 // Stops advertising and releases the stack (NimBLE deinit): the RAM goes back.
-void end();
+// Returns false when the stack could NOT be released: a scan is running (its task is
+// inside NimBLE: releasing the stack under it would crash) or the stack was not up.
+bool end();
 bool started();
+
+// The loop's half of the module: it restarts the advertising when a client disconnects
+// (the callback only asks for it: a NimBLE call from inside a NimBLE callback would
+// deadlock) and it puts the radio back on the air if the stack is up but idle.
+void poll();
 
 // Starts/stops advertising without touching the initialized stack.
 bool startAdvertising();

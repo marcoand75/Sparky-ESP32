@@ -11,6 +11,9 @@
 // ---------------------------------------------------------------------------------
 const BruceAppEntry kBruceApps[] = {
     {APP_BLE_SCANNER, "BLE Scanner", "ble", UiKit::ICON_NETWORK},
+    // The Wi-Fi setup is a hidden app (the settings open it): from here it is one tap
+    // away, next to the BLE scanner. Both are the tools of the radio.
+    {APP_WIFI, "Wi-Fi", "wifi", UiKit::ICON_NETWORK},
     // Add more Bruce apps here as they are implemented.
 };
 const int kBruceAppCount = (int)(sizeof(kBruceApps) / sizeof(kBruceApps[0]));
@@ -108,7 +111,6 @@ void BruceAppsScreen::update(const SensorState &s, uint32_t nowMs) {
 }
 
 void BruceAppsScreen::draw(Canvas &c, uint32_t /*nowMs*/) {
-  int total = 0;
   const BruceAppEntry *entries = kBruceApps;
   int visible = visibleCount();
   if (drawn_ && dCursor_ == cursor_ && dCount_ == visible) return;
@@ -127,7 +129,7 @@ void BruceAppsScreen::draw(Canvas &c, uint32_t /*nowMs*/) {
   const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
 
   int seen = -1;
-  for (int i = 0; i < total; i++) {
+  for (int i = 0; i < visible; i++) {
     seen++;
     int row = seen - scroll_;
     if (row < 0) continue;

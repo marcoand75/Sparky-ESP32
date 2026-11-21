@@ -281,6 +281,25 @@ static void runCommand(char *line) {
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                   (unsigned)Ble::heapBeforeInit(), (unsigned)Ble::heapAfterInit());
+    // The last scan, in full: in BLE mode the web server is off (the radio and the web
+    // do not fit together), so the console is the only door left to read the results.
+    Ble::ScanResult found[8];
+    const int n = Ble::scanResults(found, 8);
+    if (n < 0) {
+      Serial.println("ble: scan in corso");
+    } else {
+      Serial.printf("ble: scan %d dispositivo/i\n", n);
+      for (int i = 0; i < n; i++) {
+        Serial.printf("  %-18s %s %d dBm%s\n", found[i].name[0] ? found[i].name : "?", found[i].addr,
+                      (int)found[i].rssi, found[i].connectable ? " conn" : "");
+      }
+    }
+#if BRUCE_APPS_ENABLE
+    // What the glass is showing: the page can be closed while the radio is up (the
+    // console is the only door in BLE mode, so the state has to be visible here).
+    Serial.printf("page: %s cursor %d devices %d\n", bleScanner.active() ? "open" : "closed",
+                  bleScanner.cursor(), bleScanner.deviceCount());
+#endif
   } else if (!strcmp(line, "ble on")) {
     // The stack cannot start next to the web server (the heap was down to 1 KB and the
     // device aborted). The flag is saved and the device restarts in BLE mode: the radio
@@ -295,10 +314,16 @@ static void runCommand(char *line) {
       gRebootRequested = true;
     }
   } else if (!strcmp(line, "ble off")) {
-    Ble::end();
-    settings.bleEnabled = false;  // and it does not come back
-    settings.save();
-    Serial.println("ble: off (the web server comes back)");
+    // The radio can refuse to stop (a scan is running): then it stays on and the flag
+    // says so.
+    if (Ble::end()) {
+      settings.bleEnabled = false;  // and it does not come back
+      settings.save();
+      Serial.println("ble: off (the web server comes back)");
+    } else {
+      settings.bleEnabled = true;
+      Serial.println("ble: off refused (a scan is running)");
+    }
   } else if (!strcmp(line, "ble scan")) {
     if (!Ble::started()) {
       Serial.println("ble: off");
@@ -761,7 +786,14 @@ static void applySetting(SettingsScreen::Item item) {
           gRebootRequested = true;
         }
       } else {
-        Ble::end();
+        // The radio can refuse to stop (a scan is running): the flag then stays on,
+        // because the radio IS on.
+        if (!Ble::end()) {
+          settings.bleEnabled = true;
+          Serial.println("settings: ble off refused (a scan is running)");
+        } else {
+          settings.save();
+        }
       }
       Serial.printf("settings: ble %s\n", Ble::stateName());
       break;
@@ -1076,7 +1108,11 @@ static bool appKeyBleScanner(AppKey k) {
   if (k == KEY_LEFT || k == KEY_UP) bleScanner.move(-1);
   else if (k == KEY_RIGHT || k == KEY_DOWN) bleScanner.move(1);
   else if (k == KEY_OK) bleScanner.activate();
-  else return false;
+  else if (k == KEY_BACK) {
+    // The services view is a level: BACK leaves it. On the list the shell closes the
+    // app (the long press is "home").
+    if (!bleScanner.back()) return false;
+  } else return false;
   return true;
 }
 #endif  // BRUCE_APPS_ENABLE
@@ -1408,6 +1444,17 @@ static InfoScreen::InfoData infoData(uint32_t now) {
 // The web reads that one field to know whether the glass is where it should be, without
 // learning the vocabulary of every screen.
 static void appJson(const App &app, JsonObject out) {
+#if BRUCE_APPS_ENABLE
+  if (app.id == APP_BLE_SCANNER) {
+    // The radio is a device, not a page: its state is true even when the page is
+    // closed (the web reads it to know whether the radio is up, and to collect the
+    // result of an inspection it asked for).
+    bleScanner.json(out);
+    out["page"] = app.isActive() ? "open" : "closed";
+    if (!app.isActive()) out["state"] = "closed";
+    return;
+  }
+#endif
   if (!app.isActive()) {
     out["state"] = "closed";  // not on the glass: nothing else is true of it
     return;
@@ -1468,14 +1515,47 @@ static void appJson(const App &app, JsonObject out) {
       out["state"] = bruceAppsScreen.active() ? "open" : "closed";
       out["count"] = kBruceAppCount;
       break;
-    case APP_BLE_SCANNER:
-      bleScanner.json(out);
-      break;
 #endif
     default:
       out["state"] = "open";  // the read-only pages: open, or closed (see above)
       break;
   }
+}
+
+// The commands that are not keys: the web asks an app to do something the glass can
+// do too. Today only the BLE scanner has them ("scan", "on", "off", "toggle",
+// "inspect"): they all run in a task, so the web is answered at once and the glass
+// keeps drawing while the radio works.
+static bool appCommandHook(const char *id, const char *cmd, const String &arg, String &result) {
+#if BRUCE_APPS_ENABLE
+  if (id && cmd && strcmp(id, "ble") == 0) {
+    if (strcmp(cmd, "scan") == 0) {
+      const bool ok = bleScanner.requestScan();
+      result = ok ? "{\"ok\":true,\"action\":\"scan\"}" : "{\"ok\":false,\"error\":\"scan busy\"}";
+      return true;
+    }
+    if (strcmp(cmd, "on") == 0 || strcmp(cmd, "off") == 0 || strcmp(cmd, "toggle") == 0) {
+      // The switch is asynchronous: the answer says it is under way, the state comes
+      // from the next /api/app/ble (or /api/ble).
+      const int want = (strcmp(cmd, "on") == 0) ? 1 : (strcmp(cmd, "off") == 0 ? 0 : -1);
+      // The web never asks for a restart: the page must stay reachable. The glass
+      // does (the radio needs the whole heap: at the boot it starts before WiFi).
+      const bool ok = bleScanner.requestToggle(want, false);
+      result = ok ? "{\"ok\":true,\"action\":\"toggle\",\"queued\":true}"
+                  : "{\"ok\":false,\"error\":\"busy\"}";
+      return true;
+    }
+    if (strcmp(cmd, "inspect") == 0) {
+      const bool ok = bleScanner.requestInspect(arg.c_str());
+      result = ok ? "{\"ok\":true,\"action\":\"inspect\",\"queued\":true}"
+                  : "{\"ok\":false,\"error\":\"busy or ble off\"}";
+      return true;
+    }
+  }
+#endif
+  (void)arg;
+  (void)result;
+  return false;
 }
 
 // The loop task carries the pages, the status bar and the web handlers: the core's 8 KB
@@ -1572,6 +1652,10 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   // BLE last: NimBLE takes internal RAM for the controller, and it must not compete
   // with the framebuffer or the I2S DMA. It is off unless the user turns it on (a
   // phone connecting is a debug/verification door, not a default).
+  // The reset reason and the BLE flag are printed: a restart in BLE mode and a crash
+  // look the same from the outside (the device answers again), and only these two
+  // lines tell them apart.
+  Serial.printf("boot: reset %d, bleEnabled %d\n", (int)esp_reset_reason(), (int)settings.bleEnabled);
   if (settings.bleEnabled) Ble::begin();
   // The stream listens from boot (a client may connect at any time), but every buffer
   // is in PSRAM: the 322 KB frame and the 18 KB decoder cost nothing in internal RAM.
@@ -1594,6 +1678,9 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   // The registry is what the launcher draws, what the shell dispatches to and what
   // the web API lists: one table, registered once, at the end of the setup.
   AppRegistry::begin(kApps, kAppCount);
+  // The apps can ask for a restart (the BLE radio needs the whole internal heap):
+  // the shell does it at the top of its loop, where the frame and the web are alive.
+  AppRegistry::setRestartHook([]() { gRebootRequested = true; });
   launcher.begin(&openApp);
 #if MUSIC_ENABLE
   musicScreen.begin(&settings);
@@ -1646,6 +1733,14 @@ void loop() {
   // chat, the assistant) asks it whether the link is up. It never blocks: the join
   // is a state machine, and the radio is off when it gives up.
   Net::poll(millis());
+  // The radio: the advertising goes back on the air when a client disconnects (the
+  // callback only asks for it) and the stack is kept alive whatever started it.
+  Ble::poll();
+#if BRUCE_APPS_ENABLE
+  // The page that shows the radio: the results of the tasks (the switch, the scan,
+  // the inspection) are collected even when the page is closed.
+  bleScanner.poll();
+#endif
   // Start the resident web service once the link is up (one-shot).
   static bool webServiceStarted = false;
   static bool webSkippedLogged = false;
@@ -1665,6 +1760,9 @@ void loop() {
       // The app control: the web can open/close any app, but the shell stays the owner of
       // the lifecycle (it is the one that knows what "close" releases).
       WebService::setAppControl((WebService::AppOpenFn)(openApp), (WebService::AppCloseFn)(closeAllApps));
+      // The commands that are not keys (the BLE scanner's scan/inspect): the web asks
+      // the app, the app works in a task and the glass keeps drawing.
+      WebService::setAppCommand(appCommandHook);
       webServiceStarted = true;
       Serial.printf("heap: %u after web\n", (unsigned)ESP.getFreeHeap());
     }

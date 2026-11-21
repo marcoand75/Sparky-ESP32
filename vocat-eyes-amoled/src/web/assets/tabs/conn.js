@@ -65,7 +65,7 @@ export default App.register({
         <div class="panel-b">
           <div class="kpis" id="bleInfo"></div>
           <div class="list" id="bleList" style="margin-top:10px"></div>
-          <p class="small muted" style="margin-top:12px">Il BLE costa circa 64 KB di RAM interna: se accanto al web server non c'è un blocco libero di 60 KB la radio non parte e il pulsante lo segnala (il dispositivo <b>non</b> si riavvia). Con la radio accesa il BLE si spegne dal tasto a sinistra o dall'icona microfono sul vetro.</p>
+          <p class="small muted" style="margin-top:12px">Il BLE costa circa 64 KB di RAM interna: accanto al web server servono almeno <b>90 KB liberi</b> e un blocco contiguo di <b>32 KB</b>; se mancano la radio non parte e il pulsante lo segnala (il dispositivo <b>non</b> si riavvia). La pagina BLE Scanner sul vetro, invece, in quel caso salva la preferenza e riavvia: la radio parte al boot, prima del Wi-Fi, e il web resta spento finché non la si spegne da lì.</p>
           <p class="small muted">Servizio GATT <code>${BLE_SVC}</code> — caratteristica <code>${BLE_CHR}</code>.</p>
         </div>
       </section>
@@ -234,9 +234,14 @@ export default App.register({
     };
 
     // ---- BLE ----
+    // The state of the radio (null when the device is not there).
+    const bleState = async () => {
+      try { return await App.get('/api/ble'); } catch (e) { return null; }
+    };
+
     const bleLoad = async () => {
-      let d = null;
-      try { d = await App.get('/api/ble'); } catch (e) { return; }
+      const d = await bleState();
+      if (!d) return;
       const st = $id('bleState');
       st.textContent = d.state || 'off';
       st.className = 'pill ' + (d.started ? 'on' : 'off');
@@ -244,9 +249,11 @@ export default App.register({
       b.textContent = d.started ? 'Disattiva BLE' : 'Attiva BLE';
       b.classList.toggle('on', !!d.started);
       const info = $id('bleInfo');
+      // The device answers "address" and "free" (the old names "mac" and "heap" are
+      // kept as aliases on the firmware, but the page reads the real ones).
       info.innerHTML =
-        `<div class="kpi"><span>MAC</span><b style="font-size:12px">${esc(d.mac || '-')}</b></div>
-         <div class="kpi"><span>Heap libero</span><b style="font-size:12px">${((d.heap || 0) / 1024).toFixed(1)} KB</b></div>
+        `<div class="kpi"><span>MAC</span><b style="font-size:12px">${esc(d.address || d.mac || '-')}</b></div>
+         <div class="kpi"><span>Heap libero</span><b style="font-size:12px">${((d.free || d.heap || 0) / 1024).toFixed(1)} KB</b></div>
          <div class="kpi"><span>Dopo init</span><b style="font-size:12px">${((d.heapAfter || 0) / 1024).toFixed(1)} KB</b></div>`;
     };
 
@@ -280,10 +287,27 @@ export default App.register({
             b.className = 'sm';
             b.textContent = 'servizi';
             b.addEventListener('click', async () => {
+              // The inspection connects to the peer and reads its GATT table: it takes
+              // seconds, so the device does it in a task and the answer is immediate.
+              // The result is polled from the app's state (the same text the glass
+              // shows on its services page).
+              b.disabled = true;
+              b.textContent = '...';
               try {
-                const r = await App.post('/api/ble/inspect', { addr: n.addr });
-                alert('Servizi di ' + n.addr + ':\n\n' + (r.services || r.error || '?'));
-              } catch (e) { alert('Servizi di ' + n.addr + ': risposta non valida'); }
+                await App.post('/api/app/ble?cmd=inspect&addr=' + encodeURIComponent(n.addr));
+              } catch (e) { /* the device is not there */ }
+              let tries = 0;
+              const iv = setInterval(async () => {
+                tries++;
+                let d = null;
+                try { d = await App.get('/api/app/ble'); } catch (e) { clearInterval(iv); return; }
+                if (d.inspecting && tries < 20) return;
+                clearInterval(iv);
+                b.disabled = false;
+                b.textContent = 'servizi';
+                const txt = (d && d.services) || '';
+                alert('Servizi di ' + n.addr + ':\n\n' + (txt || (d && d.error) || '?'));
+              }, 1000);
             });
             right.appendChild(b);
           } else {
@@ -327,12 +351,30 @@ export default App.register({
     $id('btnWifiConnect').addEventListener('click', () => wifiSave(true));
     $id('btnWifiNew').addEventListener('click', wifiReset);
     $id('btnBle').addEventListener('click', async () => {
+      // The switch asks for a state (the device decides the flip). bleState() answers an
+      // object when the device is there: the state is `started`, not the object itself.
+      const d0 = await bleState();
+      if (!d0) { App.toast('BLE: dispositivo non raggiungibile', 'err'); return; }
+      const want = d0.started ? 0 : 1;
       let r = null;
-      try { r = await App.post('/api/ble/toggle'); } catch (e) { App.toast('BLE: dispositivo non raggiungibile', 'err'); return; }
-      if (r.started) App.toast('BLE attivo', 'ok');
-      else if (r.error) App.toast('BLE: ' + r.error, 'err');
-      else if (!r.ok) App.toast('BLE: ' + (r.error || 'non disponibile'), 'err');
+      try { r = await App.post('/api/ble/toggle?on=' + want); } catch (e) { App.toast('BLE: dispositivo non raggiungibile', 'err'); return; }
+      if (r && r.error) App.toast('BLE: ' + r.error, 'err');
+      // The radio is on the air a moment later: wait for it and refresh.
+      let now = null;
+      for (let i = 0; i < 12; i++) {
+        await new Promise((res) => setTimeout(res, 500));
+        now = await bleState();
+        if (now && now.started === (want === 1)) break;
+      }
       await bleLoad();
+      if (r && r.error) return;
+      const ok = !!(now && now.started === (want === 1));
+      if (ok) { App.toast(want === 1 ? 'BLE attivo' : 'BLE spento', 'ok'); return; }
+      // The radio did not reach the requested state: the app knows why (it refused the
+      // start for lack of heap) and /api/app/ble carries the reason.
+      let why = '';
+      try { const d = await App.get('/api/app/ble'); why = (d && (d.detail || d.error)) || ''; } catch (e) { /* the device is not there */ }
+      App.toast('BLE: ' + (why || 'stato non raggiunto'), 'err');
     });
     $id('btnBleScan').addEventListener('click', bleScan);
     $id('btnStreamRefresh').addEventListener('click', streamLoad);

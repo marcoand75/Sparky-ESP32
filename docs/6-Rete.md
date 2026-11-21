@@ -99,6 +99,25 @@ riporta l'errore. Al boot, `bleEnabled=true` avvia invece la modalità BLE esclu
 prima del Wi-Fi e web disattivato. Il comando seriale `ble on` salva il flag e riavvia in
 questa modalità; `ble off` libera la radio e riattiva il web.
 
+### 6.7.1 Il percorso del vetro (BLE Scanner)
+
+La pagina "BLE Scanner" è l'unico punto in cui il **vetro** può accendere la radio, e lo fa
+con una regola diversa dal web: se `Ble::begin()` non entra (mancano gli 90 KB/32 KB accanto
+al web), il task salva `bleEnabled=true` e chiede il riavvio (`AppRegistry::requestRestart`),
+così al boot successivo la radio parte prima del Wi-Fi. Il web non chiede **mai** un
+riavvio: il flag viene annullato e la pagina mostra `memoria KO`.
+
+| Situazione | Esito |
+|---|---|
+| web attivo, tap su "Bluetooth" | `ctl: not enough internal heap` → flag true → `rebooting...` → modalità BLE |
+| modalità BLE, tap su "Bluetooth" | `Ble::end()` (~81 KB liberi) → flag false → il web riparte al frame dopo, senza riavvio |
+| web attivo, `cmd=on` | rifiutato: `memoria insufficiente: BLE non avviato` (dettaglio in `detail`) |
+
+In modalità BLE il web non c'è: `ble`, `ble scan`, `ble on/off` e `app ble` dalla console
+seriale sono le uniche porte (il comando `ble` stampa anche `page: open|closed cursor N
+devices N`, quello che il vetro sta mostrando). Al boot la riga `boot: reset <n>,
+bleEnabled <0|1>` dice con quale modalità si è partiti.
+
 ## 6.8 Le porte
 
 | Porta | Servizio |

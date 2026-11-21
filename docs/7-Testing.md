@@ -299,3 +299,26 @@ Per ogni modifica che tocca l'UI o un servizio:
   periferiche vicine. Il toggle runtime non riavvia e deve mantenere il web raggiungibile;
   se mancano i 90 KB liberi o il blocco da 32 KB, il flag viene annullato e la radio resta
   spenta.
+- **BLE Scanner, il giro completo dal vetro** (verificato il 2026-11-21, 5 periferiche tra
+  cui un Quest 3). Il tap si inietta in **face unit** (x 0..128, y −44,9..111): la riga
+  "Bluetooth" è la prima, il suo centro è `y = −15`.
+
+  ```powershell
+  # 1. la pagina sul vetro
+  Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=open" -Method Post
+  # 2. il dito sulla riga "Bluetooth": la radio non entra accanto al web -> riavvio
+  Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=40&y=-15" -Method Post
+  ```
+
+  Console attesa: `ctl: task start (want on, restart allowed 1)`, `ble: not enough internal
+  heap (…)`, `config: saved /system.json`, `ctl: done (ok 0, restart 1, flag 1)`,
+  `rebooting...`, poi al boot `boot: reset 3, bleEnabled 1`, `ble: ready, MAC …` e
+  `ble: advertising started`.
+
+  In modalità BLE il web non risponde (atteso): `app ble` apre la pagina e la scansione
+  parte da sola (`ble: scan done, N devices`, `page: open cursor 0 devices N`). Con
+  `ble off` la radio si libera (`free internal heap ~81 KB`) e il web torna senza riavvio
+  (`web: ready at http://…`); l'uptime deve continuare a salire (nessun reboot).
+- **Il tap iniettabile**: `/api/input/tap` accetta face unit (non pixel: è la pagina
+  `/control` a convertire). Un tap in pixel (es. `y=85`) finisce fuori lista e la pagina
+  non reagisce: non è un bug della pagina.

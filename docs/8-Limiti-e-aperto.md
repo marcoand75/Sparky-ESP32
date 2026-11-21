@@ -12,6 +12,24 @@ contiguo di **32 KB**. Se il guard fallisce, il flag viene annullato e la radio 
 Al boot, invece, `bleEnabled=true` seleziona una modalità BLE esclusiva: la radio parte
 prima del Wi-Fi e il web non viene avviato. Default OFF.
 
+Il **vetro** (riga "Bluetooth" della pagina BLE Scanner) usa la stessa fisica con la regola
+opposta: se la radio non entra accanto al web, salva il flag e **riavvia** — al boot la
+radio parte prima del Wi-Fi. Il web non riavvia mai: il percorso è a due porte, non uno
+solo. In modalità BLE il web non è raggiungibile e la console seriale resta l'unica porta
+di servizio (`ble`, `ble off`, `app ble`); `ble off` libera ~81 KB e il web riparte al
+frame successivo, senza riavvio.
+
+### Il web non riparte se la rete non c'è
+Il web si avvia quando `Net::connected()` è vero e `bleEnabled` è falso. Se la radio viene
+spenta mentre il Wi-Fi sta ancora cercando la rete (`net: too many attempts, retrying every
+300 s`), il web non parte: bisogna aspettare che la rete torni. Non è un bug del BLE, ma
+l'ordine dei due eventi decide l'esito e va tenuto presente quando si prova il percorso.
+
+### Il footer del vetro ha 12 caratteri
+`UiKit::footer` riserva la metà destra a "hold" + la casa: restano ~12 caratteri a 1×.
+I messaggi di stato della pagina BLE sono per questo corti (`BT spento`, `memoria KO`,
+`riavvio...`); la forma completa è nel campo `detail` del JSON dell'app.
+
 ### Il TLS dell'assistente e il decoder MP3
 Il TLS vuole circa 30 KB contigui. Il task `music` usa ora 8 KB di stack e viene comunque
 rilasciato quando parte l'assistente (e ricreato al play successivo): se un brano è in
@@ -117,6 +135,8 @@ atomica in quel fallback.
 | P9 | `SdMutex` unico su `SD_MMC` | aperto |
 | P6 | build host dell'emulatore verificata | integrazione presente, build non eseguita per assenza di `make`/`g++` (solo l'APU è compilata in host con MSVC) |
 | P10 | BLE con guard heap e default OFF | guard runtime 90 KB/32 KB presente; modalità boot BLE-only separata |
+| P11 | spegnimento della radio **dalla pagina** in modalità BLE | da verificare a mano: il web è spento, quindi il tap non è iniettabile; la console `ble off` percorre la stessa catena (`Ble::end()` + flag) |
+| – | riavvio spontaneo dopo `ble off` con rete instabile | osservato una volta (2026-11-21, `net: too many attempts`): il device si è riavviato da solo ~2 min dopo, con web già attivo; non riprodotto in 2 cicli puliti (uptime stabile). Da tenere d'occhio |
 | – | stream da webcam snapshot (polling) | aperto |
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
 | – | OTA (oggi solo USB) | aperto |

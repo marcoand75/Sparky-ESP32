@@ -81,6 +81,36 @@ Campi per app: `music` → `playing, paused, index, count, track, volume`;
 `settings` → `volume, brightness, mp3Volume, voice`; `gbc` → `title, apu, audioFrames,
 audioNonZeroFrames, audioPeak` con `state=browsing|playing`.
 
+### BLE Scanner
+
+Oltre ai tasti, la pagina `ble` accetta i comandi che non sono tasti (`appCommandHook` in
+`src/main.cpp`): `scan`, `on`, `off`, `toggle`, `inspect`. Sono eseguiti in un task — la
+risposta è immediata, il vetro continua a disegnare — e lo stato si rilegge da
+`GET /api/app/ble`.
+
+```powershell
+Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=open" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=scan" -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=on"    -Method Post
+Invoke-RestMethod "http://192.168.100.79/api/app/ble"           -Method Get
+```
+
+| cmd | Cosa | Risposta |
+|---|---|---|
+| `scan` | scansione di 5 s | `{"ok":false,"error":"scan busy"}` se la radio è spenta o una scansione è in corso |
+| `on` / `off` / `toggle` | il radio switch **dal web**: non riavvia mai | `{"ok":true,"action":"toggle","queued":true}` (l'esito è nel `GET` successivo) |
+| `inspect` | i servizi di un dispositivo (`?addr=`) | `{"ok":true,"action":"inspect","queued":true}` |
+
+Campi del `GET /api/app/ble`: `active, page, state (off|idle|scanning), started,
+radioState, scanning, busy, restart, inspecting, count, error, detail, device, services,
+devices[]` con `name, addr, rssi, uuid, connectable`.
+
+`error` è l'ultimo messaggio della pagina, **corto** (il footer del vetro ha 12 caratteri);
+`detail` è lo stesso in forma completa, per il web. La differenza fra i due interruttori è
+voluta: il vetro (riga "Bluetooth") **può riavviare** il device quando la radio non entra
+(`bleEnabled=true`, la radio parte al boot prima del Wi-Fi), il web **non riavvia mai** e si
+vede rifiutare la richiesta con `memoria KO`.
+
 ### Game Boy
 
 ```powershell
@@ -250,9 +280,24 @@ un **singolo JPEG** non è uno stream: il parser MJPEG non riceve frame (è il c
 
 L'avvio runtime è consentito solo con almeno **90 KB** di heap interno libero e un blocco
 contiguo di **32 KB**. Se il guard fallisce, il flag viene annullato e la radio resta spenta;
-il web continua a rispondere. La risposta di successo include
-`"started":true,"rebooting":false`. Al boot, invece, `bleEnabled=true` seleziona la modalità
-BLE esclusiva con web disattivato: sono due percorsi distinti.
+il web continua a rispondere. La risposta del percorso dell'app (`/api/app/ble?cmd=on`) è
+immediata (`{"ok":true,"action":"toggle","queued":true}`) e l'esito si rilegge dallo stato;
+solo il vecchio percorso non-app risponde con `"started":true,"rebooting":false`. Al boot,
+invece, `bleEnabled=true` seleziona la modalità BLE esclusiva con web disattivato: sono due
+percorsi distinti.
+
+Il BLE Scanner ha anche i suoi comandi come app (`/api/app/ble?cmd=…`): vedi **5.3 → BLE
+Scanner**. Il riassunto delle due porte:
+
+| Porta | Chi | Riavvio se la radio non entra |
+|---|---|---|
+| `/api/ble/toggle` | il web (scheda Connettività) | no: la richiesta parte, l'esito è nello stato (`memoria KO`) |
+| `/api/app/ble?cmd=on` | il web (API) | no: la richiesta è rifiutata (`memoria KO`) |
+| riga "Bluetooth" della pagina | il vetro | **sì**: `bleEnabled=true` + riavvio, radio al boot |
+
+In modalità BLE esclusiva il web non è raggiungibile: la console seriale è l'unica porta
+(`ble`, `ble on`, `ble off`, `ble scan`). `ble off` libera la radio (~81 KB) e il loop
+avvia il web al frame successivo, senza riavviare il device.
 
 ## 5.11 Codici di risposta
 

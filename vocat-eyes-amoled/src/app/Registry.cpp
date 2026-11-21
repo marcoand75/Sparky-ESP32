@@ -5,6 +5,7 @@
 namespace {
 const App *gApps = nullptr;
 int gCount = 0;
+void (*gRestartHook)() = nullptr;
 }  // namespace
 
 namespace AppRegistry {
@@ -45,6 +46,12 @@ const App *active() {
   for (int i = 0; i < gCount; i++)
     if (gApps[i].isActive && gApps[i].isActive()) return &gApps[i];
   return nullptr;
+}
+
+void setRestartHook(void (*hook)()) { gRestartHook = hook; }
+
+void requestRestart() {
+  if (gRestartHook) gRestartHook();
 }
 
 }  // namespace AppRegistry

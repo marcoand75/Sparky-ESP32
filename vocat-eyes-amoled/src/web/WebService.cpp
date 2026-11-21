@@ -79,6 +79,7 @@ static WebService::ScreenPowerFn screenApply_ = nullptr;
 static WebService::AppJsonFn appJson_ = nullptr;
 static WebService::AppOpenFn appOpen_ = nullptr;
 static WebService::AppCloseFn appClose_ = nullptr;
+static WebService::AppCmdFn appCmd_ = nullptr;
 static bool gScreenOn = true;
 
 // Defined at the bottom of this file (large PROGMEM page).
@@ -1373,9 +1374,11 @@ static void handleApiBle() {
   doc["state"] = Ble::stateName();
   doc["connected"] = Ble::connected();
   doc["address"] = Ble::address();
+  doc["mac"] = Ble::address();  // the alias of the page (the old name)
   doc["heapBefore"] = Ble::heapBeforeInit();
   doc["heapAfter"] = Ble::heapAfterInit();
   doc["free"] = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  doc["heap"] = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);  // the alias of the page
   doc["largest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   doc["scanCount"] = Ble::scanCount();
   doc["scanBusy"] = Ble::scanBusy();
@@ -1404,8 +1407,27 @@ static void handleApiBle() {
 // device is NOT restarted.
 static void handleApiBleToggle() {
   NetActivity::wifi();
+  // The switch asks for a STATE, not for a flip of a flag: the radio is the truth.
+  // "?on=1" and "?on=0" say which one; without it the current state is flipped.
+  String onArg = server->arg("on");
+  int want = -1;
+  if (onArg.length()) {
+    want = (onArg == "1" || onArg.equalsIgnoreCase("true")) ? 1 : 0;
+  } else {
+    want = Ble::started() ? 0 : 1;
+  }
+  // The work is done by the app, in a task: the radio takes a moment to start and the
+  // web handler must answer at once (the web runs in the loop: a blocked handler
+  // freezes the glass).
+  String result;
+  if (appCmd_ && appCmd_("ble", want == 1 ? "on" : "off", "", result)) {
+    sendJson(200, result);
+    return;
+  }
+  // The app is not in this build (or does not know the command): the switch is done
+  // here, as it was before.
   Settings &s = readSettings();
-  s.bleEnabled = !s.bleEnabled;
+  s.bleEnabled = (want == 1);
   if (s.bleEnabled) {
     if (Ble::begin()) {
       if (!persistSettings()) {
@@ -1433,11 +1455,17 @@ static void handleApiBleToggle() {
     serializeJson(out, json);
     sendJson(200, json);
   } else {
+    if (!Ble::end()) {
+      // The radio refuses to stop (a scan is running): it stays on and the flag says so.
+      s.bleEnabled = true;
+      persistSettings();
+      sendJson(409, "{\"ok\":false,\"on\":true,\"error\":\"scansione in corso: aspetta e riprova\"}");
+      return;
+    }
     if (!persistSettings()) {
       sendJson(500, "{\"ok\":false,\"error\":\"storage failed\"}");
       return;
     }
-    Ble::end();
     sendJson(200, "{\"ok\":true,\"on\":false}");
   }
 }
@@ -1469,6 +1497,17 @@ static void handleApiBleInspect() {
     sendJson(400, "{\"ok\":false,\"error\":\"addr required\"}");
     return;
   }
+  // The inspection connects to the peer and reads its GATT table: it blocks for
+  // seconds. It must NOT run in the handler (the web is served from the loop: a
+  // blocked handler freezes the glass), so the app does it in a task and the answer
+  // is immediate: the client polls /api/app/ble for the result ("services").
+  String result;
+  if (appCmd_ && appCmd_("ble", "inspect", addr, result)) {
+    sendJson(200, result);
+    return;
+  }
+  // The app is not in this build: the inspection is done here, the old way (the
+  // glass freezes for the seconds it takes).
   char *txt = Ble::inspect(addr.c_str());
   String out = txt ? String(txt) : String("timeout");
   free(txt);
@@ -1667,6 +1706,17 @@ static void handleApiAppCommand() {
     if (appClose_) appClose_();
     sendJson(200, "{\"ok\":true,\"action\":\"close\"}");
     return;
+  }
+
+  // The commands that are not keys (the BLE scanner's "scan", "on", "off", "toggle",
+  // "inspect"): the app answers them itself, because they take seconds and the web
+  // handler must not block (it runs in the loop: the glass would freeze).
+  if (appCmd_) {
+    String result;
+    if (appCmd_(app->apiPath, verb.c_str(), server->arg("addr"), result)) {
+      sendJson(200, result);
+      return;
+    }
   }
 
   AppKey k = InputMap::fromName(verb.c_str());
@@ -5568,6 +5618,7 @@ void WebService::setAppControl(AppOpenFn open, AppCloseFn close) {
   appClose_ = close;
   gOpenAppById = open;
 }
+void WebService::setAppCommand(AppCmdFn fn) { appCmd_ = fn; }
 
 // ---- the glass, remotely: the input injection -----------------------------------------
 // The web does not touch the hardware: it writes into the shell's input latches (the

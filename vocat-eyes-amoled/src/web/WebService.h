@@ -64,6 +64,13 @@ void setAppJson(AppJsonFn fn);
 typedef void (*AppOpenFn)(uint8_t appId);
 typedef void (*AppCloseFn)();
 void setAppControl(AppOpenFn open, AppCloseFn close);
+// The commands that are not keys (the BLE scanner's "scan", "on", "off", "toggle",
+// "inspect"): the app answers them itself, because they are work that takes seconds
+// and must not run in the web handler (the web is served from the loop: a blocked
+// handler freezes the glass). The hook returns false when the app does not know the
+// command; `result` is the JSON body of the answer.
+typedef bool (*AppCmdFn)(const char *id, const char *cmd, const String &arg, String &result);
+void setAppCommand(AppCmdFn fn);
 // The player is wired during setup. The MP3 decoder task is created lazily on the
 // first play, with an 8 KB stack, and released when playback ends or the assistant
 // needs the room. See musicTask().
