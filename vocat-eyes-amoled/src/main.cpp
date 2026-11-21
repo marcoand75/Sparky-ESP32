@@ -1745,10 +1745,13 @@ void loop() {
   static bool webServiceStarted = false;
   static bool webSkippedLogged = false;
   if (!webServiceStarted && Net::connected()) {
-    if (settings.bleEnabled) {
+    // The web is skipped only when the radio is really up: the flag alone would leave a
+    // device with neither the radio nor the web (a failed Ble::begin() at boot).
+    if (settings.bleEnabled && Ble::started()) {
       // BLE mode: the radio and the web server do not fit in the internal heap together
-      // (that pairing left 1 KB free and the device aborted). The web waits: turning BLE
-      // off from the glass brings it back on the next frame.
+      // (measured: 63 KB for the radio + 46 KB for the Wi-Fi + 21 KB for the web = 131 KB
+      // against the 127 KB of internal heap; the free heap is 18 KB with a 9.7 KB block).
+      // The web waits: turning BLE off from the glass brings it back on the next frame.
       if (!webSkippedLogged) {
         Serial.println("web: off (BLE mode: the radio and the web server do not fit together)");
         webSkippedLogged = true;
@@ -1763,10 +1766,30 @@ void loop() {
       // The commands that are not keys (the BLE scanner's scan/inspect): the web asks
       // the app, the app works in a task and the glass keeps drawing.
       WebService::setAppCommand(appCommandHook);
+      // The flag said "BLE mode" but the radio did not start: the web is up now, so the
+      // flag must not send the next boot back into a mode with no radio and no web.
+      if (settings.bleEnabled && !Ble::started()) {
+        settings.bleEnabled = false;
+        settings.save();
+        Serial.println("web: the radio did not start, bleEnabled cleared");
+      }
       webServiceStarted = true;
       Serial.printf("heap: %u after web\n", (unsigned)ESP.getFreeHeap());
     }
   }
+#if BRUCE_APPS_ENABLE
+  // Boot in BLE mode: the radio is up and the web is not, and the flag is saved, so a
+  // reboot does not bring the web back. The glass has to show it: the scanner page opens
+  // by itself, so the radio state is on screen and the switch that brings the web back is
+  // one tap away. Without this the face looks like a device whose web broke, and the user
+  // reboots in a loop (the flag survives every reboot).
+  static bool bleModeShown = false;
+  if (!bleModeShown && settings.bleEnabled && Ble::started()) {
+    bleModeShown = true;
+    openApp(APP_BLE_SCANNER);
+    Serial.println("ble: mode on, the scanner page is on the glass (tap Bluetooth to bring the web back)");
+  }
+#endif
   // The clip keeps streaming on every loop turn (the ring must stay fed); the web
   // server itself is served once per frame, after the device work, below.
   WebService::pollPlayback(player);

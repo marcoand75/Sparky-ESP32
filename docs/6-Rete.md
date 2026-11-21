@@ -113,10 +113,16 @@ riavvio: il flag viene annullato e la pagina mostra `memoria KO`.
 | modalità BLE, tap su "Bluetooth" | `Ble::end()` (~81 KB liberi) → flag false → il web riparte al frame dopo, senza riavvio |
 | web attivo, `cmd=on` | rifiutato: `memoria insufficiente: BLE non avviato` (dettaglio in `detail`) |
 
-In modalità BLE il web non c'è: `ble`, `ble scan`, `ble on/off` e `app ble` dalla console
-seriale sono le uniche porte (il comando `ble` stampa anche `page: open|closed cursor N
-devices N`, quello che il vetro sta mostrando). Al boot la riga `boot: reset <n>,
-bleEnabled <0|1>` dice con quale modalità si è partiti.
+In modalità BLE il web non c'è: la console seriale è l'unica porta
+(`ble`, `ble scan`, `ble on/off` e `app ble`). Al boot in modalità BLE la pagina si apre
+però **da sola** (`ble: mode on, the scanner page is on the glass`): il vetro mostra la
+radio e la riga "Bluetooth" per riportare il web, altrimenti la faccia sembra un device con
+il web rotto e il flag fa ripartire ogni riavvio in BLE (nessuna via d'uscita). `ble off`
+libera ~81 KB e il loop avvia il web al frame successivo, senza riavviare il device.
+
+Il web viene saltato solo se la radio è **davvero** accesa (`bleEnabled && Ble::started()`):
+se `Ble::begin()` fallisce al boot, il web parte e il flag viene azzerato, così il
+riavvio successivo non torna in una modalità senza radio e senza web.
 
 ## 6.8 Le porte
 

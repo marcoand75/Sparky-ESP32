@@ -315,10 +315,15 @@ Per ogni modifica che tocca l'UI o un servizio:
   `rebooting...`, poi al boot `boot: reset 3, bleEnabled 1`, `ble: ready, MAC …` e
   `ble: advertising started`.
 
-  In modalità BLE il web non risponde (atteso): `app ble` apre la pagina e la scansione
-  parte da sola (`ble: scan done, N devices`, `page: open cursor 0 devices N`). Con
-  `ble off` la radio si libera (`free internal heap ~81 KB`) e il web torna senza riavvio
-  (`web: ready at http://…`); l'uptime deve continuare a salire (nessun reboot).
+  Al boot in modalità BLE la pagina **si apre da sola** (non serve `app ble`):
+  `ble: mode on, the scanner page is on the glass (tap Bluetooth to bring the web back)`,
+  la scansione parte e il comando `ble` stampa `page: open cursor 0 devices N`. Verificato
+  così: dopo il riavvio `page: open` compare senza che il client apra nulla.
+
+  In modalità BLE il web non risponde (atteso): `ble` elenca i dispositivi, `ble off` libera
+  la radio (`free internal heap ~81 KB`) e il web torna senza riavvio (`web: ready at
+  http://…`); l'uptime deve continuare a salire (nessun reboot). Il web viene saltato solo
+  se la radio è accesa: se `Ble::begin()` fallisce al boot, il web parte e il flag si azzera.
 - **Il tap iniettabile**: `/api/input/tap` accetta face unit (non pixel: è la pagina
   `/control` a convertire). Un tap in pixel (es. `y=85`) finisce fuori lista e la pagina
   non reagisce: non è un bug della pagina.

@@ -295,9 +295,10 @@ Scanner**. Il riassunto delle due porte:
 | `/api/app/ble?cmd=on` | il web (API) | no: la richiesta è rifiutata (`memoria KO`) |
 | riga "Bluetooth" della pagina | il vetro | **sì**: `bleEnabled=true` + riavvio, radio al boot |
 
-In modalità BLE esclusiva il web non è raggiungibile: la console seriale è l'unica porta
-(`ble`, `ble on`, `ble off`, `ble scan`). `ble off` libera la radio (~81 KB) e il loop
-avvia il web al frame successivo, senza riavviare il device.
+In modalità BLE esclusiva il web non è raggiungibile: al boot la pagina BLE Scanner si apre
+comunque sul vetro (via d'uscita: la riga "Bluetooth"), e la console seriale resta la porta
+di servizio (`ble`, `ble on`, `ble off`, `ble scan`). `ble off` libera la radio (~81 KB) e
+il loop avvia il web al frame successivo, senza riavviare il device.
 
 ## 5.11 Codici di risposta
 

@@ -15,15 +15,23 @@ prima del Wi-Fi e il web non viene avviato. Default OFF.
 Il **vetro** (riga "Bluetooth" della pagina BLE Scanner) usa la stessa fisica con la regola
 opposta: se la radio non entra accanto al web, salva il flag e **riavvia** — al boot la
 radio parte prima del Wi-Fi. Il web non riavvia mai: il percorso è a due porte, non uno
-solo. In modalità BLE il web non è raggiungibile e la console seriale resta l'unica porta
-di servizio (`ble`, `ble off`, `app ble`); `ble off` libera ~81 KB e il web riparte al
-frame successivo, senza riavvio.
+solo.
+
+La convivenza non è un limite del guard ma di aritmetica: 63 KB per la radio + 46 KB per il
+Wi-Fi + 21 KB per il web = **131 KB** contro i 127 KB di heap interno (misurato: con la
+radio accesa restano 18,7 KB liberi e un blocco di 9,7 KB). In modalità BLE il web non è
+raggiungibile; per non lasciare vie senza uscita la pagina BLE Scanner si apre **da sola** al
+boot (`ble: mode on, the scanner page is on the glass`), così la riga "Bluetooth" è a un
+tap, e `ble off` dalla console libera ~81 KB e fa ripartire il web al frame successivo.
 
 ### Il web non riparte se la rete non c'è
-Il web si avvia quando `Net::connected()` è vero e `bleEnabled` è falso. Se la radio viene
-spenta mentre il Wi-Fi sta ancora cercando la rete (`net: too many attempts, retrying every
-300 s`), il web non parte: bisogna aspettare che la rete torni. Non è un bug del BLE, ma
-l'ordine dei due eventi decide l'esito e va tenuto presente quando si prova il percorso.
+Il web si avvia quando `Net::connected()` è vero e la radio **non** è accesa. Se la radio
+viene spenta mentre il Wi-Fi sta ancora cercando la rete (`net: too many attempts, retrying
+every 300 s`), il web non parte: bisogna aspettare che la rete torni. Non è un bug del BLE,
+ma l'ordine dei due eventi decide l'esito e va tenuto presente quando si prova il percorso.
+Il caso opposto è coperto: se `Ble::begin()` fallisce al boot, il web parte e `bleEnabled`
+viene azzerato (mai una modalità senza radio e senza web), e in modalità BLE la pagina si
+apre da sola per non lasciare il vetro senza via d'uscita.
 
 ### Il footer del vetro ha 12 caratteri
 `UiKit::footer` riserva la metà destra a "hold" + la casa: restano ~12 caratteri a 1×.
