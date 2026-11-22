@@ -1159,7 +1159,7 @@ static const App kApps[] = {
     {APP_BRUCE_MENU, "Strumenti di rete", "bruce", UiKit::ICON_NETWORK, false, false, false, 0,
      appActiveBruceMenu, appOpenBruceMenu, appCloseBruceMenu, appUpdateBruceMenu,
      appDrawBruceMenu, appKeyBruceMenu},
-    {APP_BLE_SCANNER, "BLE Scanner", "ble", UiKit::ICON_NETWORK, false, false, false, 0,
+    {APP_BLE_SCANNER, "BLE Scanner", "ble", UiKit::ICON_NETWORK, true, false, false, 0,
      appActiveBleScanner, appOpenBleScanner, appCloseBleScanner, appUpdateBleScanner,
      appDrawBleScanner, appKeyBleScanner},
 #endif

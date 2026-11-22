@@ -79,6 +79,15 @@ framebuffer e cart RAM. Le pagine che non lo fanno bruciano memoria per sempre.
   funziona, ma è lento.
 - Le risposte JSON passano da `sendJson(code, body)`; il web non deve bloccare il loop:
   ogni handler è breve (il task lungo è in un task separato, vedi `voice`/`chat`).
+- **Corpi grandi**: `client.write()` di un corpo più grande del buffer TCP di lwIP (~5 KB)
+  torna corto e il resto si perde. Con lunghezza nota si usa `sendBody()` (dichiara
+  `Content-Length` e manda il corpo a pezzi da 1 KB con `delay(1)`); con lunghezza non nota
+  si usa `server->chunkResponseBegin()/chunkWrite()/chunkResponseEnd()` con un `BodySink`
+  (buffer da ~0,5 KB). Il BMP a schermo intero (494 KB) è la prova che la strada regge.
+- **Non costruire un `JsonDocument` unico per un catalogo grande**: i nodi di ArduinoJson
+  costano ~3 volte il JSON. Le 56 espressioni di `/api/face/exprs` occupavano 53 KB di heap
+  (da 59 a 6 KB liberi) e lwIP restava senza memoria per inviare: richiesta appesa e device
+  che sembra morto. Si serializza **una voce alla volta** dentro il `BodySink`.
 
 ## 4.6 Errori da non ripetere (visti sul campo)
 
@@ -97,6 +106,9 @@ framebuffer e cart RAM. Le pagine che non lo fanno bruciano memoria per sempre.
 | `ps_malloc` senza controllo | `nullptr` e crash | ogni buffer PSRAM si controlla |
 | Ellissi UTF-8 `…` nel testo | stampata come `???`, misurata 3 celle | tagliare con `UiKit::elideTail()` (`..`) |
 | Punto di rilascio del tocco azzerato | il tap diventa uno swipe da (0, −44,9): nessuna pagina riceve `G_TAP` | `Touch::read()` conserva l'ultima posizione valida |
+| `client.write()` di un corpo intero | risposta troncata a ~4–5 KB (buffer lwIP) | `sendBody()` o `chunkResponseBegin()/chunkWrite()` |
+| Header HTTP scritto a mano in `sendContent()` | lo stato `_chunked` del server non è quello che credi: doppio framing, client appeso | usare `send()`/`setContentLength()` o l'API chunked del core |
+| Un `JsonDocument` unico per 56 espressioni | 53 KB di nodi: lwIP senza memoria, la request non finisce e il web sembra morto | un documento per voce, serializzato nel `BodySink` |
 | Riaprire l'app già aperta | `openApp` chiude e riapre: il player ferma il brano | `openApp` è idempotente |
 | Offset JPEGDEC sommati due volte | foto spostate di (24, 134) px, metà nera | `pDraw->x/y` sono **già assoluti** (`iXOffset` incluso) |
 | Stride dell'anteprima galleria | righe lette a metà immagine successiva (rumore) | `blit565Region(..., stride_)`, 184 per `.vth`, 368 per decode |

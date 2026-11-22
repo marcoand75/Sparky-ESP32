@@ -101,15 +101,81 @@ static char gConvName[28] = {0};
 static const char *AUD_DIR = "/sparky/audio";
 static const char *MUS_DIR = "/sparky/music";
 
-static void sendJson(int code, const String &body) {
+// One response body, streamed. LwIP's TCP send buffer is a few KB, so a single
+// write() of a 29 KB JSON body comes back short and the rest is silently lost.
+// The fix is the same shape the full-screen BMP already uses (494 KB, one row at
+// a time): let the server write the status line and headers with an exact
+// Content-Length, then hand the body over in small pieces and yield between
+// them, so the client ACKs each piece and the buffer empties.
+//
+// Do NOT hand-roll the status line into sendContent(): that bypasses the
+// server's own header state (_chunked/_contentLength) and any stale chunked
+// flag turns the raw header into a second layer of chunk framing.
+static void sendBody(int code, const char *contentType, const char *data, size_t len) {
   if (!server) return;
   // No Nagle: a 100-byte answer must not wait for the ACK of the previous one.
   server->client().setNoDelay(true);
   // The UI is served by this device, so same-origin is enough. A wildcard CORS header
-  // would expose Wi-Fi and stream credentials to unrelated pages on the LAN.
-  server->sendHeader("Connection", "close");  // one socket per request, no keep-alive
-  server->send(code, "application/json", body);
+  // would expose Wi-Fi and stream credentials to unrelated pages on the LAN. The
+  // server always sends Connection: close, so no keep-alive state survives a request.
+  server->setContentLength(len);
+  server->send(code, contentType, "");
+  size_t sent = 0;
+  while (sent < len) {
+    size_t chunk = (len - sent) > 1024 ? 1024 : (len - sent);
+    server->sendContent(data + sent, chunk);
+    sent += chunk;
+    delay(1);
+  }
 }
+
+static void sendJson(int code, const String &body) {
+  sendBody(code, "application/json", body.c_str(), body.length());
+}
+
+// Serializing a big document into a String needs a second contiguous block of the
+// same size (measureJson + reserve). With the web up the internal heap is ~50 KB
+// and fragmented, so that reserve can fail; ArduinoJson then appends character by
+// character and every append retries the realloc: quadratic work that stalls the
+// loop task for minutes. Worse, a document with ~1700 nodes (the 56 expressions)
+// costs ~53 KB of node memory by itself, which leaves LwIP nothing to send with.
+// So the big endpoints do not build one document at all: they stream the JSON to
+// the socket in ~0.5 KB pieces through this sink.
+class BodySink : public Print {
+ public:
+  explicit BodySink(size_t cap) : cap_(cap), len_(0) { buf_ = (uint8_t *)malloc(cap); }
+  ~BodySink() override { flush(); free(buf_); }
+  size_t write(uint8_t c) override {
+    if (!buf_) return 0;
+    buf_[len_++] = c;
+    if (len_ >= cap_) flush();
+    return 1;
+  }
+  size_t write(const uint8_t *b, size_t n) override {
+    size_t done = 0;
+    while (buf_ && done < n) {
+      size_t room = cap_ - len_;
+      size_t take = (n - done) < room ? (n - done) : room;
+      memcpy(buf_ + len_, b + done, take);
+      len_ += take;
+      done += take;
+      if (len_ >= cap_) flush();
+    }
+    return done;
+  }
+  void flush() override {
+    if (len_) {
+      server->chunkWrite((const char *)buf_, len_);
+      len_ = 0;
+      delay(1);
+    }
+  }
+
+ private:
+  uint8_t *buf_;
+  size_t cap_;
+  size_t len_;
+};
 
 // ---- settings ------------------------------------------------------------------------
 // There is ONE settings object in RAM, the one the shell owns (main.cpp): the scalars of
@@ -692,7 +758,7 @@ static void handleApiStatsExport() {
   if (!server) return;
   String csv = Metrics::historyCsv();
   server->sendHeader("Content-Disposition", "attachment; filename=\"metrics.csv\"");
-  server->send(200, "text/csv", csv);
+  sendBody(200, "text/csv", csv.c_str(), csv.length());
 }
 
 // The AXP2101 registers, raw: the battery readings were based on a wrong register map,
@@ -4851,12 +4917,21 @@ static const char *faceWobbleName(uint8_t k) {
 }
 
 static void handleApiFaceExprs() {
-  JsonDocument doc;
-  JsonArray list = doc["exprs"].to<JsonArray>();
+  if (!server) return;
+  server->client().setNoDelay(true);
+  // ~29 KB of JSON, one expression per document: a single JsonDocument would cost
+  // ~53 KB of nodes (measured) and leave LwIP without memory to send the answer.
+  server->chunkResponseBegin("application/json");
+  BodySink out(512);
+  out.print(F("{\"exprs\":["));
+  bool first = true;
   for (int i = 0; i < EX_COUNT; i++) {
     const ExpressionDef &d = Expressions::get((uint8_t)i);
     if (!d.name || !*d.name) continue;
-    JsonObject o = list.add<JsonObject>();
+    if (!first) out.print(',');
+    first = false;
+    JsonDocument one;
+    JsonObject o = one.to<JsonObject>();
     o["i"] = i;
     o["name"] = d.name;
     o["mood"] = d.mood;
@@ -4885,10 +4960,11 @@ static void handleApiFaceExprs() {
     const MouthParams &mp = d.pose.mouth;
     m["w"] = mp.w; m["curve"] = mp.curve; m["open"] = mp.open;
     m["y"] = mp.y; m["tilt"] = mp.tilt;
+    serializeJson(one, out);
   }
-  String out;
-  serializeJson(doc, out);
-  sendJson(200, out);
+  out.print(F("]}"));
+  out.flush();
+  server->chunkResponseEnd();
 }
 
 // The frame that is on the glass right now: the composed eyes, the mouth, the colour
@@ -5075,7 +5151,8 @@ static void handleAssistantVoicebox() {
   }
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->sendHeader("Connection", "close");
-  server->send(200, "application/json", body);
+  // A voice/model catalogue can be tens of KB: stream it like every other big body.
+  sendBody(200, "application/json", body.c_str(), body.length());
 }
 
 static void handleApiChatProfile() {

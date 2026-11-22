@@ -359,6 +359,10 @@ La scheda Brain disegna `/api/face/live` (chiesto ~8 volte al secondo: la parte 
 ambientale — cuori che salgono, lacrime che cadono — prosegue con l'orologio del device fra
 un fotogramma e l'altro), più la galleria di tutte le espressioni e la rete dei passaggi.
 
+`/api/face/exprs` è ~29 KB: la risposta è **chunked** e viene serializzata una espressione
+alla volta direttamente sul socket (un `JsonDocument` unico costerebbe ~53 KB di heap e
+lascerebbe lwIP senza memoria per inviare). Il client non deve assumere un `Content-Length`.
+
 ### Verifica: la pagina contro il vetro
 
 `tools/facecheck/` compila il **vero** renderer del firmware su Windows (`cl.exe`), salva
