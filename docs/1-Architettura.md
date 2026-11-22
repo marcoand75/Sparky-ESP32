@@ -292,8 +292,15 @@ corrente a 0x32/0x33 (13 bit, 0.5 mA) e percentuale a 0x18. Stato di carica e US
 davvero alimentato solo se **0x00 bit5** (VBUS good) è 1 — 0x00 bit3 è "batteria presente" e
 non va usato per capire se il cavo c'è. La percentuale usa il gauge se è coerente con la
 curva Li-ion (scarto < 25 punti), altrimenti la curva dalla tensione: il gauge di una pila
-nuova non ha imparato. La stima dell'autonomia usa `BATTERY_CAPACITY_MAH` e, se il PMU non
-riporta corrente, `BATTERY_AVG_MA` (Config.h).
+nuova non ha imparato. La stima dell'autonomia **non può usare la corrente** (l'ADC del
+PMU risponde 0 mA su questa scheda): `Battery.cpp` misura la **pendenza di scarica** del
+device stesso — un campione di percentuale ogni 4 minuti, regressione ai minimi quadrati
+su 8 campioni (32 min), pendenza in %/h, media esponenziale (60/40) — e la salva in
+Settings come `battRate` (`/api/info` la mostra), così dopo un riavvio la stima è subito
+realistica. Finché non ha imparato usa `BATTERY_CAPACITY_MAH` / `BATTERY_AVG_MA`
+(Config.h: 260 mA, misurati ~30 %/h con schermo e Wi-Fi accesi). Sotto il 3 % o 3450 mV
+la stima viene limitata a 15 minuti: nella "ginocchia" della Li-ion ogni modello lineare
+è ottimista.
 
 ## 1.12 Camera e stream (URL in configurazione)
 

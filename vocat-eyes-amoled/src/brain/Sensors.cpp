@@ -31,6 +31,7 @@ void Sensors::begin() {
   {
     BatteryState bs = battery.read();
     state_.battery = bs;
+    batteryEtaObserve(bs, millis());
     Serial.printf("pmu: %s %u%% %umV %d mA %s%s\n", bs.valid ? "ok" : "none", bs.percent, bs.millivolts,
                   bs.milliamps, bs.charging ? "charging" : "-", bs.usbPresent ? " usb" : "");
   }
@@ -53,8 +54,9 @@ void Sensors::poll() {
   if ((uint32_t)(millis() - lastPwrMs_) >= PWR_PERIOD_MS) {
     lastPwrMs_ = millis();
     BatteryState bs = battery.read();
-    state_.battery = bs;
-    state_.battery.low = bs.percent <= BATTERY_LOW_PCT && !bs.charging;
+    state_.battery = bs;  // read() already sets `low` (not on the cable)
+    // The runtime estimate learns from this: one sample per 4 minutes of discharge.
+    batteryEtaObserve(bs, lastPwrMs_);
   }
 
   // IMU

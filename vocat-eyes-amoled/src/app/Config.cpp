@@ -41,6 +41,7 @@ const Key kNum[] = {
     {"mp3Volume", &Settings::mp3Volume, nullptr},
     {"idleDim", &Settings::idleDim, nullptr},
     {"idleOff", &Settings::idleOff, nullptr},
+    {"battRate", &Settings::battRate, nullptr},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 

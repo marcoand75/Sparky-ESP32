@@ -113,6 +113,7 @@ framebuffer e cart RAM. Le pagine che non lo fanno bruciano memoria per sempre.
 | Inattività con sottrazione unsigned | un risveglio dal web timbra `lastInput` qualche ms **dopo** il `now` del frame: `now−lastInput` va a ~2³² e lo schermo si spegne subito (`idle: 4294967 s`) | differenza `int32_t`, negativa = 0 |
 | Hold sintetico iniettato | `injTap` restava armato e al rilascio partiva un `G_TAP` in più (apriva la riga che il tocco non doveva premere) | con `ms>0` solo il percorso hold consegna il gesto |
 | USB letto da 0x00 bit3 | bit3 è "batteria presente": `usbPresent` sempre vero, l'autonomia non compariva né sul vetro né nel web | VBUS in = `0x01` bit3 == 0 **e** `0x00` bit5 (VBUS good); carica da `0x01` bits 7:5 |
+| Autonomia dalla corrente del PMU | l'ADC risponde 0 mA: la stima usava sempre lo stesso valore, ottimista di oltre un'ora | pendenza di scarica misurata (minimi quadrati, 32 min), salvata in `battRate`; prior 260 mA |
 | Riaprire l'app già aperta | `openApp` chiude e riapre: il player ferma il brano | `openApp` è idempotente |
 | Offset JPEGDEC sommati due volte | foto spostate di (24, 134) px, metà nera | `pDraw->x/y` sono **già assoluti** (`iXOffset` incluso) |
 | Stride dell'anteprima galleria | righe lette a metà immagine successiva (rumore) | `blit565Region(..., stride_)`, 184 per `.vth`, 368 per decode |

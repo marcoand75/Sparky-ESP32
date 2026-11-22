@@ -14,7 +14,7 @@ timeout del body). Dove esiste, si preferisce la **query string**: il corpo JSON
 
 | Route | Metodo | Cosa |
 |---|---|---|
-| `/api/info` | GET | `device, fw, uptime, heapKb, heapMinKb, psramKb, rtcValid, time, netOk, ip, rssi, ssid, sdTotalMb, sdUsedMb, screenOn, lowPower, cpuMhz, battValid, battPct, battMv, battMa, battCharging, battUsb, battEtaMin, batteryValid, batteryPct, batteryMv, charging, imuValid, micLevel` — `battEtaMin` è −1 a USB collegato o in carica, altrimenti i minuti stimati (`batteryEtaMin()`) |
+| `/api/info` | GET | `device, fw, uptime, heapKb, heapMinKb, psramKb, rtcValid, time, netOk, ip, rssi, ssid, sdTotalMb, sdUsedMb, screenOn, lowPower, cpuMhz, battValid, battPct, battMv, battMa, battCharging, battUsb, battEtaMin, battRate, batteryValid, batteryPct, batteryMv, charging, imuValid, micLevel` — `battEtaMin` è −1 a USB collegato o in carica, altrimenti i minuti stimati; `battRate` è la pendenza di scarica appresa (%/h, 0 = non ancora nota) |
 | `/api/serial` | GET | stato della console USB CDC e della porta seriale |
 | `/api/pmu` | GET | registri AXP2101 `0x00..0x3F` in esadecimale |
 | `/api/perf` | GET | `ok, perf, heap, heapMin, largest, psram, psramLargest` — la misura delle prestazioni (fps, per-stadio, heap, blocco più grande) |

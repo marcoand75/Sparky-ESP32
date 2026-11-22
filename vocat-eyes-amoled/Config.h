@@ -176,9 +176,11 @@
 // page uses (a 1000 mAh cell draws ~120 mA in normal use -> ~8 h).
 #define BATTERY_CAPACITY_MAH 1000
 // When the PMU does not report a battery current (its ADC answers 0 on this board), the
-// remaining time is estimated with this average draw: ~140 mA is the robot with the
-// screen on and Wi-Fi up, no audio and no TLS.
-#define BATTERY_AVG_MA 140
+// remaining time starts from this average draw until the device has measured its own
+// discharge rate (Battery.cpp samples the percent slope and stores it). Measured on the
+// bench: 84 % -> 10 % in ~2.5 h with the screen on and Wi-Fi up ≈ 30 %/h ≈ 300 mA, so
+// the old 140 mA was optimistic by more than an hour.
+#define BATTERY_AVG_MA 260
 
 // ---- Sound -----------------------------------------------------------------------
 #define SPEAKER_VOLUME   60                 // 0..100 at power up

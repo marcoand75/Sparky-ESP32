@@ -95,6 +95,10 @@ struct Settings {
   bool wifiSleep = true;
   uint8_t idleDim = 2;  // index in IDLE_DIM_MIN (default 2 min)
   uint8_t idleOff = 0;  // index in IDLE_OFF_MIN (default: never)
+  // The discharge rate the device measured on itself, %/hour (0 = never learned). The
+  // PMU has no usable current sensor: Battery.cpp learns this from the percent slope
+  // and saves it here, so the estimate is right from the first frame after a boot.
+  uint8_t battRate = 0;
 
   // ---- status bar ------------------------------------------------------------------
   // What the top of the home screen shows. Every item is optional: the glass is small and

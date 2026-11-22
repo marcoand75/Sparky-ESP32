@@ -4,6 +4,9 @@
 #include <Wire.h>
 
 #include "../../Config.h"
+#include "../ui/Settings.h"
+
+extern Settings settings;  // the one configuration (app/Config.cpp)
 
 // AXP2101 register addresses. These were checked against the dump of a real board
 // (/api/pmu): the battery voltage lives at 0x34/0x35 (14 bit, 1 mV/LSB) and the old map
@@ -133,14 +136,122 @@ BatteryState Battery::read() {
   return b;
 }
 
-// One estimate for the glass and the web (they used to have their own copies). The PMU
-// has no capacity register: the minutes are the charge left over the draw, and when the
-// ADC answers 0 mA (this board) the average of Config.h is used, so the number is always
-// a "~". USB plugged or charging: nothing to estimate.
+// One estimate for the glass and the web (they used to have their own copies).
+//
+// How the runtime is computed, and why. The AXP2101 has a coulomb counter and a current
+// ADC, but on this board the ADC answers 0 mA (checked on the device), so a current-based
+// estimate is impossible. The voltage curve gives the charge in percent (already read),
+// and the missing half — how fast it is going down under *this* load (brightness, Wi-Fi,
+// video) — is measured directly: one percent sample every 4 minutes over a 32-minute
+// window, a least-squares line through them, and the slope in %/h. The window is long on
+// purpose: the percent has 1-point resolution and sags with the load, so short windows
+// are noise. The learned rate is saved in Settings (battRate) and reused after a reboot,
+// otherwise a fresh boot would start from a generic prior that is wrong by a factor two
+// (measured: 84 % -> 10 % in ~2.5 h with the screen on, ~30 %/h; the prior said 6 h).
+namespace {
+const uint32_t kEtaStepMs = 4UL * 60000UL;   // one sample every 4 minutes
+const int kEtaSamples = 8;                   // ... 8 of them: 32 minutes of history
+const float kEtaMinSpanMin = 12.0f;          // a line needs some length to mean anything
+const uint32_t kEtaSaveMs = 20UL * 60000UL;  // write the learned rate at most this often
+
+struct DischargeModel {
+  uint32_t atMs[kEtaSamples];
+  uint8_t pct[kEtaSamples];
+  int n = 0;
+  uint32_t lastMs = 0;
+  uint32_t savedMs = 0;
+  float rate = 0.0f;  // %/hour, > 0 when learned
+  bool seeded = false;
+};
+DischargeModel gModel;
+}  // namespace
+
+void batteryEtaObserve(const BatteryState &b, uint32_t nowMs) {
+  if (!b.valid) return;
+  if (b.usbPresent || b.charging) {
+    // On the cable the discharge history says nothing about the next run. The learned
+    // rate stays: it is the best guess for when it is unplugged again.
+    gModel.n = 0;
+    gModel.lastMs = 0;
+    return;
+  }
+  if (!gModel.seeded) {
+    gModel.seeded = true;
+    gModel.rate = settings.battRate;  // the last learned value, if any
+  }
+  if (gModel.lastMs == 0) {
+    gModel.lastMs = nowMs;  // the first sample starts the window
+  } else if ((uint32_t)(nowMs - gModel.lastMs) < kEtaStepMs) {
+    return;
+  }
+  gModel.lastMs = nowMs;
+
+  // A rebound (the voltage relaxes when the load drops) is not a charge: start the
+  // window again rather than average it away. 3 points, not 1: turning the screen off
+  // for a minute lifts the terminal voltage by about that much.
+  if (gModel.n > 0 && b.percent > gModel.pct[gModel.n - 1] + 3) gModel.n = 0;
+
+  if (gModel.n == kEtaSamples) {
+    for (int i = 1; i < kEtaSamples; i++) {
+      gModel.atMs[i - 1] = gModel.atMs[i];
+      gModel.pct[i - 1] = gModel.pct[i];
+    }
+    gModel.n--;
+  }
+  gModel.atMs[gModel.n] = nowMs;
+  gModel.pct[gModel.n] = b.percent;
+  gModel.n++;
+
+  if (gModel.n < 4) return;
+  const uint32_t t0 = gModel.atMs[0];
+  const float span = (nowMs - t0) / 60000.0f;
+  if (span < kEtaMinSpanMin) return;
+  // Least squares: x = minutes, y = percent.
+  float sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (int i = 0; i < gModel.n; i++) {
+    const float x = (gModel.atMs[i] - t0) / 60000.0f;
+    const float y = gModel.pct[i];
+    sx += x;
+    sy += y;
+    sxx += x * x;
+    sxy += x * y;
+  }
+  const float den = gModel.n * sxx - sx * sx;
+  if (den < 1e-3f) return;
+  const float slope = (gModel.n * sxy - sx * sy) / den;  // %/minute
+  const float rate = -slope * 60.0f;                     // %/hour
+  if (rate < 0.5f || rate > 90.0f) return;               // not discharging, or a jump
+  // EMA: a single window is still one window. 40 % of the new slope keeps it responsive
+  // without following every voltage wobble.
+  gModel.rate = gModel.rate > 0.5f ? (0.6f * gModel.rate + 0.4f * rate) : rate;
+
+  if ((uint32_t)(nowMs - gModel.savedMs) >= kEtaSaveMs) {
+    gModel.savedMs = nowMs;
+    const uint8_t want = (uint8_t)constrain((int)(gModel.rate + 0.5f), 1, 90);
+    if (want != settings.battRate) {
+      settings.battRate = want;
+      settings.save();
+      Serial.printf("batt: learned %.1f %%/h (saved %u)\n", gModel.rate, (unsigned)want);
+    }
+  }
+}
+
+float batteryEtaRate() { return gModel.rate; }
+
 int batteryEtaMin(const BatteryState &b) {
   if (!b.valid || b.charging || b.usbPresent) return -1;
-  int ma = b.milliamps < -20 ? -b.milliamps : BATTERY_AVG_MA;
-  if (ma <= 0) return -1;
-  int min = (int)((BATTERY_CAPACITY_MAH * (b.percent / 100.0f)) / ma * 60.0f);
+  int min;
+  if (gModel.rate > 0.5f) {
+    // The rate is what the robot really consumes: this follows brightness, Wi-Fi, video.
+    min = (int)(b.percent / gModel.rate * 60.0f);
+  } else {
+    int ma = b.milliamps < -20 ? -b.milliamps : BATTERY_AVG_MA;
+    if (ma <= 0) return -1;
+    min = (int)((BATTERY_CAPACITY_MAH * (b.percent / 100.0f)) / ma * 60.0f);
+  }
+  if (min > 24 * 60) min = 24 * 60;  // a pack this size is never a two-day promise
+  // The Li-ion knee: below a few percent (or ~3.45 V under load) the voltage falls off
+  // a cliff and any linear estimate is optimistic. Don't promise more than minutes.
+  if ((b.percent <= 3 || b.millivolts <= 3450) && min > 15) min = 15;
   return min > 0 ? min : -1;
 }

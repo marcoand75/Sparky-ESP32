@@ -723,6 +723,9 @@ static void handleApiInfo() {
   doc["battCharging"] = bat.charging;
   doc["battUsb"] = bat.usbPresent;
   doc["battEtaMin"] = batteryEtaMin(bat);
+  // The rate the device learned for itself (%/hour, 0 = still unknown): diagnostics,
+  // it is what battEtaMin is made of once the first window is complete.
+  doc["battRate"] = (int)(batteryEtaRate() + 0.5f);
   doc["batteryValid"] = s.battery.valid;
   doc["batteryPct"] = s.battery.percent;
   doc["batteryMv"] = s.battery.millivolts;
