@@ -23,7 +23,7 @@ IDLE ──(credenziali)──▶ SCANNING ──▶ CONNECTING ──▶ CONNEC
 API: `Net::begin()` (con la `Settings` del firmware), `Net::poll(nowMs)` (mai bloccante),
 `Net::setCredentials(ssid,pass)`, `Net::retry()`, `Net::reloadFromSettings()`, `Net::forget()`,
 `Net::scan()`/`scanResult()`/`scanDone()`/`scanBusy()`,
-`Net::saveNetwork()/savedCount()/savedAt()/forgetSaved()`, `Net::state()/connected()/ip()/ssid()/rssi()`.
+`Net::saveNetwork()/savedCount()/savedAt()/forgetSaved()/connectSaved()`, `Net::state()/connected()/ip()/ssid()/rssi()`.
 
 **La lista delle reti è nella configurazione dedicata**: `networks[]` e `wifiLast` dentro
 `/wifi.json` sulla SD (vedi `1-Architettura.md` §1.10). NVS e vecchi file JSON restano
@@ -41,6 +41,10 @@ soltanto come sorgente di migrazione: dopo la prima conversione non sono più us
   dice "in attesa"), ma la radio resta accesa e il ciclo continua: **`FAILED` non è
   terminale**, un nuovo tentativo è schedulato e il loop fra le reti prosegue.
 - Alla connessione il SSID diventa `wifiLast` e viene salvato: il prossimo avvio parte da lì.
+- Dalla pagina Connettività ogni rete salvata ha **Connetti** (o **Riconnetti** se è quella in uso):
+  `POST /api/wifi/use?ssid=NAME` → `Net::connectSaved()`, che riparte da SCANNING con le
+  credenziali già sul device. Se la rete porta a un altro indirizzo la pagina lo dice:
+  il link cade, non è un errore della richiesta.
 - `SETTLE_MS = 1500`: il link è "su" solo dopo che lo stack si è assestato (DHCP).
 - Se il link cade, il ciclo riparte da zero.
 

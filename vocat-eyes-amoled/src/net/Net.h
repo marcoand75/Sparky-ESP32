@@ -70,6 +70,10 @@ void poll(uint32_t nowMs);
 // New credentials (the Wi-Fi setup on the glass, or the web): saved, and the machine
 // restarts from SCANNING right away.
 NetworkSaveResult setCredentials(const char *ssid, const char *pass);
+// Joins a network that is already in the saved list, with the password the device keeps
+// (the web sends only the SSID: a password never leaves the robot). This is the
+// "Connetti" of the saved list; the choice becomes wifiLast, so a reboot keeps it.
+bool connectSaved(const char *ssid);
 // After a FAILED: clears the failure and tries again now (the user asked for it).
 void retry();
 // The configuration was edited (web config editor): adopt the new network list and the

@@ -297,6 +297,23 @@ NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
   return stored ? changed : NetworkSaveResult::StorageFailed;
 }
 
+bool connectSaved(const char *ssid) {
+  if (!ssid || !ssid[0]) return false;
+  const int i = savedIndex(ssid);
+  if (i < 0) return false;
+  rememberLast(ssid);
+  saveList();  // wifiLast travels with the list (/wifi.json)
+  useCandidate((uint8_t)i);
+  // Start over now, from the scan: the same policy as a new network.
+  S.attempts = 0;
+  S.settle = false;
+  S.started = false;
+  S.nextTryMs = 0;
+  setState(NetState::SCANNING, millis());
+  Serial.printf("net: forced join '%s'\n", S.ssid);
+  return true;
+}
+
 void retry() {
   if (!S.ssid[0]) return;
   S.attempts = 0;

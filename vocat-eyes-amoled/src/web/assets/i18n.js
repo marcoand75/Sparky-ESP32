@@ -112,6 +112,16 @@ const DICTS = {
     'in carica': 'charging',
     'a batteria': 'on battery',
     'rimaste': 'left',
+
+    // ---- connectivity: the saved networks -----------------------------------------
+    Connetti: 'Connect',
+    Riconnetti: 'Reconnect',
+    Modifica: 'Edit',
+    Elimina: 'Delete',
+    'nessuna rete salvata': 'no saved networks',
+    'carico...': 'loading...',
+    'in uso': 'in use',
+    aperta: 'open',
   },
 };
 

@@ -1244,6 +1244,34 @@ static void handleApiWifiForget() {
   sendJson(200, json);
 }
 
+// Forces the join to a network that is already saved: the page sends only the SSID, the
+// password stays on the device (it is never returned by /api/wifi/saved). The choice
+// becomes wifiLast, so a reboot starts from it. The answer can arrive after the link has
+// already moved: the page handles the dropped connection.
+static void handleApiWifiUse() {
+  NetActivity::wifi();
+  String ssid = server->arg("ssid");
+  if (!ssid.length()) {
+    String body = server->arg("plain");
+    JsonDocument doc;
+    if (!deserializeJson(doc, body) && doc["ssid"].is<const char *>()) ssid = doc["ssid"].as<String>();
+  }
+  if (!ssid.length()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"ssid required\"}");
+    return;
+  }
+  if (!Net::connectSaved(ssid.c_str())) {
+    sendJson(404, "{\"ok\":false,\"error\":\"network not saved\"}");
+    return;
+  }
+  JsonDocument out;
+  out["ok"] = true;
+  out["ssid"] = ssid;
+  String json;
+  serializeJson(out, json);
+  sendJson(200, json);
+}
+
 // ---- the glass, remotely: screenshot and input ---------------------------------------
 // The framebuffer is in PSRAM and is 368x448 RGB565: a 24-bit BMP of it is 494 KB.
 // It is streamed (the header first, then the rows), so it never sits in RAM as a
@@ -5429,6 +5457,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/wifi/save", HTTP_POST, handleApiWifiSave);
   server->on("/api/wifi/saved", handleApiWifiSaved);
   server->on("/api/wifi/forget", HTTP_POST, handleApiWifiForget);
+  server->on("/api/wifi/use", HTTP_POST, handleApiWifiUse);
   // BLE: the stack on/off (the page's switch). POST only: a GET must never change
   // anything, otherwise a stray request (a probe, a prefetch, a reload) silently flips
   // the flag and the device reboots into BLE mode with the web server off.

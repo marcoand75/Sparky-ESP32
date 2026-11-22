@@ -175,6 +175,32 @@ export default App.register({
           nm.textContent = (n.ssid || '?') + (n.active ? ' · in uso' : '') + (n.hasPassword ? '' : ' · aperta');
           const btns = document.createElement('span');
           btns.className = 'btns';
+          // Connetti: the device joins this saved network with the password it keeps; the
+          // page sends only the SSID. The link may move to another address, so the answer
+          // can arrive late or not at all: the poll below notices it.
+          const cx = document.createElement('button');
+          cx.className = 'sm primary';
+          cx.textContent = n.active && n.connected ? 'Riconnetti' : 'Connetti';
+          cx.addEventListener('click', async () => {
+            say('connessione a ' + n.ssid + '...');
+            try {
+              const r2 = await App.post('/api/wifi/use?ssid=' + encodeURIComponent(n.ssid));
+              if (!r2.ok) { say('rifiutato: ' + (r2.error || '?'), 'err'); return; }
+              say('il robot si collega a ' + n.ssid + ': se cambia indirizzo riapri la pagina dal nuovo IP', 'ok');
+              let tries = 0;
+              const iv = setInterval(async () => {
+                tries++;
+                try {
+                  await App.get('/api/info');
+                  clearInterval(iv);
+                  say('collegato a ' + n.ssid, 'ok');
+                  load();
+                } catch (e) {
+                  if (tries >= 8) { clearInterval(iv); say('link spostato: riapri la pagina al nuovo IP', 'err'); }
+                }
+              }, 1500);
+            } catch (e) { say('errore di rete', 'err'); }
+          });
           const ed = document.createElement('button');
           ed.className = 'sm';
           ed.textContent = 'Modifica';
@@ -190,7 +216,7 @@ export default App.register({
               load();
             } catch (e) { say('errore di rete', 'err'); }
           });
-          btns.append(ed, del);
+          btns.append(cx, ed, del);
           row.append(nm, btns);
           el.appendChild(row);
         }

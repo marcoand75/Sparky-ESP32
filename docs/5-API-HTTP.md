@@ -44,6 +44,7 @@ GET /api/perf
 | `/api/wifi/connect` | POST | `{"ssid":"...","pass":"..."}` — connette e salva |
 | `/api/wifi/save` | POST | salva una rete senza cambiare la connessione corrente |
 | `/api/wifi/forget` | POST | dimentica una rete salvata (`?i=<indice>`) |
+| `/api/wifi/use` | POST | **forza** la connessione a una rete già salvata (`?ssid=NAME`): la password resta sul device, e la scelta diventa `wifiLast` |
 
 Gli stati: `IDLE`, `SCANNING`, `CONNECTING`, `CONNECTED`, `FAILED` (vedi `6-Rete.md`).
 
@@ -174,6 +175,7 @@ validazione era in pixel e la metà alta del vetro non era iniettabile.
 | `/api/wifi/saved` | GET | reti salvate, senza password |
 | `/api/wifi/connect` | POST | connette a una rete e salva la coppia SSID/password |
 | `/api/wifi/forget` | POST | rimuove una rete salvata (`?i=<indice>`) |
+| `/api/wifi/use` | POST | connette una rete già salvata (`?ssid=NAME`): la password non lascia il device; 404 se non è in elenco |
 | `/api/news` | GET/POST | articoli correnti / richiesta di aggiornamento |
 | `/api/news/sources` | GET/POST | elenco e salvataggio dei feed in `/feeds.json` |
 | `/api/streams` | GET | stream configurati, senza password |
