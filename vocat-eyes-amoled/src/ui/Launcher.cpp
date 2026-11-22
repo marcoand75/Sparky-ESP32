@@ -1,4 +1,5 @@
 #include "Launcher.h"
+#include "../core/I18n.h"
 
 #include <Arduino.h>
 
@@ -151,7 +152,7 @@ void Launcher::draw(Canvas &c, uint32_t nowMs) {
     bool selected = (seen == cursor_);
     // The row is 19 FU (55 px) and the name is 20 px: the icon is what carries the
     // identity, so it gets the room the text does not need.
-    UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, apps[i].title, nullptr, selected, apps[i].icon,
+    UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, appTitle(apps[i].id), nullptr, selected, apps[i].icon,
                    UiTheme::ACCENT, 1.0f, UiTheme::TEXT_MD);
   }
 

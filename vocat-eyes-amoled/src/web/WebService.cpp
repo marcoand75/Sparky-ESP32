@@ -4,6 +4,7 @@
 // time, one request per frame, and "Connection: close" so no socket stays idle.
 
 #include "WebService.h"
+#include "../core/I18n.h"
 
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -1667,7 +1668,7 @@ static void handleApiApps() {
   for (int i = 0; i < n; i++) {
     JsonObject o = arr.add<JsonObject>();
     o["id"] = apps[i].id;
-    o["title"] = apps[i].title;
+    o["title"] = appTitle(apps[i].id);
     o["api"] = apps[i].apiPath;
     o["hidden"] = apps[i].hidden;
     o["active"] = apps[i].isActive();
@@ -1704,7 +1705,7 @@ static void handleApiAppState() {
   JsonObject o = doc.to<JsonObject>();
   o["ok"] = true;
   o["id"] = app->id;
-  o["title"] = app->title;
+  o["title"] = appTitle(app->id);
   o["api"] = app->apiPath;
   o["active"] = app->isActive();
   // The app-specific fields (the song, the photo, the assistant state) are added by
@@ -2057,6 +2058,10 @@ static String settingsJson() {
   doc["statusActivity"] = s.statusActivity;
   doc["statusPower"] = s.statusPower;
   doc["micAlways"] = s.micAlways;
+  // Two independent languages: the glass (lang) and the page (webLang). The page is
+  // free to be English while the robot speaks Italian, and the choice is persisted.
+  doc["lang"] = (int)s.lang;
+  doc["webLang"] = (int)s.webLang;
   String out;
   serializeJson(doc, out);
   return out;

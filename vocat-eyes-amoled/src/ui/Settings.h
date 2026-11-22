@@ -99,6 +99,11 @@ struct Settings {
   // PMU has no usable current sensor: Battery.cpp learns this from the percent slope
   // and saves it here, so the estimate is right from the first frame after a boot.
   uint8_t battRate = 0;
+  // The interface language: an index in Lang (core/I18n.h). 0 = Italiano, 1 = English.
+  uint8_t lang = 0;
+  // The language of the web page, independent of the glass (the user may want the page
+  // in English and the robot in Italian). Same indexes as Lang.
+  uint8_t webLang = 0;
 
   // ---- status bar ------------------------------------------------------------------
   // What the top of the home screen shows. Every item is optional: the glass is small and
@@ -137,7 +142,7 @@ class SettingsScreen {
  public:
   enum Item : uint8_t {
     VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, PTT_MAX, CSV, BLE, DIM, SCREEN_OFF,
-    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, ITEM_COUNT
+    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, LANG, ITEM_COUNT
   };  // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);
 

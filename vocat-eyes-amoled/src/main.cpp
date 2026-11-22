@@ -17,6 +17,7 @@
 #include "../Config.h"
 #include "BuildVersion.h"
 #include "core/Canvas.h"
+#include "core/I18n.h"
 #include "face/FaceEngine.h"
 #include "hw/AmoledLcd.h"
 #include "hw/Touch.h"
@@ -840,6 +841,12 @@ static void applySetting(SettingsScreen::Item item) {
       Serial.printf("settings: ble %s\n", Ble::stateName());
       break;
     case SettingsScreen::BRIGHTNESS: screenMgr.setBrightness(settings.brightness); break;
+    case SettingsScreen::LANG:
+      // Changed from the web: the glass follows on the next frame.
+      langSet(settings.lang);
+      settingsScreen.invalidate();
+      launcher.invalidate();  // the app names are translated too
+      break;
     case SettingsScreen::WIFI_SLEEP:
       // The modem sleep preference lives in Net: reloading the settings applies it
       // without a reboot (the same path the web's "apply" uses).
@@ -873,6 +880,7 @@ static void applyWebSettings(const Settings &s) {
   applySetting(SettingsScreen::AUDIO);
   applySetting(SettingsScreen::TALK_END);
   applySetting(SettingsScreen::CSV);
+  applySetting(SettingsScreen::LANG);  // the glass language, changed from the page
   // The MP3 has its own volume: if a song is playing, that is the one on the codec.
   if (WebService::isMusic()) codec.setVolume(settings.mp3Volume);
   // The lists (Wi-Fi networks, news sources) are settings too: a save from the web's
@@ -1668,6 +1676,7 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   // sound: codecs, I2S, the speaker queue, the microphones, the wake word, Gemini
   Serial.printf("heap: %u before settings\n", (unsigned)ESP.getFreeHeap());
   settings.load();
+  langSet(settings.lang);  // before the first frame: the launcher and the pages read T()
   Serial.printf("heap: %u after settings\n", (unsigned)ESP.getFreeHeap());
   codec.begin();
   codec.setVolume(settings.volume);

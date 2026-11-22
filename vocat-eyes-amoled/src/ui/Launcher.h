@@ -37,6 +37,9 @@ class Launcher {
 
   int cursor() const { return cursor_; }
 
+  // The labels changed (the language): repaint the list on the next frame.
+  void invalidate() { drawn_ = false; }
+
  private:
   int visibleCount() const;
   int rowAt(float x, float y) const;  // visible row index under a point, -1 = none

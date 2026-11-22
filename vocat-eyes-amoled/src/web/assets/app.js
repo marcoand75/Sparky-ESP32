@@ -12,6 +12,8 @@
 // ---- the icons ---------------------------------------------------------------------
 // Thin, rounded strokes: the same weight everywhere, so the rail reads as one set.
 
+import { setLang, startI18n } from './i18n.js';
+
 const ICONS = {
   brain:
     '<path d="M9.2 9.2a3 3 0 1 1-2.4 4.8"/><path d="M14.8 9.2a3 3 0 1 0 2.4 4.8"/><path d="M12 14.2v1.6"/><path d="M8.2 18.2c1 .9 2.4 1.4 3.8 1.4s2.8-.5 3.8-1.4"/><path d="M9.2 9.2h.01M14.8 9.2h.01"/>',
@@ -480,6 +482,10 @@ const App = {
       const volVal = $('#volVal'); if (volVal) volVal.textContent = (d.volume || 0) + '%';
       const bVal = $('#bVal'); if (bVal) bVal.textContent = (d.brightness || 0) + '%';
     } catch (e) { /* the device is not there yet */ }
+
+    // The page has its own language (webLang), independent from the glass (lang).
+    setLang(App.state.settings && App.state.settings.webLang === 1 ? 'en' : 'it');
+    startI18n();
 
     App.buildTopbar();
     // Connection established, but NO background polling starts here: each tab manages

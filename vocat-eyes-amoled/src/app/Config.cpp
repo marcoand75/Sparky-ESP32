@@ -42,6 +42,8 @@ const Key kNum[] = {
     {"idleDim", &Settings::idleDim, nullptr},
     {"idleOff", &Settings::idleOff, nullptr},
     {"battRate", &Settings::battRate, nullptr},
+    {"lang", &Settings::lang, nullptr},
+    {"webLang", &Settings::webLang, nullptr},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 
@@ -147,6 +149,8 @@ void clampSettings(Settings &s) {
   s.pttMax = (uint8_t)(s.pttMax % Settings::PTT_MAX_COUNT);
   s.idleDim = (uint8_t)(s.idleDim % Settings::IDLE_DIM_COUNT);
   s.idleOff = (uint8_t)(s.idleOff % Settings::IDLE_OFF_COUNT);
+  s.lang = (uint8_t)(s.lang % 2);     // Lang::COUNT: Italiano / English
+  s.webLang = (uint8_t)(s.webLang % 2);
 }
 
 // ---- the four groups ------------------------------------------------------------------

@@ -2,6 +2,7 @@
 // One panel per subject, so the page reads as a form and not as a wall of switches.
 
 import App, { $, esc, icon } from '../app.js';
+import { setLang } from '../i18n.js';
 
 const VOICES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'];
 const TALK_END = [10, 20, 30, 60];
@@ -37,6 +38,18 @@ export default App.register({
   render() {
     return `
     <div class="grid cols-2">
+      <section class="panel">
+        <div class="panel-h"><span class="h-icon">${icon('settings')}</span><h2>Interfaccia</h2></div>
+        <div class="panel-b">
+          <div class="rows">
+            <div class="row stack">
+              <span class="r-label">Lingua della pagina</span>
+              <div id="wrap-webLang">${sel('webLang', [[0, 'Italiano'], [1, 'English']], 0)}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('assistant')}</span><h2>Voce e reazioni</h2></div>
         <div class="panel-b">
@@ -134,6 +147,7 @@ export default App.register({
       chk('statusActivity', d.statusActivity);
       chk('statusPower', d.statusPower);
       chk('micAlways', d.micAlways);
+      set('webLang', d.webLang);  // the page language (independent from the glass)
     };
 
     try {
@@ -165,6 +179,7 @@ export default App.register({
       statusActivity: $id('statusActivity').checked,
       statusPower: $id('statusPower').checked,
       micAlways: $id('micAlways').checked,
+      webLang: Number($id('webLang').value),
     });
 
     $id('btnSave').addEventListener('click', async () => {
@@ -179,6 +194,14 @@ export default App.register({
         msg.className = 'msg err';
         msg.textContent = 'errore: ' + e.message;
       }
+    });
+
+    // The page language is its own setting and applies at once, without Save: the
+    // glass may stay Italian while the page is English.
+    $id('webLang').addEventListener('change', async (e) => {
+      const v = Number(e.target.value);
+      setLang(v === 1 ? 'en' : 'it');
+      try { await App.post('/api/settings', { webLang: v }); } catch (err) { /* local */ }
     });
 
     $id('btnReload').addEventListener('click', async () => {

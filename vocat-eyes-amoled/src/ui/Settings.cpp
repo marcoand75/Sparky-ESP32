@@ -7,6 +7,7 @@
 
 #include "../../Config.h"
 #include "../app/Config.h"
+#include "../core/I18n.h"
 #include "UiKit.h"
 #include "UiTheme.h"
 
@@ -57,38 +58,39 @@ void Settings::save() const { Config::saveSystem(*this); }
 namespace {
 
 struct RowDef {
-  int8_t item;           // SettingsScreen::Item, or -1 for a category title
-  const char *label;
+  int8_t item;  // SettingsScreen::Item, or -1 for a category title
+  Str label;    // a key of core/I18n.h: the label follows the language
 };
 
 const RowDef kRows[] = {
-    {-1, "Audio"},
-    {SettingsScreen::VOLUME, "Volume"},
-    {SettingsScreen::BRIGHTNESS, "Bright"},
-    {SettingsScreen::SOUNDS, "Sounds"},
-    {SettingsScreen::TALK_END, "Talk end"},
-    {SettingsScreen::PTT_MAX, "PTT max"},
-    {-1, "Assistente"},
-    {SettingsScreen::VOICE, "Voice"},
-    {SettingsScreen::WAKE, "Hi ESP"},
-    {SettingsScreen::AUTONOMOUS, "Auto"},
-    {SettingsScreen::AUDIO, "Audio reactions"},
-    {SettingsScreen::IMU, "IMU"},
-    {-1, "Rete"},
-    {SettingsScreen::WIFI, "Wi-Fi"},
-    {-1, "Sistema"},
-    {SettingsScreen::DIM, "Risparmio"},
-    {SettingsScreen::SCREEN_OFF, "Schermo off"},
-    {SettingsScreen::CSV, "CSV log (SD)"},
-    {SettingsScreen::BLE, "BLE"},
-    {SettingsScreen::ECO, "Eco 15fps"},
-    {SettingsScreen::WIFI_SLEEP, "WiFi sleep"},
-    {-1, "Statusbar"},
-    {SettingsScreen::ST_BATT, "Pila"},
-    {SettingsScreen::ST_NET, "Rete"},
-    {SettingsScreen::ST_ACT, "Attivita"},
-    {SettingsScreen::ST_PWR, "Risparmio"},
-    {SettingsScreen::MIC_ALWAYS, "Mic home"},
+    {-1, Str::SEC_AUDIO},
+    {SettingsScreen::VOLUME, Str::SET_VOLUME},
+    {SettingsScreen::BRIGHTNESS, Str::SET_BRIGHT},
+    {SettingsScreen::SOUNDS, Str::SET_SOUNDS},
+    {SettingsScreen::TALK_END, Str::SET_TALK_END},
+    {SettingsScreen::PTT_MAX, Str::SET_PTT_MAX},
+    {-1, Str::SEC_ASSISTANT},
+    {SettingsScreen::VOICE, Str::SET_VOICE},
+    {SettingsScreen::WAKE, Str::SET_WAKE},
+    {SettingsScreen::AUTONOMOUS, Str::SET_AUTO},
+    {SettingsScreen::AUDIO, Str::SET_AUDIO},
+    {SettingsScreen::IMU, Str::SET_IMU},
+    {-1, Str::SEC_NET},
+    {SettingsScreen::WIFI, Str::SET_WIFI},
+    {-1, Str::SEC_SYSTEM},
+    {SettingsScreen::DIM, Str::SET_DIM},
+    {SettingsScreen::SCREEN_OFF, Str::SET_OFF},
+    {SettingsScreen::CSV, Str::SET_CSV},
+    {SettingsScreen::BLE, Str::SET_BLE},
+    {SettingsScreen::ECO, Str::SET_ECO},
+    {SettingsScreen::WIFI_SLEEP, Str::SET_WIFI_SLEEP},
+    {SettingsScreen::LANG, Str::SET_LANG},
+    {-1, Str::SEC_STATUSBAR},
+    {SettingsScreen::ST_BATT, Str::SET_ST_BATT},
+    {SettingsScreen::ST_NET, Str::SET_ST_NET},
+    {SettingsScreen::ST_ACT, Str::SET_ST_ACT},
+    {SettingsScreen::ST_PWR, Str::SET_ST_PWR},
+    {SettingsScreen::MIC_ALWAYS, Str::SET_MIC_HOME},
 };
 const int kRowCount = (int)(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -186,6 +188,13 @@ void SettingsScreen::change(int item, int dir) {
     case MIC_ALWAYS: c.micAlways = !c.micAlways; break;
     case ECO: c.eco = !c.eco; break;
     case WIFI_SLEEP: c.wifiSleep = !c.wifiSleep; break;
+    case LANG:
+      // Live switch: the labels of this very page redraw in the new language (the
+      // flash below forces one redraw).
+      c.lang = (uint8_t)((c.lang + 1) % (uint8_t)Lang::COUNT);
+      langSet(c.lang);
+      drawn_ = false;  // the labels change: repaint this page now
+      break;
     default: break;
   }
   flashItem_ = item;
@@ -235,34 +244,36 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case BRIGHTNESS: snprintf(out, n, "%d%%", c.brightness); break;
     case VOICE: snprintf(out, n, "%s", c.voiceName()); break;
     case WIFI: snprintf(out, n, "%s", wifiOk_ ? "ok >" : "no >"); break;
-    case WAKE: snprintf(out, n, "%s", c.wakeWord ? "yes" : "no"); break;
-    case SOUNDS: snprintf(out, n, "%s", c.sounds ? "yes" : "no"); break;
-    case AUTONOMOUS: snprintf(out, n, "%s", c.autonomous ? "yes" : "no"); break;
-    case IMU: snprintf(out, n, "%s", c.imuEnabled ? "yes" : "no"); break;
-    case AUDIO: snprintf(out, n, "%s", c.audioEnabled ? "yes" : "no"); break;
+    case WAKE: snprintf(out, n, "%s", T(c.wakeWord ? Str::YES : Str::NO)); break;
+    case SOUNDS: snprintf(out, n, "%s", T(c.sounds ? Str::YES : Str::NO)); break;
+    case AUTONOMOUS: snprintf(out, n, "%s", T(c.autonomous ? Str::YES : Str::NO)); break;
+    case IMU: snprintf(out, n, "%s", T(c.imuEnabled ? Str::YES : Str::NO)); break;
+    case AUDIO: snprintf(out, n, "%s", T(c.audioEnabled ? Str::YES : Str::NO)); break;
     case TALK_END: snprintf(out, n, "%d s", Settings::TALK_END_S[c.talkEnd % Settings::TALK_END_COUNT]); break;
     case PTT_MAX: snprintf(out, n, "%d s", Settings::PTT_MAX_S[c.pttMax % Settings::PTT_MAX_COUNT]); break;
-    case CSV: snprintf(out, n, "%s", c.csvLog ? "yes" : "no"); break;
-    case BLE: snprintf(out, n, "%s", c.bleEnabled ? "on" : "off"); break;
+    case CSV: snprintf(out, n, "%s", T(c.csvLog ? Str::YES : Str::NO)); break;
+    case BLE: snprintf(out, n, "%s", T(c.bleEnabled ? Str::ON : Str::OFF)); break;
     case DIM: {
       int m = Settings::IDLE_DIM_MIN[c.idleDim % Settings::IDLE_DIM_COUNT];
-      if (m == 0) snprintf(out, n, "mai");
+      if (m == 0) snprintf(out, n, "%s", T(Str::NEVER));
       else snprintf(out, n, "%d min", m);
       break;
     }
     case SCREEN_OFF: {
       int m = Settings::IDLE_OFF_MIN[c.idleOff % Settings::IDLE_OFF_COUNT];
-      if (m == 0) snprintf(out, n, "mai");
+      if (m == 0) snprintf(out, n, "%s", T(Str::NEVER));
       else snprintf(out, n, "%d min", m);
       break;
     }
-    case ST_BATT: snprintf(out, n, "%s", c.statusBattery ? "on" : "off"); break;
-    case ST_NET: snprintf(out, n, "%s", c.statusNet ? "on" : "off"); break;
-    case ST_ACT: snprintf(out, n, "%s", c.statusActivity ? "on" : "off"); break;
-    case ST_PWR: snprintf(out, n, "%s", c.statusPower ? "on" : "off"); break;
-    case MIC_ALWAYS: snprintf(out, n, "%s", c.micAlways ? "si" : "no"); break;
-    case ECO: snprintf(out, n, "%s", c.eco ? "on" : "off"); break;
-    case WIFI_SLEEP: snprintf(out, n, "%s", c.wifiSleep ? "on" : "off"); break;
+    case ST_BATT: snprintf(out, n, "%s", T(c.statusBattery ? Str::ON : Str::OFF)); break;
+    case ST_NET: snprintf(out, n, "%s", T(c.statusNet ? Str::ON : Str::OFF)); break;
+    case ST_ACT: snprintf(out, n, "%s", T(c.statusActivity ? Str::ON : Str::OFF)); break;
+    case ST_PWR: snprintf(out, n, "%s", T(c.statusPower ? Str::ON : Str::OFF)); break;
+    case MIC_ALWAYS: snprintf(out, n, "%s", T(c.micAlways ? Str::YES : Str::NO)); break;
+    case ECO: snprintf(out, n, "%s", T(c.eco ? Str::ON : Str::OFF)); break;
+    case WIFI_SLEEP: snprintf(out, n, "%s", T(c.wifiSleep ? Str::ON : Str::OFF)); break;
+    // The language names stay in their own language ("Italiano", "English").
+    case LANG: snprintf(out, n, "%s", T(c.lang ? Str::LANG_EN : Str::LANG_IT)); break;
     default: out[0] = 0; break;
   }
 }
@@ -280,7 +291,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
   dPage_ = page_;
   dFlash_ = flash;
   UiKit::beginPage(c);
-  UiKit::header(c, "IMPOSTAZIONI");
+  UiKit::header(c, T(Str::TITLE_SETTINGS));
 
   // Keep the cursor on screen: the list scrolls by whole rows.
   int first = 0;
@@ -298,7 +309,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
     if (kRows[i].item < 0) {
       // Category title: no card, small caps, an accent tick on the left.
       c.fillRoundRect(x + 1.0f, y + 2.0f, 1.4f, UiTheme::ROW_H - 4.0f, 0.7f, Paint(UiTheme::ACCENT, 0.7f));
-      c.text(x + 5.0f, y + (UiTheme::ROW_H - Canvas::textHeight(UiTheme::TEXT_MD)) * 0.5f, kRows[i].label,
+      c.text(x + 5.0f, y + (UiTheme::ROW_H - Canvas::textHeight(UiTheme::TEXT_MD)) * 0.5f, T(kRows[i].label),
              UiTheme::TEXT_MD, Paint(UiTheme::ACCENT, 0.9f));
       continue;
     }
@@ -307,7 +318,7 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
     char v[16];
     valueText(item, v, sizeof(v));
     bool selected = (i == cursor_);
-    UiKit::listRow(c, x, y, w, UiTheme::ROW_H, kRows[i].label, v, selected, UiKit::ICON_NONE,
+    UiKit::listRow(c, x, y, w, UiTheme::ROW_H, T(kRows[i].label), v, selected, UiKit::ICON_NONE,
                    valueColor(item, v), 1.0f);
 
     if (item == flashItem_ && (int32_t)(flashUntil_ - nowMs) > 0) {
@@ -315,15 +326,28 @@ void SettingsScreen::draw(Canvas &c, uint32_t nowMs) {
     }
   }
 
-  UiKit::footer(c, "tap: cambia");
+  UiKit::footer(c, T(Str::FOOTER_TAP));
 }
 
 // Colour of a value: cyan when it flashes, green/orange for yes/no, sky otherwise.
+// The colour is decided from the setting itself, not from the text: the text changes
+// with the language, the meaning does not.
 Rgb SettingsScreen::valueColor(int item, const char *v) const {
+  (void)v;
   if (item == flashItem_ && (int32_t)(flashUntil_ - millis()) > 0) return UiTheme::ACCENT;
-  if (item == WAKE || item == SOUNDS || item == AUTONOMOUS || item == IMU || item == AUDIO || item == CSV)
-    return strcmp(v, "yes") ? UiTheme::MUTED : UiTheme::OK;
-  if (item == BLE) return strcmp(v, "on") ? UiTheme::MUTED : UiTheme::OK;
-  if (item == WIFI) return wifiOk_ ? UiTheme::OK : UiTheme::WARN;
-  return UiTheme::TEXT;
+  const Settings &c = *cfg_;
+  switch (item) {
+    case WAKE: return c.wakeWord ? UiTheme::OK : UiTheme::MUTED;
+    case SOUNDS: return c.sounds ? UiTheme::OK : UiTheme::MUTED;
+    case AUTONOMOUS: return c.autonomous ? UiTheme::OK : UiTheme::MUTED;
+    case IMU: return c.imuEnabled ? UiTheme::OK : UiTheme::MUTED;
+    case AUDIO: return c.audioEnabled ? UiTheme::OK : UiTheme::MUTED;
+    case CSV: return c.csvLog ? UiTheme::OK : UiTheme::MUTED;
+    case MIC_ALWAYS: return c.micAlways ? UiTheme::OK : UiTheme::MUTED;
+    case BLE: return c.bleEnabled ? UiTheme::OK : UiTheme::MUTED;
+    case ECO: return c.eco ? UiTheme::OK : UiTheme::MUTED;
+    case WIFI_SLEEP: return c.wifiSleep ? UiTheme::OK : UiTheme::MUTED;
+    case WIFI: return wifiOk_ ? UiTheme::OK : UiTheme::WARN;
+    default: return UiTheme::TEXT;
+  }
 }
