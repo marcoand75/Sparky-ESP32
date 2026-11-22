@@ -9,7 +9,8 @@
 // (/api/pmu): the battery voltage lives at 0x34/0x35 (14 bit, 1 mV/LSB) and the old map
 // read 0x30/0x31, which answers 3 — the reason `valid` was always false and the page
 // could never show a battery.
-#define AXP2101_STATUS1           0x00  // bit3 = VBUS good, bits[7:5] = charge state
+#define AXP2101_STATUS1           0x00  // bit5 = VBUS good, bit4 = BATFET, bit3 = battery present
+#define AXP2101_STATUS2           0x01  // bits[7:5] charge state (1 charging, 2 discharging), bit3 = VBUS *not* in
 #define AXP2101_CHIP_ID           0x03
 #define AXP2101_BAT_PERCENT       0x18  // fuel gauge, when the pack has one
 #define AXP2101_BAT_CURRENT_H     0x32
@@ -81,9 +82,9 @@ BatteryState Battery::read() {
   BatteryState b;
 
   uint16_t voltRaw = 0, currRaw = 0;
-  uint8_t status1 = 0;
+  uint8_t status1 = 0, status2 = 0;
   if (!readReg16(AXP2101_BAT_VOLTAGE_H, voltRaw) || !readReg16(AXP2101_BAT_CURRENT_H, currRaw) ||
-      !readReg8(AXP2101_STATUS1, status1)) {
+      !readReg8(AXP2101_STATUS1, status1) || !readReg8(AXP2101_STATUS2, status2)) {
     if (fails_ < 250) fails_++;
     return b;
   }
@@ -97,10 +98,14 @@ BatteryState Battery::read() {
   if (rawCur & 0x1000) rawCur = (int16_t)(rawCur - 0x2000);
   b.milliamps = (int16_t)(rawCur / 2);
 
-  // Charge state in bits[7:5]: 1 = charging, 2 = discharging, 3 = charged.
-  uint8_t chg = (status1 >> 5) & 0x07;
+  // Charge state and VBUS live in STATUS2 (0x01), as XPowersLib reads them: bits[7:5]
+  // are 1 = charging, 2 = discharging. The old code took bits[7:5] of STATUS1 and
+  // STATUS1 bit3 for VBUS — bit3 is "battery present", so usbPresent was always true
+  // and the remaining-time estimate never appeared. VBUS in = bit3 of STATUS2 == 0,
+  // and the cable is really live only when STATUS1 bit5 (VBUS good) is set.
+  uint8_t chg = (status2 >> 5) & 0x07;
   b.charging = (chg == 1);
-  b.usbPresent = (status1 & 0x08) != 0;
+  b.usbPresent = (((status2 >> 3) & 0x01) == 0) && (((status1 >> 5) & 0x01) != 0);
 
   // The percentage: the fuel gauge if it answers plausibly, else the voltage curve. A
   // brand new pack has a gauge that has not learned it (this board answered 10% at
@@ -122,7 +127,9 @@ BatteryState Battery::read() {
     b.percent = 0;
     b.milliamps = 0;
   }
-  b.low = b.valid && b.percent <= BATTERY_LOW_PCT && !b.charging;
+  // On the cable the pack is not "low" in the sense that matters to the user: it is
+  // being fed (even when the charge ended and the state is not "charging").
+  b.low = b.valid && b.percent <= BATTERY_LOW_PCT && !b.usbPresent;
   return b;
 }
 

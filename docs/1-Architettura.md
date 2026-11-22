@@ -287,11 +287,13 @@ rilascio di quel tocco è consumato: accende il vetro e non preme nessuna riga. 
 corto a schermo spento non fa nulla.
 
 **Batteria** (`src/hw/Battery.cpp`): l'AXP2101 riporta tensione a 0x34/0x35 (14 bit, 1 mV),
-corrente a 0x32/0x33 (13 bit, 0.5 mA) e percentuale a 0x18; lo stato di carica è in 0x00
-(bits 7:5). La percentuale usa il gauge se è coerente con la curva Li-ion (scarto < 25
-punti), altrimenti la curva dalla tensione: il gauge di una pila nuova non ha imparato.
-La stima dell'autonomia usa `BATTERY_CAPACITY_MAH` e, se il PMU non riporta corrente,
-`BATTERY_AVG_MA` (Config.h).
+corrente a 0x32/0x33 (13 bit, 0.5 mA) e percentuale a 0x18. Stato di carica e USB sono in
+**0x01** (bits 7:5: 1 = in carica, 2 = in scarica; bit3 = VBUS *non* inserito), e il VBUS è
+davvero alimentato solo se **0x00 bit5** (VBUS good) è 1 — 0x00 bit3 è "batteria presente" e
+non va usato per capire se il cavo c'è. La percentuale usa il gauge se è coerente con la
+curva Li-ion (scarto < 25 punti), altrimenti la curva dalla tensione: il gauge di una pila
+nuova non ha imparato. La stima dell'autonomia usa `BATTERY_CAPACITY_MAH` e, se il PMU non
+riporta corrente, `BATTERY_AVG_MA` (Config.h).
 
 ## 1.12 Camera e stream (URL in configurazione)
 
