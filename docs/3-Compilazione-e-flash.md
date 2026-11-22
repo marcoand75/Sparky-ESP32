@@ -90,6 +90,8 @@ Comandi della console (`runCommand` in `main.cpp`):
 | `net` | diagnostica DNS/TLS/Gemini |
 | `launcher` / `home` | apre/chiude |
 | `info` | la pagina info |
+| `screen` | stato del vetro: on/off, pannello, low power, MHz, luminosità, secondi di inattività, soglie |
+| `screen off` / `screen on` | spegne/accende il pannello (le stesse transizioni di tasto, timeout e web) |
 
 ## 3.6 Il file `data/` e il web
 

@@ -150,7 +150,7 @@ bool musicEnded();                  // true once after a track ended by itself
 bool screenshot(uint8_t *&png, size_t &len);
 // Injects a touch: the same SensorState the glass would have produced. `px/py` are in
 // pixels (0..367, 0..447), not face units: the page sends what the user clicks.
-void injectTap(int px, int py);
+void injectTap(int px, int py, int holdMs = 0);
 // Injects a short press of a side button (BOOT / PWR), as if the user pressed it.
 void injectSideButton(bool boot, bool longPress);
 // Injects a text line as if it came from the serial console (the command list).

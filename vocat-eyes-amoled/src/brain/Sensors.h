@@ -87,7 +87,9 @@ class Sensors {
   // A touch injected by the web (a tap on the page, a button simulated): it produces
   // the same SensorState the glass would have produced, so the app under test does not
   // know the difference. Called from the loop, after poll().
-  void injectTap(float x, float y, uint32_t nowMs);
+  // `holdMs` > 0 keeps the finger down for that long before the release (a synthetic
+  // hold of `holdMs` ms, used by the tests to check the 500 ms wake); 0 is a tap.
+  void injectTap(float x, float y, uint32_t nowMs, uint32_t holdMs = 0);
   // A short/long press of a side button, injected: the loop reads these latches
   // together with the hardware ones, so the injection is invisible to the app.
   void injectSide(bool boot, bool longPress);
@@ -125,6 +127,8 @@ class Sensors {
   volatile bool injTap_ = false;
   float injTapX_ = 0.0f, injTapY_ = 0.0f;
   uint32_t injTapMs_ = 0;
+  uint32_t injHoldUntil_ = 0;  // a synthetic hold in progress (0 = none)
+  uint32_t injHoldMs_ = 0;     // how long it was asked to last (picks G_TAP / G_HOLD)
 
  public:
   // Consumed by the loop: true when the web injected a press for that button.

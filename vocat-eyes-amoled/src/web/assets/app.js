@@ -320,6 +320,19 @@ const App = {
           b.setAttribute('aria-label', b.title);
         }
       }
+      // Time left on the pack: only while the robot really runs on the battery (USB out,
+      // not charging). The device computes the minutes once (batteryEtaMin), the same
+      // number the glass shows next to the percentage.
+      const etaEl = $('#hdrEta');
+      if (etaEl) {
+        const eta = Number(d.battEtaMin) || 0;
+        const show = d.battUsb === false && !d.battCharging && eta > 0;
+        etaEl.style.display = show ? '' : 'none';
+        if (show) {
+          const h = Math.floor(eta / 60), m = eta % 60;
+          etaEl.innerHTML = `<span class="dot"></span>~${h > 0 ? h + 'h' + String(m).padStart(2, '0') : m + 'm'}`;
+        }
+      }
     } catch (e) { /* the robot is rebooting: the pill keeps the last state */ }
   },
 
@@ -425,6 +438,7 @@ const App = {
         <span class="quick-val" id="mp3VolVal">60%</span>
       </div>
       <button id="btnMp3Stop" class="icon" title="Ferma MP3">${icon('stop')}</button>
+      <span class="pill" id="hdrEta" style="display:none" title="Autonomia stimata con la carica attuale"><span class="dot"></span>…</span>
       <span class="pill" id="hdrStatus"><span class="dot"></span>…</span>
       <button id="btnScreen" class="icon" title="Schermo">${icon('screen')}</button>
       <button id="btnLink">${icon('unlink')} Disconnetti</button>

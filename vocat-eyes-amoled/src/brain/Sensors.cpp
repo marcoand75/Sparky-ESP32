@@ -231,11 +231,16 @@ void Sensors::injectAudioLevel(float rms, float floor, float dirDeg, uint32_t no
 // A touch injected by the web. It is latched and applied by the loop after update():
 // update() clears the gesture when the finger is up, so writing the state here would
 // be erased before the app could read it.
-void Sensors::injectTap(float x, float y, uint32_t nowMs) {
+void Sensors::injectTap(float x, float y, uint32_t nowMs, uint32_t holdMs) {
   injTapX_ = x;
   injTapY_ = y;
-  injTap_ = true;
+  // A hold is not also a one-frame tap: leaving the tap latched made a G_TAP fire on
+  // the frame after the release (it pressed the row the hold was supposed to leave
+  // alone). Only the hold path delivers the gesture.
+  injTap_ = (holdMs == 0);
   injTapMs_ = nowMs;
+  injHoldMs_ = holdMs;
+  injHoldUntil_ = holdMs ? nowMs + holdMs : 0;
 }
 
 // A side button injected by the web: the loop reads the same flags it reads from the
@@ -280,6 +285,27 @@ bool Sensors::takeInjected(bool boot, bool &longPress) {
 // Applies the injected latches to the state, after update(): this is the one place the
 // app sees an injected event, so the injection is indistinguishable from the glass.
 void Sensors::pollInjected(uint32_t nowMs) {
+  // A synthetic hold: the finger stays down for the requested time. The loop then sees
+  // `touching` on every frame, exactly what the panel gives, and the release produces
+  // the gesture the length deserves (G_TAP under HOLD_MS, G_HOLD over it).
+  if (injHoldUntil_) {
+    if ((int32_t)(nowMs - injHoldUntil_) < 0) {
+      state_.touching = true;
+      state_.touchX = injTapX_;
+      state_.touchY = injTapY_;
+      state_.gesture = G_NONE;
+      return;
+    }
+    injHoldUntil_ = 0;
+    injTap_ = false;
+    state_.touching = false;
+    state_.gesture = injHoldMs_ >= HOLD_MS ? G_HOLD : G_TAP;
+    state_.gestureX = injTapX_;
+    state_.gestureY = injTapY_;
+    state_.touchX = injTapX_;
+    state_.touchY = injTapY_;
+    return;
+  }
   if (!injTap_) return;
   injTap_ = false;
   state_.gesture = G_TAP;

@@ -713,8 +713,8 @@ static void handleApiInfo() {
   doc["lowPower"] = gLowPower;
   doc["cpuMhz"] = (uint32_t)getCpuFrequencyMhz();
   // Battery: the PMU reports volts, amps and the state of charge every second. The
-  // remaining time is an estimate (percent of the pack / the current draw): the PMU has
-  // no capacity register, so the number comes from BATTERY_CAPACITY_MAH.
+  // remaining time is one estimate shared with the glass (Battery.cpp): -1 on USB,
+  // while charging or without a gauge.
   const BatteryState &bat = s.battery;
   doc["battValid"] = bat.valid;
   doc["battPct"] = bat.valid ? (int)bat.percent : -1;
@@ -722,14 +722,7 @@ static void handleApiInfo() {
   doc["battMa"] = (int)bat.milliamps;
   doc["battCharging"] = bat.charging;
   doc["battUsb"] = bat.usbPresent;
-  int etaMin = -1;
-  if (bat.valid && !bat.charging) {
-    // The PMU reports the current when its ADC does: with 0 mA (this board) the estimate
-    // uses the average draw of Config.h, and the page marks it with a "~".
-    int ma = bat.milliamps < -20 ? -bat.milliamps : BATTERY_AVG_MA;
-    etaMin = (int)((BATTERY_CAPACITY_MAH * (bat.percent / 100.0f)) / ma * 60.0f);
-  }
-  doc["battEtaMin"] = etaMin;
+  doc["battEtaMin"] = batteryEtaMin(bat);
   doc["batteryValid"] = s.battery.valid;
   doc["batteryPct"] = s.battery.percent;
   doc["batteryMv"] = s.battery.millivolts;
@@ -1397,6 +1390,9 @@ static void handleApiInputTap() {
   NetActivity::wifi();
   bool have = false;
   float fx = 0.0f, fy = 0.0f;
+  // `ms` (optional): keep the finger down that long before the release. A synthetic
+  // hold, so the 500 ms wake of the dark glass and the long-press paths are testable.
+  int holdMs = server->hasArg("ms") ? server->arg("ms").toInt() : 0;
   if (server->hasArg("x") || server->hasArg("y")) {
     fx = server->arg("x").toFloat();
     fy = server->arg("y").toFloat();
@@ -1406,6 +1402,7 @@ static void handleApiInputTap() {
     if (!deserializeJson(doc, server->arg("plain")) && doc["x"].is<float>() && doc["y"].is<float>()) {
       fx = doc["x"].as<float>();
       fy = doc["y"].as<float>();
+      if (doc["ms"].is<int>()) holdMs = doc["ms"].as<int>();
       have = true;
     }
   }
@@ -1415,8 +1412,9 @@ static void handleApiInputTap() {
     sendJson(400, String("{\"ok\":false,\"error\":\"out of screen\"}"));
     return;
   }
-  WebService::injectTap((int)fx, (int)fy);
-  sendJson(200, String("{\"ok\":true,\"x\":") + (int)fx + ",\"y\":" + (int)fy + "}");
+  WebService::injectTap((int)fx, (int)fy, holdMs);
+  sendJson(200, String("{\"ok\":true,\"x\":") + (int)fx + ",\"y\":" + (int)fy +
+                     ",\"ms\":" + constrain(holdMs, 0, 3000) + "}");
 }
 
 // A side button injected by the web: "boot"/"pwr" and "short"/"long".
@@ -5701,10 +5699,11 @@ void WebService::setAppCommand(AppCmdFn fn) { appCmd_ = fn; }
 // The web does not touch the hardware: it writes into the shell's input latches (the
 // same ones the loop reads for the glass), so an injected tap or button is
 // indistinguishable from a real one for the app under test.
-void WebService::injectTap(int px, int py) {
+void WebService::injectTap(int px, int py, int holdMs) {
   if (!sensors_) return;
-  sensors_->injectTap(px, py, millis());
-  Serial.printf("input: tap %d,%d\n", px, py);
+  sensors_->injectTap(px, py, millis(), (uint32_t)constrain(holdMs, 0, 3000));
+  if (holdMs > 0) Serial.printf("input: hold %d,%d %d ms\n", px, py, holdMs);
+  else Serial.printf("input: tap %d,%d\n", px, py);
 }
 
 void WebService::injectSideButton(bool boot, bool longPress) {

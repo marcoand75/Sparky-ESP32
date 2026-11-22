@@ -119,16 +119,23 @@ premendo "successivo").
 ### Lo schermo spento
 
 ```
-POST /api/screen {"on":false}          → seriale: "screen: off (web)"
-POST /api/input/tap?x=64&y=20          → NESSUN "screen: on" (il tocco non sveglia)
-POST /api/input/button?btn=boot&kind=short → seriale: "screen: on"
+POST /api/screen {"on":false}          → seriale: "screen: off (web)" + "screen: off panel off"
+POST /api/input/tap?x=64&y=20&ms=200   → NESSUN "screen: on" (sotto i 500 ms il tocco non sveglia)
+POST /api/input/tap?x=64&y=20&ms=800   → seriale: "screen: on (touch 500ms)"
+POST /api/input/button?btn=boot&kind=short → seriale: "screen: on (button)"
 ```
 
-- Il tasto **BOOT corto sulla faccia** spegne il vetro (`screen: off`); **PWR tenuto 1,5 s**
+- Il tasto **BOOT o PWR corto sulla faccia** spegne il vetro (`screen: off`); **PWR tenuto 1,5 s**
   lo spegne da qualsiasi pagina.
-- A schermo spento il tocco non fa nulla: non sveglia, non arriva alle pagine.
-- Solo un tasto **fisico** riaccende, e la pressione che sveglia viene consumata (non esegue
-  anche la sua azione): serve una seconda pressione per agire.
+- A schermo spento un tocco **corto** non fa nulla: non sveglia, non arriva alle pagine. Un
+  tocco **tenuto ≥ 500 ms** sveglia, e il rilascio è consumato: seriale
+  `screen: waking hold released (no page saw it)` e la pagina sotto non riceve nulla (con il
+  launcher aperto deve restare il launcher, nessuna app si apre).
+- Anche un tasto fisico o una **scossa** svegliano, e la pressione che sveglia viene consumata
+  (non esegue anche la sua azione): serve una seconda pressione per agire.
+- A schermo spento la CPU scende a 80 MHz e `/api/info` risponde `screenOn:false, lowPower:true`.
+  Durante i test si legge lo stato con la console: `screen` stampa `off|on`, `panel on|off`,
+  `lowpower`, MHz, luminosità, secondi di inattività e le due soglie (in minuti).
 
 ## 7.7 Il player
 

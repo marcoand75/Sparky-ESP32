@@ -36,7 +36,17 @@ void drawBattery(Canvas &c, const BatteryState &b, float x, float cy) {
   // 2 px per font pixel instead of 3 (TEXT_MD): the percentage is 10x14 px and stays next
   // to the icon without stealing the band. 7 rows * 2 px = 14 px = 4.9 FU, so the top is
   // 2.45 FU above the centre to keep it vertically centred.
-  c.textDot(x + w + 3.0f, cy - 2.45f, t, 2, Paint(ink, a));
+  float tx = c.textDot(x + w + 3.0f, cy - 2.45f, t, 2, Paint(ink, a));
+  // The estimated time left, right after the percentage, only when the pack is really
+  // running the robot (no USB, not charging) and only if the bar shows the battery.
+  // Dimmer than the percentage: it is a hint ("~"), the charge is the number that counts.
+  int eta = batteryEtaMin(b);
+  if (eta > 0) {
+    char e[8];
+    if (eta >= 60) snprintf(e, sizeof(e), "%uh%02u", (unsigned)(eta / 60), (unsigned)(eta % 60));
+    else snprintf(e, sizeof(e), "%um", (unsigned)eta);
+    c.textDot(tx + 1.6f, cy - 2.45f, e, 2, Paint(ink, a * 0.72f));
+  }
 }
 
 // A leaf: the low-power state. Two arcs make the blade, a line the stem.

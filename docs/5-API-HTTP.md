@@ -14,7 +14,7 @@ timeout del body). Dove esiste, si preferisce la **query string**: il corpo JSON
 
 | Route | Metodo | Cosa |
 |---|---|---|
-| `/api/info` | GET | `device, fw, uptime, heapKb, heapMinKb, psramKb, rtcValid, time, netOk, ip, rssi, ssid, sdTotalMb, sdUsedMb, screenOn, batteryValid, batteryPct, batteryMv, charging, imuValid, micLevel` |
+| `/api/info` | GET | `device, fw, uptime, heapKb, heapMinKb, psramKb, rtcValid, time, netOk, ip, rssi, ssid, sdTotalMb, sdUsedMb, screenOn, lowPower, cpuMhz, battValid, battPct, battMv, battMa, battCharging, battUsb, battEtaMin, batteryValid, batteryPct, batteryMv, charging, imuValid, micLevel` — `battEtaMin` è −1 a USB collegato o in carica, altrimenti i minuti stimati (`batteryEtaMin()`) |
 | `/api/serial` | GET | stato della console USB CDC e della porta seriale |
 | `/api/pmu` | GET | registri AXP2101 `0x00..0x3F` in esadecimale |
 | `/api/perf` | GET | `ok, perf, heap, heapMin, largest, psram, psramLargest` — la misura delle prestazioni (fps, per-stadio, heap, blocco più grande) |
@@ -154,7 +154,7 @@ codec) leggere `/api/diag` → `pPushed`, `i2sWritten`, `i2sTimeouts`, `codecOk`
 | `/api/screen.bmp` | GET | il framebuffer: BMP 368×448 24 bit, 494.646 B |
 | `/api/screen.vlq` | GET | `?step=2..8` (default 4): lo stesso frame campionato, 92×112 ≈ 31 KB — per l'anteprima a 1 fps di `/control` |
 | `/api/screen` | POST | `{"on":true|false}` — accende/spegne il pannello |
-| `/api/input/tap` | POST | `?x=&y=` in **face unit** su tutto il pannello (`x 0..128`, `y −44,9..111`), inietta un tap |
+| `/api/input/tap` | POST | `?x=&y=` in **face unit** su tutto il pannello (`x 0..128`, `y −44,9..111`), inietta un tap; `&ms=900` tiene il dito giù quel tempo (un tocco sintetico: serve a provare il risveglio a 500 ms e i long-press) |
 | `/api/input/button` | POST | `?btn=boot\|pwr&kind=short\|long` |
 
 `/api/screen.bmp` è lo strumento di verifica del layout (si apre con un editor di immagini o

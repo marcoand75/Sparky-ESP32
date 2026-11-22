@@ -263,12 +263,28 @@ o si spegne da Settings → **Statusbar** (`statusBattery`, `statusNet`, `status
 `Battery` (AXP2101) e i colori sono volutamente trasparenti (alpha 0.62): informazione,
 non allarme. Sulle pagine la barra disegna solo il cluster di destra (a sinistra c'è il
 titolo), e nello schermo intero della galleria non disegna nulla (`pushFrame(chrome=false)`).
+Accanto alla percentuale, **solo con la batteria e solo a USB scollegato**, c'è il tempo
+stimato rimasto (`2h15`, `45m`, da `batteryEtaMin()` in `Battery.cpp`: la stessa stima che
+`/api/info` dà come `battEtaMin` e che il web mostra nella barra in alto).
 
 **Risparmio** (`main.cpp`): dopo `idleDim` minuti senza tocchi o tasti il robot entra in
 **low power** — CPU a 80 MHz e luminosità al 45% di quella impostata (mai sotto 14) — senza
 spegnere nessun servizio. Il primo input riporta 240 MHz e la luminosità standard. Dopo
-`idleOff` minuti lo schermo si spegne (e solo un tasto fisico lo riaccende). Le due soglie
-sono in Settings → Sistema (`Risparmio`, `Schermo off`, 0 = mai).
+`idleOff` minuti lo schermo si spegne (e solo un tasto fisico, una scossa o un tocco tenuto
+≥ 500 ms lo riaccendono). Le due soglie sono in Settings → Sistema (`Risparmio`,
+`Schermo off`, 0 = mai).
+
+Lo spegnimento è **reale sul pannello**, non solo luminosità 0: `AmoledLcd::setPanelPower`
+manda display-off + sleep-in al CO5300 (la scansione si ferma, `push()` non trasmette più
+nulla) e al risveglio display-on + sleep-out con `first_ = true` per ridisegnare ogni tile.
+La CPU scende a 80 MHz anche a schermo spento, e il loop salta sensori→cervello→viso→push
+(restano vivi rete, audio, PTT e conversazione).
+
+I tre risvegli: **tasto** (BOOT o PWR brevi; sulla faccia entrambi spengono, sulle pagine i
+brevi restano navigazione e PWR tenuto 1.5 s spegne ovunque), **movimento** (accelerometro:
+`|g − 1| > 0,6`, l'IMU riporta m/s² e la soglia è in g) e **tocco tenuto 500 ms**. Il
+rilascio di quel tocco è consumato: accende il vetro e non preme nessuna riga. Un tocco
+corto a schermo spento non fa nulla.
 
 **Batteria** (`src/hw/Battery.cpp`): l'AXP2101 riporta tensione a 0x34/0x35 (14 bit, 1 mV),
 corrente a 0x32/0x33 (13 bit, 0.5 mA) e percentuale a 0x18; lo stato di carica è in 0x00

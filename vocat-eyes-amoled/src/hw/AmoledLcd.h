@@ -18,6 +18,11 @@ class AmoledLcd {
   uint32_t pushStream(const uint16_t *pixels, int w, int h);
   void setBacklight(uint8_t level);
   uint8_t backlight() const { return level_; }
+  // The panel itself: display OFF + sleep in (the AMOLED stops scanning: this is the
+  // real saving, brightness 0 still keeps the panel running). display ON wakes it and
+  // forces the next push() to redraw every tile.
+  void setPanelPower(bool on);
+  bool panelOn() const { return panelOn_; }
   int width() const { return SCREEN_W; }
   int height() const { return SCREEN_H; }
   // Draw a JPEG (e.g. an MP3 cover) full-screen from a RAM buffer.
@@ -37,6 +42,7 @@ class AmoledLcd {
  private:
   bool first_ = true;
   uint8_t level_ = 0;
+  bool panelOn_ = true;
 };
 
 #endif

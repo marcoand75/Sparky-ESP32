@@ -199,6 +199,8 @@ static bool gRtcWritten = false; // NTP time copied into the PCF85063A once
 //   keys              the key standard (name -> meaning)
 //   key <name>        which key a name resolves to ("next", "vol+", "back" ...)
 //   mem               free internal RAM and PSRAM
+//   screen [off|on]   the power state (and the two thresholds), or drive the panel
+static void consoleScreen(const char *arg);  // defined after ScreenManager
 static void runCommand(char *line) {
   while (*line == ' ') line++;
   if (!*line) return;
@@ -219,6 +221,8 @@ static void runCommand(char *line) {
     brain.setAutonomous(!strcmp(line + 5, "on"));
   } else if (!strcmp(line, "info")) {
     brain.requestInfo();
+  } else if (!strncmp(line, "screen", 6)) {
+    consoleScreen(line + 6);
   } else if (!strncmp(line, "voice", 5)) {
     sensors.noteVoice((float)atof(line + 5), 0.7f);
   } else if (!strcmp(line, "noise")) {
@@ -618,6 +622,8 @@ struct ScreenManager {
     lastInput = now;
     if (gLowPower) enterLowPower(false, "wake");
     if (wasOff) {
+      // The panel was in display-off + sleep-in: wake it before the first frame.
+      lcd.setPanelPower(true);
       light = target();
       applyBacklight(1.0f);
       WebService::setScreenState(true);  // keep /api/info's screenOn in sync
@@ -632,6 +638,12 @@ struct ScreenManager {
     offAt = now;
     light = 0.0f;
     if (lcd.backlight() != 0) lcd.setBacklight(0);
+    // Brightness 0 alone keeps the AMOLED scanning: display-off + sleep-in is what
+    // actually stops it. 240 ms of delays inside the driver, once per transition.
+    lcd.setPanelPower(false);
+    // Nothing is composed while the glass is dark: the CPU can drop with it. The
+    // wake path (button, shake, 500 ms touch) restores 240 MHz.
+    enterLowPower(true, "sleep");
     WebService::setScreenState(false);  // keep /api/info's screenOn in sync
     Serial.printf("screen: off (%s)\n", why ? why : "");
     Metrics::log("power", "screen off");
@@ -660,11 +672,22 @@ struct ScreenManager {
     uint32_t dt = lastUpdate ? (now - lastUpdate) : 16;
     if (dt > 200) dt = 200;   // clamp after a stall, so the ramp does not jump
     lastUpdate = now;
-    uint32_t idleFor = now - lastInput;
+    // Signed on purpose: a wake can be stamped a few ms *after* this frame's `now`
+    // (the web task calls millis() while the frame is still running). With unsigned
+    // math that "negative" age wrapped to ~2^32 and the screen went off on the frame
+    // after every remote wake ("idle: 4294967 s").
+    int32_t idleSigned = (int32_t)(now - lastInput);
+    uint32_t idleFor = idleSigned > 0 ? (uint32_t)idleSigned : 0;
     uint32_t dimMs = settings.idleDimMs();
     uint32_t offMs = settings.idleOffMs();
     if (!gLowPower && dimMs && idleFor >= dimMs) enterLowPower(true, "idle");
-    if (offMs && idleFor >= offMs) sleep(now, "idle");
+    if (offMs && idleFor >= offMs) {
+      // The seconds of idleness, on the serial: the threshold alone does not say
+      // whether the timer restarted (it must, on every wake).
+      if (!off) Serial.printf("idle: %lu s idle, threshold %lu s\n", (unsigned long)(idleFor / 1000),
+                              (unsigned long)(offMs / 1000));
+      sleep(now, "idle");
+    }
     applyBacklight(smoothK(dt));
   }
 
@@ -707,6 +730,25 @@ struct ScreenManager {
 };
 
 static ScreenManager screenMgr;
+
+// Console: `screen` reports the power state, `screen off|on` drives the panel through
+// the same transitions the buttons, the idle timer and the web use. Handy to verify the
+// wake paths (and the real display off/on) without waiting for the idle minutes.
+static void consoleScreen(const char *arg) {
+  while (*arg == ' ') arg++;
+  if (!strcmp(arg, "off")) {
+    screenMgr.sleep(millis(), "console");
+  } else if (!strcmp(arg, "on")) {
+    screenMgr.wake(millis(), "console");
+  } else {
+    Serial.printf("screen: %s panel %s lowpower %d cpu %u MHz bright %u%% idle %lu s dim %u min off %u min\n",
+                  screenMgr.off ? "off" : "on", lcd.panelOn() ? "on" : "off", (int)gLowPower,
+                  (unsigned)getCpuFrequencyMhz(), (unsigned)settings.brightness,
+                  (unsigned long)((millis() - screenMgr.lastInput) / 1000),
+                  (unsigned)Settings::IDLE_DIM_MIN[settings.idleDim % Settings::IDLE_DIM_COUNT],
+                  (unsigned)Settings::IDLE_OFF_MIN[settings.idleOff % Settings::IDLE_OFF_COUNT]);
+  }
+}
 
 // Debounce one side button and report the generic shell events plus the two
 // Game Boy-specific events: A/B for a press shorter than one second, HOME at
@@ -798,6 +840,12 @@ static void applySetting(SettingsScreen::Item item) {
       Serial.printf("settings: ble %s\n", Ble::stateName());
       break;
     case SettingsScreen::BRIGHTNESS: screenMgr.setBrightness(settings.brightness); break;
+    case SettingsScreen::WIFI_SLEEP:
+      // The modem sleep preference lives in Net: reloading the settings applies it
+      // without a reboot (the same path the web's "apply" uses).
+      Net::reloadFromSettings();
+      Serial.printf("settings: wifi sleep %s\n", settings.wifiSleep ? "on" : "off");
+      break;
     default: break;
   }
 }
@@ -1857,7 +1905,91 @@ void loop() {
   // glass sees it in this frame (the injection is a debug/verification tool, not a
   // second input device: it goes through the same path as the hardware).
   sensors.pollInjected(now);
-  const SensorState &s = sensors.state();
+  SensorState s = sensors.state();
+
+  // ---- physical side buttons ------------------------------------------------------
+  // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). The generic
+  // events keep their 500 ms threshold; the Game Boy page uses its own pair:
+  // <1 s = A/B, >=1 s = HOME.
+  // Polled here, before the now-playing shortcuts below, because the dark screen
+  // must see a press whatever was on it when it went off.
+  bool bootShort = false, bootLong = false, bootVery = false;
+  bool pwrShort = false, pwrLong = false, pwrVery = false;
+  bool bootGbcShort = false, bootGbcHome = false;
+  bool pwrGbcShort = false, pwrGbcHome = false;
+  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery,
+                 bootGbcShort, bootGbcHome);
+  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong, pwrVery,
+                 pwrGbcShort, pwrGbcHome);
+  // The buttons injected by the web join the hardware ones: an injected press is
+  // indistinguishable from a real one for everything below.
+  {
+    bool injLong = false;
+    if (sensors.takeInjected(true, injLong)) {
+      if (injLong) {
+        bootLong = true;
+        bootGbcHome = true;
+      } else {
+        bootShort = true;
+        bootGbcShort = true;
+      }
+    }
+    if (sensors.takeInjected(false, injLong)) {
+      if (injLong) {
+        pwrLong = true;
+        pwrGbcHome = true;
+      } else {
+        pwrShort = true;
+        pwrGbcShort = true;
+      }
+    }
+  }
+
+  // ---- the screen is dark: only the wakes, and the waking press is consumed -------
+  // Three ways back: a physical button, a real movement (shake / picked up) and a
+  // touch held on the glass for at least 500 ms. A tap does nothing: the panel is
+  // dark on purpose, the finger cannot see where it lands, and a page must not react.
+  // The 600 ms guard keeps the very press that turned it off from turning it back on.
+  static uint32_t touchHoldStart = 0;   // when the finger went down on the dark glass
+  static bool swallowWakingHold = false;
+  if (screenMgr.off) {
+    // The IMU wakes the glass when the robot is moved: a real shake or being picked up
+    // from the table. The accelerometer is in m/s^2 (see Imu.cpp: 4g full scale), so the
+    // magnitude is divided by g first: comparing raw m/s^2 against "1 g" made the check
+    // always true and the panel woke itself on the frame after every sleep.
+    bool motion = false;
+    if (s.imuValid) {
+      float ax = s.accelX, ay = s.accelY, az = s.accelZ;
+      float g = sqrtf(ax * ax + ay * ay + az * az) / 9.80665f;
+      motion = fabsf(g - 1.0f) > 0.6f;  // ~1.6 g or ~0.4 g: a hand, not a desk knock
+    }
+    if (!s.touching) touchHoldStart = 0;
+    else if (touchHoldStart == 0) touchHoldStart = now;
+    const bool pastGuard = (uint32_t)(now - screenMgr.offAt) > 600;
+    const bool touchWake = pastGuard && touchHoldStart && (uint32_t)(now - touchHoldStart) >= 500;
+    const bool buttonWake = bootShort || bootLong || bootVery || pwrShort || pwrLong || pwrVery ||
+                            bootGbcShort || bootGbcHome || pwrGbcShort || pwrGbcHome;
+    if (pastGuard && (touchWake || buttonWake || motion)) {
+      screenMgr.wake(now, touchWake ? "touch 500ms" : motion ? "moved" : "button");
+      // The release that ends this hold produces G_HOLD: it must not press anything.
+      if (touchWake) swallowWakingHold = true;
+    }
+    screenMgr.update(now, s);
+    talk.update(now);  // keep a conversation alive behind a dark screen
+    return;
+  }
+  if (swallowWakingHold) {
+    bool down = s.touching;
+    bool hadGesture = s.gesture != G_NONE;
+    s.touching = false;  // no page sees the hold that lit the glass
+    s.gesture = G_NONE;
+    if (!down) {
+      swallowWakingHold = false;
+      Serial.println("screen: waking hold released (no page saw it)");
+    } else if (hadGesture) {
+      Serial.println("screen: waking hold gesture swallowed");
+    }
+  }
 
   // Power history: one sample every 10 s, plus one immediately when the USB or the
   // charging state changes (that is the event worth keeping). The PMU is already
@@ -1922,41 +2054,6 @@ void loop() {
     }
   }
 
-  // ---- physical side buttons ------------------------------------------------------
-  // BOOT = GPIO0 (active LOW), PWR = TCA9554 EXIO4 (active HIGH). The generic
-  // events keep their 500 ms threshold; the Game Boy page uses its own pair:
-  // <1 s = A/B, >=1 s = HOME.
-  bool bootShort = false, bootLong = false, bootVery = false;
-  bool pwrShort = false, pwrLong = false, pwrVery = false;
-  bool bootGbcShort = false, bootGbcHome = false;
-  bool pwrGbcShort = false, pwrGbcHome = false;
-  pollSideButton(gBootBtn, digitalRead(PIN_BUTTON_BOOT) == LOW, now, bootShort, bootLong, bootVery,
-                 bootGbcShort, bootGbcHome);
-  pollSideButton(gPwrBtn, hwPwrButtonPressed(), now, pwrShort, pwrLong, pwrVery,
-                 pwrGbcShort, pwrGbcHome);
-  // The buttons injected by the web join the hardware ones: an injected press is
-  // indistinguishable from a real one for everything below.
-  {
-    bool injLong = false;
-    if (sensors.takeInjected(true, injLong)) {
-      if (injLong) {
-        bootLong = true;
-        bootGbcHome = true;
-      } else {
-        bootShort = true;
-        bootGbcShort = true;
-      }
-    }
-    if (sensors.takeInjected(false, injLong)) {
-      if (injLong) {
-        pwrLong = true;
-        pwrGbcHome = true;
-      } else {
-        pwrShort = true;
-        pwrGbcShort = true;
-      }
-    }
-  }
   // ---- the answer of the assistant: a touch or any button stops it ---------------
   // It is checked here, before the buttons are used by the page below: the press
   // that stops the answer is consumed here, so it does not open anything else.
@@ -1993,30 +2090,6 @@ void loop() {
   else if (s.gesture == G_STROKE) Metrics::log("touch", "stroke");
   else if (s.gesture == G_SWIPE_UP) Metrics::log("touch", "swipe up");
   else if (s.gesture == G_SWIPE_DOWN) Metrics::log("touch", "swipe down");
-
-  // Screen off: ONLY a physical button or a real movement brings the glass back. A touch
-  // does nothing at all while the screen is dark — it must not wake the robot (the panel is
-  // off on purpose and the finger cannot see where it lands) and it must not reach any page.
-  // The 600 ms guard keeps the very press that turned it off from turning it back on,
-  // and the waking press is consumed (it only lights the glass, the next press acts).
-  if (screenMgr.off) {
-    // The IMU wakes the glass when the robot is moved: a real shake or being picked up
-    // from the table. The threshold is HIGH on purpose (1.0 g away from the rest, i.e.
-    // ~2 g total): desk vibration, typing or a knock must not light the screen.
-    bool motion = false;
-    if (s.imuValid) {
-      float ax = s.accelX, ay = s.accelY, az = s.accelZ;
-      float mag = sqrtf(ax * ax + ay * ay + az * az);
-      motion = fabsf(mag - 1.0f) > 1.0f;
-    }
-    bool wake = (now - screenMgr.offAt) > 600 &&
-                (bootShort || bootLong || pwrShort || pwrLong || pwrVery ||
-                 bootGbcShort || bootGbcHome || pwrGbcShort || pwrGbcHome || motion);
-    if (wake) screenMgr.wake(now, motion ? "moved" : "button");
-    screenMgr.update(now, s);
-    talk.update(now);  // keep a conversation alive behind a dark screen
-    return;
-  }
 
   // The loop task's stack: the canary said 8 KB was not enough after the status bar.
   {
@@ -2097,10 +2170,12 @@ void loop() {
       if (bootShort) app->onKey(KEY_UP);
       else if (pwrShort) app->onKey(KEY_DOWN);
     }
-  } else if (bootShort) {
-    // The face: the left button turns the screen off (it is the "power" of the glass).
+  } else if (bootShort || pwrShort) {
+    // The face: either side button turns the glass off (it is the "power" of the
+    // panel). On a page the short presses keep their KEY_UP/KEY_DOWN meaning; the
+    // 1.5 s PWR hold still turns it off anywhere.
     screenMgr.sleep(now, "button");
-    Metrics::log("button", "boot short: screen off");
+    Metrics::log("button", bootShort ? "boot short: screen off" : "pwr short: screen off");
   }
 
   // ---- clock: SNTP once the link is up -----------------------------------------------

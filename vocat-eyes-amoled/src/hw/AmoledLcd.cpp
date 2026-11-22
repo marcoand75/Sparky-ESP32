@@ -96,9 +96,24 @@ void AmoledLcd::setBacklight(uint8_t level) {
   }
 }
 
+// Display OFF + sleep in: the panel stops scanning and drawing (a real current drop;
+// brightness 0 alone keeps it refreshing). Display ON brings it back; the frame that
+// was in the panel's RAM is gone, so every tile is pushed again on the next push().
+void AmoledLcd::setPanelPower(bool on) {
+  if (!gfx || on == panelOn_) return;
+  panelOn_ = on;
+  if (on) {
+    gfx->displayOn();
+    gfx->setBrightness(level_);  // the sleep cycle may have dropped the brightness
+    first_ = true;
+  } else {
+    gfx->displayOff();
+  }
+}
+
 uint32_t AmoledLcd::push(const Canvas &c) {
   const uint16_t *src = c.pixels();
-  if (!src || !bus) return 0;
+  if (!src || !bus || !panelOn_) return 0;  // asleep: the panel is not drawing
   uint16_t *px = const_cast<uint16_t *>(src);
 
   // Which rows must go on the glass?
@@ -148,7 +163,7 @@ uint32_t AmoledLcd::push(const Canvas &c) {
 // PSRAM buffer and the glass is the video (no tile diff, no composition). The
 // panel is written in bands, exactly like push(): one DMA burst per band.
 uint32_t AmoledLcd::pushStream(const uint16_t *pixels, int w, int h) {
-  if (!bus || !pixels || w <= 0 || h <= 0) return 0;
+  if (!bus || !pixels || !panelOn_ || w <= 0 || h <= 0) return 0;
   if (w > SCREEN_W) w = SCREEN_W;
   if (h > SCREEN_H) h = SCREEN_H;
   uint32_t bytes = 0;
@@ -251,7 +266,7 @@ static int jpegDraw(JPEGDRAW *pDraw) {
 }
 
 bool AmoledLcd::drawJpg(const uint8_t *data, size_t len) {
-  if (!bus || !data || !len) return false;
+  if (!bus || !panelOn_ || !data || !len) return false;
   if (!jpegDec) jpegDec = new JPEGDEC();
   if (!jpgFrame) jpgFrame = (uint16_t *)ps_malloc((size_t)SCREEN_W * SCREEN_H * 2);
   if (!jpgFrame) return false;

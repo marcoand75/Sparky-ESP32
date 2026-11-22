@@ -109,6 +109,9 @@ framebuffer e cart RAM. Le pagine che non lo fanno bruciano memoria per sempre.
 | `client.write()` di un corpo intero | risposta troncata a ~4–5 KB (buffer lwIP) | `sendBody()` o `chunkResponseBegin()/chunkWrite()` |
 | Header HTTP scritto a mano in `sendContent()` | lo stato `_chunked` del server non è quello che credi: doppio framing, client appeso | usare `send()`/`setContentLength()` o l'API chunked del core |
 | Un `JsonDocument` unico per 56 espressioni | 53 KB di nodi: lwIP senza memoria, la request non finisce e il web sembra morto | un documento per voce, serializzato nel `BodySink` |
+| IMU confrontato con "1" | l'accelerometro è in m/s²: `fabs(mag−1)>1` è sempre vero e il vetro si risveglia da solo un frame dopo ogni spegnimento | convertire in g (`/9.80665`) prima della soglia |
+| Inattività con sottrazione unsigned | un risveglio dal web timbra `lastInput` qualche ms **dopo** il `now` del frame: `now−lastInput` va a ~2³² e lo schermo si spegne subito (`idle: 4294967 s`) | differenza `int32_t`, negativa = 0 |
+| Hold sintetico iniettato | `injTap` restava armato e al rilascio partiva un `G_TAP` in più (apriva la riga che il tocco non doveva premere) | con `ms>0` solo il percorso hold consegna il gesto |
 | Riaprire l'app già aperta | `openApp` chiude e riapre: il player ferma il brano | `openApp` è idempotente |
 | Offset JPEGDEC sommati due volte | foto spostate di (24, 134) px, metà nera | `pDraw->x/y` sono **già assoluti** (`iXOffset` incluso) |
 | Stride dell'anteprima galleria | righe lette a metà immagine successiva (rumore) | `blit565Region(..., stride_)`, 184 per `.vth`, 368 per decode |

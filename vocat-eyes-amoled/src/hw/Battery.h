@@ -15,6 +15,11 @@ struct BatteryState {
   bool low = false;        // below BATTERY_LOW_PCT
 };
 
+// Estimated minutes left on the current charge: percent of BATTERY_CAPACITY_MAH over the
+// current draw (or BATTERY_AVG_MA when the PMU reports no current). -1 when the gauge is
+// missing, the pack is charging, or the USB is plugged in (there is nothing to estimate).
+int batteryEtaMin(const BatteryState &b);
+
 class Battery {
  public:
   void begin();

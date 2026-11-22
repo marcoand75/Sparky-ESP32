@@ -125,3 +125,15 @@ BatteryState Battery::read() {
   b.low = b.valid && b.percent <= BATTERY_LOW_PCT && !b.charging;
   return b;
 }
+
+// One estimate for the glass and the web (they used to have their own copies). The PMU
+// has no capacity register: the minutes are the charge left over the draw, and when the
+// ADC answers 0 mA (this board) the average of Config.h is used, so the number is always
+// a "~". USB plugged or charging: nothing to estimate.
+int batteryEtaMin(const BatteryState &b) {
+  if (!b.valid || b.charging || b.usbPresent) return -1;
+  int ma = b.milliamps < -20 ? -b.milliamps : BATTERY_AVG_MA;
+  if (ma <= 0) return -1;
+  int min = (int)((BATTERY_CAPACITY_MAH * (b.percent / 100.0f)) / ma * 60.0f);
+  return min > 0 ? min : -1;
+}
