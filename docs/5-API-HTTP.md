@@ -216,6 +216,11 @@ Le password Wi-Fi e stream non vengono mai restituite nelle risposte JSON.
 | `/api/assistant/voicebox` | POST | `{"base":"https://…","what":"profiles\|models"}` |
 | `/api/assistant/verify` | POST | `{"url":"…","key":"…","path":"…"}` — prova server e credenziali |
 | `/api/assistant/start` / `stop` | POST | avvia/ferma l'assistente |
+
+La pagina Assistente mostra il profilo attivo due volte: una pillola "in uso: NOME" nel
+titolo del pannello Profili e il contrassegno **IN USO** sulla riga (i profili in NVS
+non hanno un campo `active`: è la pagina che confronta `activeId`). Il pulsante **Usa** di una
+riga scrive `{"activeId":...}` e ricarica; la riga attiva non ha il pulsante.
 | `/api/chat` | GET/POST | `?text=` (o `{"text":…}`) — una domanda all'LLM |
 | `/api/chat/status` | GET | `busy, seq, ok, reply, error, assistant` |
 | `/api/chat/profile` | GET | il profilo attivo |

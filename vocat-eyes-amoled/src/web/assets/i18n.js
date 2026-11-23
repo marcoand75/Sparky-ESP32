@@ -121,6 +121,12 @@ const DICTS = {
     'nessuna rete salvata': 'no saved networks',
     'carico...': 'loading...',
     'in uso': 'in use',
+    'in uso:': 'in use:',
+    'IN USO': 'IN USE',
+    Usa: 'Use',
+    Profili: 'Profiles',
+    Profilo: 'Profile',
+    Nuovo: 'New',
     aperta: 'open',
   },
 };

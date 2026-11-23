@@ -37,7 +37,7 @@ export default App.register({
 
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('settings')}</span><h2>Profili</h2>
-          <span class="h-actions"><button class="sm" id="btnNewProfile">Nuovo</button></span>
+          <span class="h-actions"><span class="pill" id="asActive">—</span><button class="sm" id="btnNewProfile">Nuovo</button></span>
         </div>
         <div class="panel-b">
           <div class="list" id="asProfiles"><p class="muted">carico...</p></div>
@@ -119,16 +119,35 @@ export default App.register({
       if (!box) return;
       box.innerHTML = '';
       const all = [{ id: 'gemini', name: 'Google Gemini', active: !data.activeId || data.activeId === 'gemini', builtin: true }]
-        .concat(data.profiles || []);
+        // The profiles in NVS carry no "active": the active one is the one whose id
+        // matches activeId. Without this line no profile ever showed "in uso".
+        .concat((data.profiles || []).map((p) => ({ ...p, active: p.id === data.activeId })));
+      const ap = $id('asActive');
+      if (ap) {
+        const act = all.find((p) => p.active);
+        // Two nodes: the label is translated by the dictionary, the name is data.
+        ap.innerHTML = '<span>in uso:</span> <b></b>';
+        ap.querySelector('b').textContent = act ? act.name : 'nessuno';
+        ap.className = 'pill' + (act ? '' : ' off');
+        ap.title = 'Profilo che il robot usa per la chat vocale e il testo';
+      }
       for (const p of all) {
         const row = document.createElement('div');
         row.className = 'item';
         const nm = document.createElement('span');
         nm.className = 'nm';
-        nm.textContent = p.name + (p.active ? ' · in uso' : '');
+        nm.textContent = p.name;
         if (p.active) nm.style.color = 'var(--teal)';
         const btns = document.createElement('span');
         btns.className = 'btns';
+        if (p.active) {
+          // Its own span so the dictionary translates the words, not the name.
+          const bd = document.createElement('span');
+          bd.className = 'pill';
+          bd.style.marginLeft = '6px';
+          bd.textContent = 'IN USO';
+          nm.appendChild(bd);
+        }
         if (!p.builtin) {
           const ed = document.createElement('button');
           ed.className = 'sm';
@@ -141,11 +160,12 @@ export default App.register({
           btns.append(ed, del);
         }
         if (!p.active) {
-          const use = document.createElement('button');
-          use.className = 'sm';
-          use.textContent = 'Usa';
-          use.addEventListener('click', () => use(p.id));
-          btns.appendChild(use);
+          // NOT "use": that name is taken below by the click handler itself.
+          const useBtn = document.createElement('button');
+          useBtn.className = 'sm';
+          useBtn.textContent = 'Usa';
+          useBtn.addEventListener('click', () => use(p.id));
+          btns.appendChild(useBtn);
         }
         row.append(nm, btns);
         box.appendChild(row);
@@ -217,7 +237,13 @@ export default App.register({
     };
 
     const use = async (id) => {
-      await App.post('/api/assistant', { activeId: id });
+      try {
+        await App.post('/api/assistant', { activeId: id });
+        const p = ((data && data.profiles) || []).find((x) => x.id === id);
+        App.toast('in uso: ' + (p ? p.name : id), 'ok');
+      } catch (e) {
+        App.toast('errore: ' + e.message, 'err');
+      }
       load();
     };
 
