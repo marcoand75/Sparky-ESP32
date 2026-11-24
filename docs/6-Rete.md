@@ -44,8 +44,10 @@ soltanto come sorgente di migrazione: dopo la prima conversione non sono più us
 - **Radio spenta per risparmio** (Settings → Rete → `WiFi off`, o il selettore nella scheda
   Connettività): i minuti partono dallo **spegnimento dello schermo**, non dal boot. Allo
   scadere `Net::radioOff()` fa `disconnect + WIFI_OFF` (i buffer tornano all'heap) e sospende
-  la macchina a stati; al risveglio dello schermo `Net::radioOn()` riparte da SCANNING con la
-  solita politica di retry. Non taglia una conversazione in corso né la musica in
+  la macchina a stati; al risveglio dello schermo `Net::radioOn()` riparte da SCANNING; se il link non è su, il
+  risveglio lancia **subito** un `Net::retry()` qualunque sia lo stato (anche un backoff
+  pendente): il badge non resta a lampeggiare per 300 s. Con lo schermo acceso e il link in
+  FAILED, un retry ogni 60 s. Se è già connesso non fa nulla. Non taglia una conversazione in corso né la musica in
   riproduzione. Mentre la radio è spenta il device non è raggiungibile via rete:
   solo il vetro (tasto, movimento, tocco 500 ms) o la console seriale possono riaccenderlo.
 - Dalla pagina Connettività ogni rete salvata ha **Connetti** (o **Riconnetti** se è quella in uso):

@@ -665,8 +665,11 @@ struct ScreenManager {
       if (Net::radioOff()) {
         Net::radioOn();
       } else if (!Net::connected()) {
-        const NetState st = Net::state();
-        if (st == NetState::FAILED || st == NetState::IDLE) Net::retry();
+        // The screen is back and the link is not up: restart the join NOW, whatever
+        // the state machine was doing (a pending backoff, a scan, a failed cycle).
+        // Without this the badge can keep blinking for the whole backoff (up to
+        // 300 s) after a screen-off that coincided with a dropped link.
+        Net::retry();
       }
       Serial.printf("screen: on (%s)\n", why ? why : "input");
     }
@@ -1830,6 +1833,16 @@ void loop() {
   // chat, the assistant) asks it whether the link is up. It never blocks: the join
   // is a state machine, and the radio is off when it gives up.
   Net::poll(millis());
+  // A link that is not coming back must not leave the badge blinking for the whole
+  // backoff (up to 300 s) while the user is looking at the glass: retry every 60 s.
+  // The screen-off path returns before this, so it only runs with the glass on.
+  static uint32_t lastNetRetryMs = 0;
+  const uint32_t retryNowMs = millis();
+  if (!Net::connected() && Net::state() == NetState::FAILED &&
+      (uint32_t)(retryNowMs - lastNetRetryMs) >= 60000UL) {
+    lastNetRetryMs = retryNowMs;
+    Net::retry();
+  }
   // The radio: the advertising goes back on the air when a client disconnects (the
   // callback only asks for it) and the stack is kept alive whatever started it.
   Ble::poll();
