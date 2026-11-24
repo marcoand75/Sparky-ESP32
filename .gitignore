@@ -66,3 +66,9 @@ tools/out/
 # --- Emulator desktop (build artifacts) ---
 *.o
 vocat-eyes-amoled/emulator/robot_emu.exe
+
+# --- Strumenti Windows locali (non fanno parte del progetto) ------------------
+python_installer.exe
+SerialReader.exe
+SerialReader.cs
+release/

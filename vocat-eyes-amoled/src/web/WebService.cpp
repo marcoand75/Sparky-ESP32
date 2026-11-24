@@ -694,7 +694,8 @@ static void handleApiInfo() {
   const SensorState &s = sensors_->state();
   JsonDocument doc;
   doc["device"] = "sparky";
-  doc["fw"] = BUILD_VERSION;
+  doc["fw"] = FW_VERSION;    // the release version (VERSION)
+  doc["build"] = BUILD_VERSION;  // the commit it was built from
   doc["uptime"] = (uint32_t)(millis() / 1000);
   // Bytes are useless on a page: the heap goes out in KB and the card in MB,
   // which is what the labels say (the old fields divided by 1024 but were labelled

@@ -22,11 +22,22 @@ def get_git_version():
         return "unknown"
 
 version = get_git_version()
+
+# The release version (semver) is in the VERSION file at the repository root: the
+# firmware shows it as `fw`, while `build` stays the commit hash for bug reports.
+fw_version = "0.0.0"
+try:
+    with open(os.path.join(env.subst("$PROJECT_DIR"), "..", "VERSION"), "r") as fh:
+        fw_version = fh.read().strip() or "0.0.0"
+except Exception:
+    pass
+
 version_path = os.path.join(env.subst("$PROJECT_DIR"), "src", "BuildVersion.h")
 version_h = f"""#ifndef BUILD_VERSION_H
 #define BUILD_VERSION_H
 
 #define BUILD_VERSION "{version}"
+#define FW_VERSION "{fw_version}"
 
 #endif
 """

@@ -81,7 +81,16 @@ rimuove il `.tmp`. La persistenza resta quindi funzionante, ma la sostituzione n
 atomica in quel fallback.
 
 
-## 8.2 Decisioni prese (e perché)
+## 8.2 OTA (non attivo)
+
+La tabella partizioni (`vocat-eyes-amoled/partitions.csv`) ha **un solo slot applicazione**
+(`app0`, 6 MB) più SPIFFS e `model`: non c'è un secondo slot dove scrivere la nuova immagine
+mentre la vecchia è in esecuzione, quindi l'OTA non è possibile senza ripartizionare.
+Con `partitions_ota.csv` (due slot da 3 MB) l'OTA sarebbe possibile solo con un firmware
+sotto i 3 MB (oggi è ~2,9 MB, troppo vicino al limite) o con un modulo da 32 MB.
+Gli aggiornamenti si flashano via USB.
+
+## 8.3 Decisioni prese (e perché)
 
 **Notifier**: coda di 4 messaggi in PSRAM (zero heap), testo 512 caratteri, un solo punto di
 uscita. L'audio è WAV (PCM) da file/URL/base64 o TTS del server: **nessuna transcodifica
