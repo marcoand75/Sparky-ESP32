@@ -18,9 +18,9 @@ l'interprete di PlatformIO (`C:\Users\marco\.platformio\penv\Scripts\python.exe`
 ## Uso tipico
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 3 10
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\shot.py launcher launcher
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.79
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\boot_test.py 3 10
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\shot.py launcher launcher
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\api_sweep.py 192.168.100.79
 ```
 
 ## Note

@@ -93,7 +93,7 @@ La ristrutturazione consiste nel rendere esplicito quel confine, non nel riscriv
 - B7 | `Config.h` contiene 90 `#define` di comportamento (non solo pin) → ogni modifica richiede rebuild | `Config.h` |
 - B8 | `emulator/` non compila `../src/main.cpp` ( elenco SRC senza di esso) → l'emulatore non linka `setup()/loop()` | `emulator/Makefile:9-37` |
 8. **B9: `BuildVersion.h` committato** ma generato da `extra_script.py` a ogni build | `git ls-files` + `extra_script.py`
-8. **B10: `docs/handoffs/` e `vocat-eyes-amoled/data/` untracked** | `git status`
+8. **B10: `docs/handoffs/` e `sparky-amoled/data/` untracked** | `git status`
 8. **B11: `data/app/chart.umd.min.js` (200 KB) duplicato di `src/web/ChartJs.h`** (PROGMEM) → doppio binario | `git status`, `ChartJs.h` 200 KB
 
 ---

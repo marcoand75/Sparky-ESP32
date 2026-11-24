@@ -32,15 +32,15 @@ firmware_unified/main_legacy/app_requires.cmake
 
 # BuildVersion.h e' riscritto da extra_script.py a ogni build (hash del commit):
 # tenerlo fuori da git evita di sporcare l'albero a ogni compilazione.
-vocat-eyes-amoled/src/BuildVersion.h
+sparky-amoled/src/BuildVersion.h
 # WebAssets.h e' generato da extra_script.py dai file di src/web/assets/:
-vocat-eyes-amoled/src/web/WebAssets.h
+sparky-amoled/src/web/WebAssets.h
 
 # Cartella di lavoro dell'agente (filtri, stato locale): non fa parte del progetto.
 .locomotive/
 
 # Duplicato di src/web/ChartJs.h (Chart.js e' incorporato in PROGMEM, non su SD).
-vocat-eyes-amoled/data/
+sparky-amoled/data/
 
 # --- Log di build ----------------------------------------------------------
 *.log
@@ -65,7 +65,7 @@ tools/out/
 
 # --- Emulator desktop (build artifacts) ---
 *.o
-vocat-eyes-amoled/emulator/robot_emu.exe
+sparky-amoled/emulator/robot_emu.exe
 
 # --- Strumenti Windows locali (non fanno parte del progetto) ------------------
 python_installer.exe

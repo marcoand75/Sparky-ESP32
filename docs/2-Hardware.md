@@ -1,7 +1,7 @@
 # 2. Hardware
 
 Scheda: **Waveshare ESP32-S3-Touch-AMOLED-1.8 V2** (ESP32-S3-WROOM-1 N16R8, flash 16 MB,
-PSRAM 8 MB octal). La mappa dei pin è in `vocat-eyes-amoled/Config.h` (non in `src/`).
+PSRAM 8 MB octal). La mappa dei pin è in `sparky-amoled/Config.h` (non in `src/`).
 
 ## 2.1 Il pannello — CO5300 AMOLED 1.8"
 

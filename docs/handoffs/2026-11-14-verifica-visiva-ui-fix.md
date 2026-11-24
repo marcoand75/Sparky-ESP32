@@ -5,7 +5,7 @@
 > [`../7-Testing.md`](../7-Testing.md) e [`../8-Limiti-e-aperto.md`](../8-Limiti-e-aperto.md).
 
 
-Obiettivo: rivedere ogni schermata del firmware `vocat-eyes-amoled`, correggere difetti
+Obiettivo: rivedere ogni schermata del firmware `sparky-amoled`, correggere difetti
 grafici e di usabilità, e verificare il comportamento funzionale (musica, galleria, API).
 Tutte le correzioni sono state compilate, flashate su COM10 e verificate con screenshot
 (`tools/snap.ps1`) e test di avvio.

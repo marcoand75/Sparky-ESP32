@@ -5,7 +5,7 @@
 | Cosa | Dove / versione |
 |---|---|
 | PlatformIO | `C:\Users\marco\.platformio\penv\Scripts\pio.exe` |
-| Firmware | `E:\PWA\AIesp32\vocat-eyes-amoled` |
+| Firmware | `E:\PWA\Sparky-ESP32\sparky-amoled` |
 | Env | `vocat_amoled` |
 | Board | `waveshare_esp32_s3_touch_amoled_18` |
 | Platform | `espressif32@8.0.0` |
@@ -15,11 +15,11 @@
 | Librerie | ArduinoJson 7.4.x, PNGdec 1.1.6, JPEGDEC 1.8.4, NimBLE-Arduino 2.5.2, WebSockets 2.7.3, GFX Library 1.6.9 |
 | Monitor | 115200, USB CDC |
 
-**Il comando si lancia da `vocat-eyes-amoled`**: `platformio.ini` è lì, dalla root di
-`AIesp32` non viene trovato.
+**Il comando si lancia da `sparky-amoled`**: `platformio.ini` è lì, dalla root di
+`Sparky-ESP32` non viene trovato.
 
 ```powershell
-cd E:\PWA\AIesp32\vocat-eyes-amoled
+cd E:\PWA\Sparky-ESP32\sparky-amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
 ```
@@ -30,7 +30,7 @@ partizioni custom.
 
 ## 3.2 `Config.h`
 
-`vocat-eyes-amoled/Config.h` (non in `src/`, incluso da `main.cpp` come `"../Config.h"`)
+`sparky-amoled/Config.h` (non in `src/`, incluso da `main.cpp` come `"../Config.h"`)
 contiene **pin, frequenze e soglie**. Non va in `src/` perché è la "scheda", non il firmware.
 
 Cosa contiene: display (QSPI 80 MHz, offset X 16), touch (CST816S con fallback CST820,
@@ -64,11 +64,11 @@ modifica `platformio.ini` e non patcha `firmware.elf`.
 
 ```powershell
 # 12 s di log (reset incluso)
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py log 12
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py log 12
 # reset + log
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py reset 10
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py reset 10
 # un comando alla console
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py send "perf" 3
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py send "perf" 3
 ```
 
 **Regola d'oro**: il seriale non deve mai bloccare il robot. Con la USB CDC la scrittura
@@ -117,7 +117,7 @@ La directory `emulator/` contiene una build desktop separata dal firmware, con M
 stub di hardware. Richiede un toolchain C/C++ (`make`, compilatore e `g++`).
 
 ```powershell
-make -C E:\PWA\AIesp32\vocat-eyes-amoled\emulator
+make -C E:\PWA\Sparky-ESP32\sparky-amoled\emulator
 ```
 
 La build completa dell'emulatore non era disponibile nell'ambiente Windows usato per il
@@ -128,8 +128,8 @@ prima di considerare l'emulatore utilizzabile va completata una build host reale
 ## 3.9 Commit
 
 ```powershell
-cd E:\PWA\AIesp32
-git add vocat-eyes-amoled/src
+cd E:\PWA\Sparky-ESP32
+git add sparky-amoled/src
 git -c user.name=marco -c user.email=marco@local commit -m "tipo(scope): soggetto" -m "corpo: cosa e perché, con le misure"
 ```
 

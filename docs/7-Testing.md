@@ -17,7 +17,7 @@ Ogni modifica si verifica con uno strumento che produce un numero o un'immagine:
 ## 7.2 Boot test
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\boot_test.py 3 10
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\boot_test.py 3 10
 ```
 
 Il primo argomento è il numero di reset, il secondo i secondi di log per ciascun boot.
@@ -56,12 +56,12 @@ Il player in riproduzione costa: decoder (~4 ms/frame) + push (~30 ms) → ~13�
 
 ```powershell
 # PNG leggibile: apre l'app, aspetta, cattura e converte il BMP
-& E:\PWA\AIesp32\tools\snap.ps1 -App launcher -Name launcher
+& E:\PWA\Sparky-ESP32\tools\snap.ps1 -App launcher -Name launcher
 # solo cattura (senza aprire app): la faccia
-& E:\PWA\AIesp32\tools\snap.ps1 -Raw -Name face
+& E:\PWA\Sparky-ESP32\tools\snap.ps1 -Raw -Name face
 
 # BMP + mappa ASCII + statistiche (l'analisi al pixel)
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\shot.py launcher launcher
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\shot.py launcher launcher
 ```
 
 `snap.ps1` salva `<nome>.bmp` e `<nome>.png` in `tools/out/`: il PNG si legge direttamente
@@ -82,7 +82,7 @@ footer, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
 ## 7.5 Lo sweep delle API
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\api_sweep.py 192.168.100.79
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\api_sweep.py 192.168.100.79
 ```
 
 Lo sweep chiama le route core in sola lettura, quattro endpoint POST che devono
@@ -195,8 +195,8 @@ Aprire `http://<ip>/control` dal browser:
 ## 7.11 Il seriale
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py log 12
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\AIesp32\tools\serial_log.py send "perf" 3
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py log 12
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py send "perf" 3
 ```
 
 Il seriale è **solo diagnostica**: `Serial.setTxTimeoutMs(0)` fa sì che una scrittura non

@@ -1,4 +1,4 @@
-# Handoff — ESP32 "vocat-eyes-amoled": stabilità I2C, player MP3, UI reattiva
+# Handoff — ESP32 "sparky-amoled": stabilità I2C, player MP3, UI reattiva
 
 > **Snapshot storico — superseded (2026-11-20).** Questo handoff conserva lo stato della
 > passata del 12/11/2026. Per l'architettura, l'hardware, le API, la configurazione e i
@@ -64,24 +64,24 @@ L'utente vuole (in ordine di priorità):
 - **PMU/IMU/RTC letti a boot**: il PMU non c'è; IMU/RTC presenti ma le letture extra aggravano il bus.
 
 ## Files
-- `vocat-eyes-amoled/src/main.cpp` — loop, ctx, 3 tasti, `pushFrame`, comandi seriali (`perf`, `tasks`, `csv`, `launcher`, `music`, `mtoggle`, `mnext`, `gallery`, `home`, `diag`, `assistant`, `settings`, `apps`).
-- `vocat-eyes-amoled/src/web/WebService.cpp` — task `musicTask` (decode, priorità 1, stack 56 KB), `musicPlay/Stop/Pause/Progress/Ended`, libreria SD (`musScan` TTL 10 s), migrunta SD senza handle aperti.
-- `vocat-eyes-amoled/src/brain/Perf.cpp/.h` — profiler (`S_DRAW` e `S_SDREAD` hanno ordine/etichette da verificare: enum `S_DRAW` prima di `S_SDREAD`).
-- `vocat-eyes-amoled/src/hw/Touch.cpp/.h` — `hitButton` (3 aree rettangolari), `read()` (lettura I2C del CST816S).
-- `vocat-eyes-amoled/src/hw/BoardInit.cpp` — `hwI2cBegin` (400 kHz), `hwPmuBegin` (nessuna scrittura), `hwPwrButtonPressed` (cache 40 ms).
-- `vocat-eyes-amoled/src/hw/AmoledLcd.cpp/.h` — `decodeThumb` (JPEG/PNG, letterbox), `drawJpg`.
-- `vocat-eyes-amoled/src/core/Canvas.cpp/.h` — `blit565`, `blit565Region`, `roundRect`.
-- `vocat-eyes-amoled/src/ui/MusicScreen.cpp/.h` — player con redraw parziale, skip, cache `.thumb`.
-- `vocat-eyes-amoled/src/ui/Launcher.cpp/.h`, `Settings.cpp`, `Diagnostics.cpp`, `AssistantScreen.cpp`, `GalleryScreen.cpp`, `UiKit.*`, `UiTheme.h`.
-- `vocat-eyes-amoled/src/brain/Sensors.cpp` — `begin()` (touch), `poll()` (niente batteria).
-- `vocat-eyes-amoled/Config.h` — `BTN_*`, `I2C_HZ`, `LAUNCHER_LONG_MS`.
-- `vocat-eyes-amoled/platformio.ini` — `bitbank2/PNGdec@^1.1.6`, `-I$PROJECT_DIR/include`, `-DPNG_MAX_BUFFERED_PIXELS=8192`, `NO_SIMD`.
+- `sparky-amoled/src/main.cpp` — loop, ctx, 3 tasti, `pushFrame`, comandi seriali (`perf`, `tasks`, `csv`, `launcher`, `music`, `mtoggle`, `mnext`, `gallery`, `home`, `diag`, `assistant`, `settings`, `apps`).
+- `sparky-amoled/src/web/WebService.cpp` — task `musicTask` (decode, priorità 1, stack 56 KB), `musicPlay/Stop/Pause/Progress/Ended`, libreria SD (`musScan` TTL 10 s), migrunta SD senza handle aperti.
+- `sparky-amoled/src/brain/Perf.cpp/.h` — profiler (`S_DRAW` e `S_SDREAD` hanno ordine/etichette da verificare: enum `S_DRAW` prima di `S_SDREAD`).
+- `sparky-amoled/src/hw/Touch.cpp/.h` — `hitButton` (3 aree rettangolari), `read()` (lettura I2C del CST816S).
+- `sparky-amoled/src/hw/BoardInit.cpp` — `hwI2cBegin` (400 kHz), `hwPmuBegin` (nessuna scrittura), `hwPwrButtonPressed` (cache 40 ms).
+- `sparky-amoled/src/hw/AmoledLcd.cpp/.h` — `decodeThumb` (JPEG/PNG, letterbox), `drawJpg`.
+- `sparky-amoled/src/core/Canvas.cpp/.h` — `blit565`, `blit565Region`, `roundRect`.
+- `sparky-amoled/src/ui/MusicScreen.cpp/.h` — player con redraw parziale, skip, cache `.thumb`.
+- `sparky-amoled/src/ui/Launcher.cpp/.h`, `Settings.cpp`, `Diagnostics.cpp`, `AssistantScreen.cpp`, `GalleryScreen.cpp`, `UiKit.*`, `UiTheme.h`.
+- `sparky-amoled/src/brain/Sensors.cpp` — `begin()` (touch), `poll()` (niente batteria).
+- `sparky-amoled/Config.h` — `BTN_*`, `I2C_HZ`, `LAUNCHER_LONG_MS`.
+- `sparky-amoled/platformio.ini` — `bitbank2/PNGdec@^1.1.6`, `-I$PROJECT_DIR/include`, `-DPNG_MAX_BUFFERED_PIXELS=8192`, `NO_SIMD`.
 
 ## Verification
 Comandi (PowerShell + pyserial):
 
 ```
-cd E:\PWA\AIesp32\vocat-eyes-amoled
+cd E:\PWA\Sparky-ESP32\sparky-amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -t upload --upload-port COM10
 # se il boot è in loop, l'upload pio fallisce: usare esptool
 & "C:\Users\marco\.platformio\penv\Scripts\python.exe" "C:\Users\marco\.platformio\packages\tool-esptoolpy\esptool.py" --chip esp32s3 --port COM10 --baud 460800 --before default_reset --after hard_reset --connect-attempts 15 write_flash -z 0x10000 .pio\build\vocat_amoled\firmware.bin
