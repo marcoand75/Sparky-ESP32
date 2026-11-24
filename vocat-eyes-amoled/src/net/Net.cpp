@@ -36,6 +36,7 @@ struct State {
   uint32_t sinceMs = 0;     // when the current state began
   uint32_t nextTryMs = 0;   // when the next join is due (CONNECTING)
   bool started = false;     // WiFi.mode/begin done at least once
+  bool radioOff = false;  // the radio was switched off to save the battery (settings)
   bool settle = false;      // link seen up, waiting for SETTLE_MS
   uint32_t upSinceMs = 0;   // when the link was first seen up
 
@@ -275,6 +276,30 @@ NetworkSaveResult saveNetwork(const char *ssid, const char *pass, bool keepPassw
   return stored ? changed : NetworkSaveResult::StorageFailed;
 }
 
+void radioOff(const char *why) {
+  if (S.radioOff) return;
+  if (!S.started) { S.radioOff = true; return; }  // already off (no driver to stop)
+  stopRadio();  // disconnect + WIFI_OFF: the buffers go back to the heap
+  S.radioOff = true;
+  S.settle = false;
+  setState(NetState::IDLE, millis());
+  Serial.printf("net: radio off (%s), heap %u\n", why ? why : "", (unsigned)ESP.getFreeHeap());
+}
+
+void radioOn() {
+  if (!S.radioOff) return;
+  S.radioOff = false;
+  S.started = false;
+  S.attempts = 0;
+  S.settle = false;
+  S.nextTryMs = 0;
+  if (S.savedN) useCandidate(S.cand);
+  setState(NetState::SCANNING, millis());
+  Serial.println("net: radio on, joining again");
+}
+
+bool radioOff() { return S.radioOff; }
+
 NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
   // The network the user just chose becomes the "last used": the next boot starts from it.
   // The list order stays stable; wifiLast carries the recency.
@@ -389,6 +414,9 @@ void clearCredentials() {  // Forget everything: the list is part of the setting
 
 // ---- the state machine --------------------------------------------------------------
 void poll(uint32_t now) {
+  // The radio is off (the Wi-Fi timeout): the state machine is suspended, no join
+  // attempts and no backoff until radioOn() brings it back.
+  if (S.radioOff) return;
   // A scan asked by the Wi-Fi setup: it runs here, not on the glass.
   if (S.scanState == 1) {
     S.scanCount = WiFi.scanNetworks(false, true, false, 300);

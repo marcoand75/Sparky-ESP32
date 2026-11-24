@@ -334,3 +334,16 @@ Per ogni modifica che tocca l'UI o un servizio:
 - **Il tap iniettabile**: `/api/input/tap` accetta face unit (non pixel: è la pagina
   `/control` a convertire). Un tap in pixel (es. `y=85`) finisce fuori lista e la pagina
   non reagisce: non è un bug della pagina.
+
+## 7.16 Wi-Fi: radio spenta per risparmio
+
+- Settings → Rete → **WiFi off** (o il selettore nella scheda Connettività): 0 = mai.
+- Prova via console: `wifi timeout 1` (1 min), `screen off`, dopo ~60 s la seriale dice
+  `net: radio off (screen idle)` e l'heap cresce di ~24 KB (i buffer della radio tornano);
+  `wifi` stampa `radio off`.
+- `screen on` (o il tasto, il movimento, il tocco 500 ms): `net: radio on, joining again`
+  e poi `net: link up`: la pagina torna raggiungibile senza riavvio.
+- Con radio accesa e link su, spegnere e riaccendere lo schermo **non** tocca la radio
+  (nessun `radio off` e nessun `net: retry`).
+- Mentre la radio è spenta il device non è raggiungibile via rete: solo il vetro o la
+  console seriale possono riaccenderlo.

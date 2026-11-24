@@ -2090,6 +2090,9 @@ static String settingsJson() {
   // free to be English while the robot speaks Italian, and the choice is persisted.
   doc["lang"] = (int)s.lang;
   doc["webLang"] = (int)s.webLang;
+  // The Wi-Fi radio timeout (minutes after the screen goes dark, 0 = never): the
+  // connectivity page shows it and writes it back.
+  doc["wifiOff"] = (int)s.wifiOff;
   String out;
   serializeJson(doc, out);
   return out;

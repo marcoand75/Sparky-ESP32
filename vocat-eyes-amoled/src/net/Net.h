@@ -76,6 +76,12 @@ NetworkSaveResult setCredentials(const char *ssid, const char *pass);
 bool connectSaved(const char *ssid);
 // After a FAILED: clears the failure and tries again now (the user asked for it).
 void retry();
+// The radio can be switched off to save the battery (the Wi-Fi timeout of the
+// settings, counted from the screen going dark). While it is off the state machine
+// is suspended: no join attempts, no backoff. radioOn() restarts from the scan.
+void radioOff(const char *why);
+void radioOn();
+bool radioOff();  // is the radio off right now?
 // The configuration was edited (web config editor): adopt the new network list and the
 // new "wifiLast"; if anything changed the state machine starts over from that one.
 void reloadFromSettings();

@@ -92,6 +92,10 @@ Comandi della console (`runCommand` in `main.cpp`):
 | `info` | la pagina info |
 | `screen` | stato del vetro: on/off, pannello, low power, MHz, luminosità, secondi di inattività, soglie |
 | `screen off` / `screen on` | spegne/accende il pannello (le stesse transizioni di tasto, timeout e web) |
+| `wifi` | stato radio: SSID, on/off, stato, IP, minuti di spegnimento |
+| `wifi off` / `wifi on` | spegne/riaccende la radio (come il timeout) |
+| `wifi join <ssid>` | connette una rete già salvata |
+| `wifi timeout <min>` | imposta i minuti di radio spenta dopo lo schermo (0 = mai) |
 
 ## 3.6 Il file `data/` e il web
 

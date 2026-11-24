@@ -41,6 +41,7 @@ const Key kNum[] = {
     {"mp3Volume", &Settings::mp3Volume, nullptr},
     {"idleDim", &Settings::idleDim, nullptr},
     {"idleOff", &Settings::idleOff, nullptr},
+    {"wifiOff", &Settings::wifiOff, nullptr},
     {"battRate", &Settings::battRate, nullptr},
     {"lang", &Settings::lang, nullptr},
     {"webLang", &Settings::webLang, nullptr},
@@ -149,6 +150,7 @@ void clampSettings(Settings &s) {
   s.pttMax = (uint8_t)(s.pttMax % Settings::PTT_MAX_COUNT);
   s.idleDim = (uint8_t)(s.idleDim % Settings::IDLE_DIM_COUNT);
   s.idleOff = (uint8_t)(s.idleOff % Settings::IDLE_OFF_COUNT);
+  s.wifiOff = (uint8_t)(s.wifiOff % Settings::WIFI_OFF_COUNT);
   s.lang = (uint8_t)(s.lang % 2);     // Lang::COUNT: Italiano / English
   s.webLang = (uint8_t)(s.webLang % 2);
 }

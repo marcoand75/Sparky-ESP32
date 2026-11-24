@@ -41,6 +41,13 @@ soltanto come sorgente di migrazione: dopo la prima conversione non sono più us
   dice "in attesa"), ma la radio resta accesa e il ciclo continua: **`FAILED` non è
   terminale**, un nuovo tentativo è schedulato e il loop fra le reti prosegue.
 - Alla connessione il SSID diventa `wifiLast` e viene salvato: il prossimo avvio parte da lì.
+- **Radio spenta per risparmio** (Settings → Rete → `WiFi off`, o il selettore nella scheda
+  Connettività): i minuti partono dallo **spegnimento dello schermo**, non dal boot. Allo
+  scadere `Net::radioOff()` fa `disconnect + WIFI_OFF` (i buffer tornano all'heap) e sospende
+  la macchina a stati; al risveglio dello schermo `Net::radioOn()` riparte da SCANNING con la
+  solita politica di retry. Non taglia una conversazione in corso né la musica in
+  riproduzione. Mentre la radio è spenta il device non è raggiungibile via rete:
+  solo il vetro (tasto, movimento, tocco 500 ms) o la console seriale possono riaccenderlo.
 - Dalla pagina Connettività ogni rete salvata ha **Connetti** (o **Riconnetti** se è quella in uso):
   `POST /api/wifi/use?ssid=NAME` → `Net::connectSaved()`, che riparte da SCANNING con le
   credenziali già sul device. Se la rete porta a un altro indirizzo la pagina lo dice:

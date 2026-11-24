@@ -32,6 +32,7 @@ const char *const kLanEN[] = {
     "BLE",
     "Eco 15fps",
     "WiFi sleep",
+    "WiFi off",
     "Battery",
     "Network",
     "Activity",

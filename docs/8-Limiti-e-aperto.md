@@ -83,6 +83,11 @@ atomica in quel fallback.
 
 ## 8.2 Decisioni prese (e perché)
 
+**Radio Wi-Fi spenta col timeout**: mentre è spenta il device non è raggiungibile (web, assistente,
+news, NTP): lo sveglia solo il vetro (tasto, movimento, tocco 500 ms) o la console seriale.
+È il prezzo del risparmio: l'alternativa è il solo modem sleep (già attivo con `wifiSleep`), che
+consuma più della radio spenta ma non scollega. Non taglia conversazioni o musica in corso.
+
 | Decisione | Perché |
 |---|---|
 | La faccia è il guscio, non un'app | possiede framebuffer, loop, input, launcher, HUD, servizio vocale |

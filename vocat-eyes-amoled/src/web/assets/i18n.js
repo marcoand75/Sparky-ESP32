@@ -123,6 +123,8 @@ const DICTS = {
     'in uso': 'in use',
     'in uso:': 'in use:',
     'IN USO': 'IN USE',
+    'Spegni la radio Wi-Fi': 'Turn the Wi-Fi radio off',
+    'a schermo spento, per non consumare': 'once the screen is off, to save power',
     Usa: 'Use',
     Profili: 'Profiles',
     Profilo: 'Profile',

@@ -51,6 +51,21 @@ export default App.register({
 
           <p class="small muted" style="margin-top:12px">Le password restano nel device. Le reti salvate sono persistenti anche senza SD.</p>
           <div class="list" id="savedList"></div>
+
+          <div class="rows" style="margin-top:12px">
+            <div class="row stack">
+              <span class="r-label">Spegni la radio Wi-Fi <small>a schermo spento, per non consumare</small></span>
+              <select id="wifiOff">
+                <option value="0">mai</option>
+                <option value="1">1 min</option>
+                <option value="2">2 min</option>
+                <option value="5">5 min</option>
+                <option value="10">10 min</option>
+                <option value="15">15 min</option>
+                <option value="30">30 min</option>
+              </select>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -373,6 +388,22 @@ export default App.register({
     };
 
     $id('btnWifiScan').addEventListener('click', wifiScan);
+    // Wi-Fi radio timeout: the minutes are counted from the screen going dark, and the
+    // radio comes back with the screen (the usual scan/retry). 0 = never.
+    const wo = $id('wifiOff');
+    if (wo) {
+      try {
+        const s0 = await App.get('/api/settings');
+        if (s0 && s0.wifiOff !== undefined && s0.wifiOff !== null) wo.value = String(s0.wifiOff);
+      } catch (e) { /* the device is not there yet: keep "mai" */ }
+      wo.addEventListener('change', async () => {
+        try {
+          await App.post('/api/settings', { wifiOff: Number(wo.value) });
+          say('spegnimento Wi-Fi: ' + wo.options[wo.selectedIndex].text, 'ok');
+          App.flash();
+        } catch (e) { say('errore: ' + e.message, 'err'); }
+      });
+    }
     $id('btnWifiSave').addEventListener('click', () => wifiSave(false));
     $id('btnWifiConnect').addEventListener('click', () => wifiSave(true));
     $id('btnWifiNew').addEventListener('click', wifiReset);

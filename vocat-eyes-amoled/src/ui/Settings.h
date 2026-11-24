@@ -95,6 +95,9 @@ struct Settings {
   bool wifiSleep = true;
   uint8_t idleDim = 2;  // index in IDLE_DIM_MIN (default 2 min)
   uint8_t idleOff = 0;  // index in IDLE_OFF_MIN (default: never)
+  // Wi-Fi radio off: minutes counted from the screen going dark (0 = never). The
+  // radio comes back with the screen, through the usual scan/retry.
+  uint8_t wifiOff = 0;  // index in WIFI_OFF_MIN
   // The discharge rate the device measured on itself, %/hour (0 = never learned). The
   // PMU has no usable current sensor: Battery.cpp learns this from the percent slope
   // and saves it here, so the estimate is right from the first frame after a boot.
@@ -123,6 +126,8 @@ struct Settings {
   static const uint16_t IDLE_DIM_MIN[];  // 0, 1, 2, 5, 10, 15 minutes (0 = mai)
   static const int IDLE_DIM_COUNT;
   static const uint16_t IDLE_OFF_MIN[];  // 0, 5, 10, 30, 60 minutes (0 = mai)
+  static const uint16_t WIFI_OFF_MIN[];  // 0, 1, 2, 5, 10, 15, 30 minutes (0 = mai)
+  static const int WIFI_OFF_COUNT;
   static const int IDLE_OFF_COUNT;
   static const char *const DEFAULT_FEED_NAME;
   static const char *const DEFAULT_FEED_URL;
@@ -132,6 +137,7 @@ struct Settings {
   uint32_t pttMaxMs() const { return PTT_MAX_S[pttMax % PTT_MAX_COUNT] * 1000UL; }
   uint32_t idleDimMs() const { return (uint32_t)IDLE_DIM_MIN[idleDim % IDLE_DIM_COUNT] * 60000UL; }
   uint32_t idleOffMs() const { return (uint32_t)IDLE_OFF_MIN[idleOff % IDLE_OFF_COUNT] * 60000UL; }
+  uint32_t wifiOffMs() const { return (uint32_t)WIFI_OFF_MIN[wifiOff % WIFI_OFF_COUNT] * 60000UL; }
   void load();  // defaults, then /system.json
   // Persists through Config (/system.json). Config is the only writer: this is a thin
   // alias so the call sites keep reading naturally.
@@ -142,7 +148,7 @@ class SettingsScreen {
  public:
   enum Item : uint8_t {
     VOLUME, BRIGHTNESS, VOICE, WIFI, WAKE, SOUNDS, AUTONOMOUS, IMU, AUDIO, TALK_END, PTT_MAX, CSV, BLE, DIM, SCREEN_OFF,
-    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, LANG, ITEM_COUNT
+    ST_BATT, ST_NET, ST_ACT, ST_PWR, MIC_ALWAYS, ECO, WIFI_SLEEP, LANG, WIFI_OFF, ITEM_COUNT
   };  // Called after an item changed (apply it) - WIFI means "open the Wi-Fi setup".
   typedef void (*ChangeFn)(Item item);
 

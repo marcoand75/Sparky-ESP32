@@ -23,6 +23,9 @@ const uint16_t Settings::IDLE_DIM_MIN[] = {0, 1, 2, 5, 10, 15};
 const int Settings::IDLE_DIM_COUNT = 6;
 const uint16_t Settings::IDLE_OFF_MIN[] = {0, 5, 10, 30, 60};
 const int Settings::IDLE_OFF_COUNT = 5;
+// The Wi-Fi radio timeout, counted from the screen going dark: 0 = never.
+const uint16_t Settings::WIFI_OFF_MIN[] = {0, 1, 2, 5, 10, 15, 30};
+const int Settings::WIFI_OFF_COUNT = 7;
 // The news page needs at least one source out of the box; the users add their own in
 // /feeds.json ([{"name":"…","url":"…"}]).
 const char *const Settings::DEFAULT_FEED_NAME = "Hacker News";
@@ -77,6 +80,7 @@ const RowDef kRows[] = {
     {SettingsScreen::IMU, Str::SET_IMU},
     {-1, Str::SEC_NET},
     {SettingsScreen::WIFI, Str::SET_WIFI},
+    {SettingsScreen::WIFI_OFF, Str::SET_WIFI_OFF},
     {-1, Str::SEC_SYSTEM},
     {SettingsScreen::DIM, Str::SET_DIM},
     {SettingsScreen::SCREEN_OFF, Str::SET_OFF},
@@ -188,6 +192,9 @@ void SettingsScreen::change(int item, int dir) {
     case MIC_ALWAYS: c.micAlways = !c.micAlways; break;
     case ECO: c.eco = !c.eco; break;
     case WIFI_SLEEP: c.wifiSleep = !c.wifiSleep; break;
+    case WIFI_OFF:
+      c.wifiOff = (uint8_t)((c.wifiOff + Settings::WIFI_OFF_COUNT + dir) % Settings::WIFI_OFF_COUNT);
+      break;
     case LANG:
       // Live switch: the labels of this very page redraw in the new language (the
       // flash below forces one redraw).
@@ -272,6 +279,12 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     case MIC_ALWAYS: snprintf(out, n, "%s", T(c.micAlways ? Str::YES : Str::NO)); break;
     case ECO: snprintf(out, n, "%s", T(c.eco ? Str::ON : Str::OFF)); break;
     case WIFI_SLEEP: snprintf(out, n, "%s", T(c.wifiSleep ? Str::ON : Str::OFF)); break;
+    case WIFI_OFF: {
+      int m = Settings::WIFI_OFF_MIN[c.wifiOff % Settings::WIFI_OFF_COUNT];
+      if (m == 0) snprintf(out, n, "%s", T(Str::NEVER));
+      else snprintf(out, n, "%d min", m);
+      break;
+    }
     // The language names stay in their own language ("Italiano", "English").
     case LANG: snprintf(out, n, "%s", T(c.lang ? Str::LANG_EN : Str::LANG_IT)); break;
     default: out[0] = 0; break;

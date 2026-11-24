@@ -32,6 +32,7 @@ const char *const kLanIT[] = {
     "BLE",
     "Eco 15fps",
     "WiFi sleep",
+    "WiFi off",
     "Pila",
     "Rete",
     "Attivita",

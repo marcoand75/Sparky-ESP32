@@ -224,6 +224,36 @@ static void runCommand(char *line) {
     brain.requestInfo();
   } else if (!strncmp(line, "screen", 6)) {
     consoleScreen(line + 6);
+  } else if (!strncmp(line, "wifi", 4)) {
+    // `wifi` prints the state, `wifi off|on` drives the radio (the same switch the
+    // timeout uses), `wifi join <ssid>` joins a saved network and `wifi timeout <min>`
+    // sets the minutes (0 = never): the power saving can be tested without the page.
+    const char *a = line + 4;
+    while (*a == ' ') a++;
+    if (!strncmp(a, "join", 4)) {
+      a += 4;
+      while (*a == ' ') a++;
+      Serial.printf("wifi: join '%s' -> %s\n", a, Net::connectSaved(a) ? "ok" : "not saved");
+    } else if (!strncmp(a, "timeout", 7)) {
+      a += 7;
+      while (*a == ' ') a++;
+      int want = atoi(a);
+      int idx = 0;
+      for (int i = 0; i < Settings::WIFI_OFF_COUNT; i++)
+        if (Settings::WIFI_OFF_MIN[i] == want) idx = i;
+      settings.wifiOff = (uint8_t)idx;
+      settings.save();
+      Serial.printf("wifi: off after %u min (index %u)\n",
+                    (unsigned)Settings::WIFI_OFF_MIN[idx], (unsigned)idx);
+    } else if (!strcmp(a, "off")) {
+      Net::radioOff("console");
+    } else if (!strcmp(a, "on")) {
+      Net::radioOn();
+    } else {
+      Serial.printf("wifi: %s, radio %s, state %d, ip %s, off after %u min\n", Net::ssid(),
+                    Net::radioOff() ? "off" : "on", (int)Net::state(), Net::ip(),
+                    (unsigned)Settings::WIFI_OFF_MIN[settings.wifiOff % Settings::WIFI_OFF_COUNT]);
+    }
   } else if (!strncmp(line, "voice", 5)) {
     sensors.noteVoice((float)atof(line + 5), 0.7f);
   } else if (!strcmp(line, "noise")) {
@@ -628,6 +658,16 @@ struct ScreenManager {
       light = target();
       applyBacklight(1.0f);
       WebService::setScreenState(true);  // keep /api/info's screenOn in sync
+      // The screen is back. If the Wi-Fi radio had been switched off by the timeout it
+      // returns now, through the usual scan/retry. If it was on but the link is not up
+      // (a network that was missing), this is also the moment to try again: one retry
+      // with the usual backoff. If it is connected, nothing is done.
+      if (Net::radioOff()) {
+        Net::radioOn();
+      } else if (!Net::connected()) {
+        const NetState st = Net::state();
+        if (st == NetState::FAILED || st == NetState::IDLE) Net::retry();
+      }
       Serial.printf("screen: on (%s)\n", why ? why : "input");
     }
   }
@@ -1982,6 +2022,15 @@ void loop() {
       screenMgr.wake(now, touchWake ? "touch 500ms" : motion ? "moved" : "button");
       // The release that ends this hold produces G_HOLD: it must not press anything.
       if (touchWake) swallowWakingHold = true;
+    }
+    // Wi-Fi radio off: the timeout counts from the screen going dark (Settings → Rete →
+    // "WiFi off"), not from the boot. A conversation or music that is still playing
+    // keeps the radio: cutting it would break what the user is listening to.
+    const uint32_t wifiOffMs = settings.wifiOffMs();
+    if (wifiOffMs && (uint32_t)(now - screenMgr.offAt) >= wifiOffMs) {
+      if (!talk.active() && !WebService::isMusic()) Net::radioOff("screen idle");
+    } else if (!wifiOffMs && Net::radioOff()) {
+      Net::radioOn();  // the option was turned off while the glass is dark
     }
     screenMgr.update(now, s);
     talk.update(now);  // keep a conversation alive behind a dark screen

@@ -274,6 +274,13 @@ spegnere nessun servizio. Il primo input riporta 240 MHz e la luminosità standa
 ≥ 500 ms lo riaccendono). Le due soglie sono in Settings → Sistema (`Risparmio`,
 `Schermo off`, 0 = mai).
 
+La radio Wi-Fi può essere spenta per risparmio: `wifiOff` (Settings → Rete, o il selettore
+nella pagina Connettività) conta i minuti **dallo spegnimento dello schermo**; allo scadere
+`Net::radioOff()` fa disconnect + WIFI_OFF (i buffer tornano all'heap, ~24 KB) e sospende la
+macchina a stati. Al risveglio `Net::radioOn()` riparte da SCANNING; se il link non c'è e la radio
+era accesa, il risveglio lancia anche un `Net::retry()`. Se è già connesso non fa nulla.
+Non taglia una conversazione in corso né la musica. Dettagli in **6-Rete.md**.
+
 Lo spegnimento è **reale sul pannello**, non solo luminosità 0: `AmoledLcd::setPanelPower`
 manda display-off + sleep-in al CO5300 (la scansione si ferma, `push()` non trasmette più
 nulla) e al risveglio display-on + sleep-out con `first_ = true` per ridisegnare ogni tile.
