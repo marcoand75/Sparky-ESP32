@@ -33,6 +33,8 @@ const char *const kLanIT[] = {
     "Eco 15fps",
     "WiFi sleep",
     "WiFi off",
+    "Notifiche",
+    "Voce notifiche",
     "Pila",
     "Rete",
     "Attivita",

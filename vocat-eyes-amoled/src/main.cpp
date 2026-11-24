@@ -2073,25 +2073,59 @@ void loop() {
   }
   // The notifier retires the finished messages and puts the next one on the glass.
   notifier.poll(now);
-  // System messages through the same door: the Wi-Fi link and the battery.
+  // System messages through the same door: the Wi-Fi link, the radio, the battery and
+  // the boot errors. Categories and the voice are the user's settings (notifySys,
+  // notifyMask, notifyTts); the notifier drops what is disabled and rate-limits.
   {
     static NetState lastNet = NetState::IDLE;
-    static bool lastLow = false, lastCharge = false;
+    static bool lastLow = false, lastCharge = false, lastRadio = false, bootChecked = false;
     NetState ns = Net::state();
     if (ns != lastNet) {
+      NotifierOpts o;
+      o.cat = CAT_NET;
+      o.tts = true;
       if (ns == NetState::CONNECTED) {
         String m = String("Wi-Fi: ") + Net::ssid();
-        notifier.post(m.c_str());
+        notifier.post(m.c_str(), o);
       } else if (ns == NetState::FAILED) {
-        notifier.post("Wi-Fi perso");
+        o.cat = CAT_ERROR;
+        notifier.post("Wi-Fi perso", o);
       }
       lastNet = ns;
     }
+    bool radio = Net::radioOff();
+    if (radio != lastRadio) {
+      NotifierOpts o;
+      o.cat = CAT_NET;
+      o.tts = true;
+      notifier.post(radio ? "Wi-Fi spento per risparmio" : "Wi-Fi acceso", o);
+      lastRadio = radio;
+    }
     if (s.battery.valid) {
-      if (s.battery.low && !lastLow) notifier.post("Batteria scarica");
-      if (s.battery.charging && !lastCharge) notifier.post("In carica");
+      NotifierOpts o;
+      o.tts = true;
+      if (s.battery.low && !lastLow) {
+        o.cat = CAT_ERROR;
+        notifier.post("Batteria scarica", o);
+      }
+      if (s.battery.charging && !lastCharge) {
+        o.cat = CAT_POWER;
+        notifier.post("In carica", o);
+      }
+      if (!s.battery.charging && lastCharge && s.battery.percent >= 99) {
+        o.cat = CAT_POWER;
+        notifier.post("Carica completa", o);
+      }
       lastLow = s.battery.low;
       lastCharge = s.battery.charging;
+    }
+    if (!bootChecked && now > 5000) {
+      bootChecked = true;
+      NotifierOpts o;
+      o.cat = CAT_ERROR;
+      o.tts = true;
+      if (!SD_MMC.cardSize()) notifier.post("SD non trovata", o);
+      else if (!s.battery.valid) notifier.post("PMU non trovato", o);
     }
   }
 

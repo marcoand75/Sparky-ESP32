@@ -170,7 +170,7 @@ validazione era in pixel e la metà alta del vetro non era iniettabile.
 |---|---|---|
 | `/api/config` | GET | export JSON read-only dei valori correnti; non contiene password |
 | `/api/config` | POST | **disabilitato**, risponde 410 `whole-document config writes are disabled` |
-| `/api/settings` | GET/POST | soli scalari e switch di sistema; il POST applica subito. `lang` = lingua del vetro, `webLang` = lingua della pagina (indipendenti, 0 = Italiano, 1 = English), `wifiOff` = minuti di radio Wi-Fi spenta dopo lo schermo (0 = mai) |
+| `/api/settings` | GET/POST | soli scalari e switch di sistema; il POST applica subito. `lang` = lingua del vetro, `webLang` = lingua della pagina (indipendenti, 0 = Italiano, 1 = English), `wifiOff` = minuti di radio Wi-Fi spenta dopo lo schermo (0 = mai), `notifySys`/`notifyTts`/`notifyMask` = notifiche di sistema, voce e categorie (bit 1 rete, 2 batteria, 4 errori, 8 info) |
 | `/api/levels` | POST | `{"volume":n,"brightness":n,"mp3Volume":n,"voice":"Puck"}` — via veloce per i cursori |
 | `/api/wifi/saved` | GET | reti salvate, senza password |
 | `/api/wifi/connect` | POST | connette a una rete e salva la coppia SSID/password |

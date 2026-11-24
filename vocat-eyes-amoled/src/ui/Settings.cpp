@@ -81,6 +81,8 @@ const RowDef kRows[] = {
     {-1, Str::SEC_NET},
     {SettingsScreen::WIFI, Str::SET_WIFI},
     {SettingsScreen::WIFI_OFF, Str::SET_WIFI_OFF},
+    {SettingsScreen::NOTIFY, Str::SET_NOTIFY},
+    {SettingsScreen::NOTIFY_TTS, Str::SET_NOTIFY_TTS},
     {-1, Str::SEC_SYSTEM},
     {SettingsScreen::DIM, Str::SET_DIM},
     {SettingsScreen::SCREEN_OFF, Str::SET_OFF},
@@ -195,6 +197,8 @@ void SettingsScreen::change(int item, int dir) {
     case WIFI_OFF:
       c.wifiOff = (uint8_t)((c.wifiOff + Settings::WIFI_OFF_COUNT + dir) % Settings::WIFI_OFF_COUNT);
       break;
+    case NOTIFY: c.notifySys = !c.notifySys; break;
+    case NOTIFY_TTS: c.notifyTts = !c.notifyTts; break;
     case LANG:
       // Live switch: the labels of this very page redraw in the new language (the
       // flash below forces one redraw).
@@ -287,6 +291,8 @@ void SettingsScreen::valueText(int item, char *out, int n) const {
     }
     // The language names stay in their own language ("Italiano", "English").
     case LANG: snprintf(out, n, "%s", T(c.lang ? Str::LANG_EN : Str::LANG_IT)); break;
+    case NOTIFY: snprintf(out, n, "%s", T(c.notifySys ? Str::ON : Str::OFF)); break;
+    case NOTIFY_TTS: snprintf(out, n, "%s", T(c.notifyTts ? Str::ON : Str::OFF)); break;
     default: out[0] = 0; break;
   }
 }

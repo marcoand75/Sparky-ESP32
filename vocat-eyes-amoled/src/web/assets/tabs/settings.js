@@ -107,6 +107,24 @@ export default App.register({
         </div>
       </section>
 
+      <section class="panel" id="asNotify">
+        <div class="panel-h"><span class="h-icon">${icon('assistant')}</span><h2>Notifiche</h2></div>
+        <div class="panel-b">
+          <div class="rows">
+            ${sw('notifySys', 'Messaggi di sistema', 'Wi-Fi, batteria, errori')}
+            ${sw('notifyTts', 'Voce delle notifiche', 'TTS dal server, se attivo')}
+          </div>
+          <div class="btns" style="margin-top:10px">
+            <label><input type="checkbox" class="chk" id="nmNet" value="1"> Rete</label>
+            <label><input type="checkbox" class="chk" id="nmPower" value="2"> Batteria</label>
+            <label><input type="checkbox" class="chk" id="nmError" value="4"> Errori</label>
+            <label><input type="checkbox" class="chk" id="nmInfo" value="8"> Info</label>
+            <button class="primary" id="btnNotifyTest">Invia prova</button>
+          </div>
+          <div class="msg" id="nmMsg"></div>
+        </div>
+      </section>
+
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('save')}</span><h2>Applicazione</h2></div>
         <div class="panel-b">
@@ -148,6 +166,13 @@ export default App.register({
       chk('statusPower', d.statusPower);
       chk('micAlways', d.micAlways);
       set('webLang', d.webLang);  // the page language (independent from the glass)
+      chk('notifySys', d.notifySys);
+      chk('notifyTts', d.notifyTts);
+      const m = (d.notifyMask === undefined || d.notifyMask === null) ? 15 : d.notifyMask;
+      if ($id('nmNet')) $id('nmNet').checked = !!(m & 1);
+      if ($id('nmPower')) $id('nmPower').checked = !!(m & 2);
+      if ($id('nmError')) $id('nmError').checked = !!(m & 4);
+      if ($id('nmInfo')) $id('nmInfo').checked = !!(m & 8);
     };
 
     try {
@@ -180,7 +205,28 @@ export default App.register({
       statusPower: $id('statusPower').checked,
       micAlways: $id('micAlways').checked,
       webLang: Number($id('webLang').value),
+      notifySys: $id('notifySys') ? $id('notifySys').checked : true,
+      notifyTts: $id('notifyTts') ? $id('notifyTts').checked : false,
+      notifyMask: ($id('nmNet') && $id('nmNet').checked ? 1 : 0) |
+                  ($id('nmPower') && $id('nmPower').checked ? 2 : 0) |
+                  ($id('nmError') && $id('nmError').checked ? 4 : 0) |
+                  ($id('nmInfo') && $id('nmInfo').checked ? 8 : 0),
     });
+
+    // A test message through the same door the system uses: it shows the balloon (and
+    // the voice, if the option is on and the server answers).
+    const nmMsg = $id('nmMsg');
+    if ($id('btnNotifyTest')) {
+      $id('btnNotifyTest').addEventListener('click', async () => {
+        if (nmMsg) { nmMsg.className = 'msg'; nmMsg.textContent = 'invio...'; }
+        try {
+          await App.post('/api/notify', { text: 'Notifica di prova dal web', tts: !!($id('notifyTts') && $id('notifyTts').checked) });
+          if (nmMsg) { nmMsg.className = 'msg ok'; nmMsg.textContent = 'inviata al vetro'; }
+        } catch (e) {
+          if (nmMsg) { nmMsg.className = 'msg err'; nmMsg.textContent = 'errore: ' + e.message; }
+        }
+      });
+    }
 
     $id('btnSave').addEventListener('click', async () => {
       msg.className = 'msg';

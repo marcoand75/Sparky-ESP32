@@ -2151,6 +2151,9 @@ static String settingsJson() {
   // The Wi-Fi radio timeout (minutes after the screen goes dark, 0 = never): the
   // connectivity page shows it and writes it back.
   doc["wifiOff"] = (int)s.wifiOff;
+  doc["notifySys"] = s.notifySys;
+  doc["notifyTts"] = s.notifyTts;
+  doc["notifyMask"] = (int)s.notifyMask;
   String out;
   serializeJson(doc, out);
   return out;

@@ -45,6 +45,7 @@ const Key kNum[] = {
     {"battRate", &Settings::battRate, nullptr},
     {"lang", &Settings::lang, nullptr},
     {"webLang", &Settings::webLang, nullptr},
+    {"notifyMask", &Settings::notifyMask, nullptr},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 
@@ -63,6 +64,8 @@ const Key kBool[] = {
     {"micAlways", nullptr, &Settings::micAlways},
     {"eco", nullptr, &Settings::eco},
     {"wifiSleep", nullptr, &Settings::wifiSleep},
+    {"notifySys", nullptr, &Settings::notifySys},
+    {"notifyTts", nullptr, &Settings::notifyTts},
 };
 const int kBoolCount = (int)(sizeof(kBool) / sizeof(kBool[0]));
 
@@ -153,6 +156,7 @@ void clampSettings(Settings &s) {
   s.wifiOff = (uint8_t)(s.wifiOff % Settings::WIFI_OFF_COUNT);
   s.lang = (uint8_t)(s.lang % 2);     // Lang::COUNT: Italiano / English
   s.webLang = (uint8_t)(s.webLang % 2);
+  s.notifyMask = (uint8_t)(s.notifyMask & 0x0F);
 }
 
 // ---- the four groups ------------------------------------------------------------------

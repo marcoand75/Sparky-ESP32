@@ -15,7 +15,11 @@
 
 #include <stdint.h>
 
+// The categories of a message: the system ones can be turned off per group.
+enum NotifyCat : uint8_t { CAT_NET = 0, CAT_POWER = 1, CAT_ERROR = 2, CAT_INFO = 3, CAT_USER = 4 };
+
 struct NotifierOpts {
+  uint8_t cat = CAT_USER;          // CAT_USER is not filtered by the system options
   bool tts = false;                // ask the server for the voice (WAV 24 kHz)
   const char *audioFile = nullptr; // WAV on the SD (absolute path)
   const char *audioUrl = nullptr;  // http(s) URL of a WAV
@@ -57,6 +61,7 @@ class Notifier {
   int cur_ = -1;          // the slot on the glass, -1 = none
   uint32_t endMs_ = 0;    // when the current message can retire (text + audio)
   uint32_t shown_ = 0;
+  uint32_t lastCatMs_[5] = {};  // anti-flood: one system message per category every 20 s
   uint32_t nextId_ = 1;
   volatile bool abortAudio_ = false;
   volatile int workerSlot_ = -1;  // the slot the worker is playing (-1 = idle)

@@ -52,6 +52,8 @@ enum class Str : uint16_t {
   SET_ECO,
   SET_WIFI_SLEEP,
   SET_WIFI_OFF,
+  SET_NOTIFY,
+  SET_NOTIFY_TTS,
   SET_ST_BATT,
   SET_ST_NET,
   SET_ST_ACT,

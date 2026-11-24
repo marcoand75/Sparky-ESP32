@@ -344,6 +344,11 @@ Per ogni modifica che tocca l'UI o un servizio:
   non risponde resta il solo testo (seriale: `notifier: tts base ...`).
 - `audioFile`/`audioUrl`/`audio` (base64): WAV; altri formati non sono decodificabili sul
   device (nessuna transcodifica on-the-fly).
+- Categorie: `notifyMask=0` azzera i messaggi di sistema; con `notifyMask=1` resta solo la
+  rete (`wifi off`/`wifi on` da console → `notifier: queued ...`). `notifyTts=true` chiede la
+  voce; se il server non risponde, il messaggio resta testuale.
+- Pannello web Impostazioni → Notifiche: toggle, categorie, “Invia prova”; la pagina API
+  ha i gruppi collassabili con esempi e pulsante Prova.
 
 ## 7.17 Wi-Fi: radio spenta per risparmio
 

@@ -317,7 +317,11 @@ testo, eventuale TTS/audio e priorità. Il vetro mostra il messaggio corrente ne
 fumetto (l'atto `Say`, che pagina i testi lunghi); l'audio è opzionale: TTS dal server
 (`/v1/audio/speech` del profilo attivo) o WAV da file/URL/base64. Un tocco (o
 `POST /api/notify/cancel`) annulla il corrente e la coda prosegue. I messaggi di
-sistema (Wi-Fi, batteria) passano di qui. Dettagli in **5-API-HTTP.md** e **9-Lingua.md**.
+sistema (Wi-Fi, batteria, errori) passano di qui, con **categorie** (rete, batteria, errori, info) e
+un anti-flood di 20 s per categoria. Le opzioni `notifySys` (attiva/disattiva i messaggi di
+sistema), `notifyMask` (quali categorie) e `notifyTts` (voce sì/no) sono in Settings → Sistema
+e nel web; se il TTS è attivo ma il server non risponde, resta il testo. Dettagli in
+**5-API-HTTP.md**.
 
 ## 1.13 Lingua
 

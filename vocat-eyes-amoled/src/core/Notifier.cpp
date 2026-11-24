@@ -10,6 +10,9 @@
 #include "../brain/Brain.h"
 #include "../audio/Player.h"
 #include "../face/Acts.h"
+#include "../ui/Settings.h"
+
+extern Settings settings;  // the one configuration (app/Config.cpp)
 
 namespace {
 
@@ -334,6 +337,15 @@ int Notifier::slotIndex(int id) const {
 
 int Notifier::post(const char *text, const NotifierOpts &o) {
   if (!started_ || !gPool || !text || !*text) return 0;
+  NotifierOpts opt = o;
+  if (opt.cat != CAT_USER) {
+    if (!settings.notifySys) return 0;
+    if (!(settings.notifyMask & (1u << opt.cat))) return 0;
+    uint32_t now = millis();
+    if ((uint32_t)(now - lastCatMs_[opt.cat]) < 20000) return 0;  // anti-flood
+    lastCatMs_[opt.cat] = now;
+    opt.tts = opt.tts && settings.notifyTts;  // the global voice option
+  }
   int slot = -1;
   for (int i = 0; i < kSlots; i++)
     if (gPool[i].state == FREE) { slot = i; break; }
@@ -344,15 +356,15 @@ int Notifier::post(const char *text, const NotifierOpts &o) {
   Slot &s = gPool[slot];
   s.id = nextId_++;
   s.state = QUEUED;
-  s.prio = o.priority ? 1 : 0;
-  s.flags = (uint8_t)((o.tts ? 1 : 0) | (o.audioFile ? 2 : 0) | (o.audioUrl ? 4 : 0) | (o.audioB64 ? 8 : 0));
+  s.prio = opt.priority ? 1 : 0;
+  s.flags = (uint8_t)((opt.tts ? 1 : 0) | (opt.audioFile ? 2 : 0) | (opt.audioUrl ? 4 : 0) | (opt.audioB64 ? 8 : 0));
   snprintf(s.text, sizeof(s.text), "%s", text);
   s.file[0] = 0;
   s.url[0] = 0;
   s.b64[0] = 0;
-  if (o.audioFile) snprintf(s.file, sizeof(s.file), "%s", o.audioFile);
-  if (o.audioUrl) snprintf(s.url, sizeof(s.url), "%s", o.audioUrl);
-  if (o.audioB64) snprintf(s.b64, sizeof(s.b64), "%s", o.audioB64);
+  if (opt.audioFile) snprintf(s.file, sizeof(s.file), "%s", opt.audioFile);
+  if (opt.audioUrl) snprintf(s.url, sizeof(s.url), "%s", opt.audioUrl);
+  if (opt.audioB64) snprintf(s.b64, sizeof(s.b64), "%s", opt.audioB64);
   // A high priority message goes right after the current one.
   int at = nOrder_;
   if (s.prio) {
