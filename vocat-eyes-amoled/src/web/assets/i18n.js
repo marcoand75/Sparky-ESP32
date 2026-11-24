@@ -147,6 +147,17 @@ const DICTS = {
     Prova: 'Try',
     'Copia come markdown': 'Copy as markdown',
     'Tutti gli endpoint del robot, con esempi e prova': 'Every endpoint of the robot, with examples and a try button',
+
+    // ---- mp3 page ------------------------------------------------------------------
+    Libreria: 'Library',
+    Riproduzione: 'Playback',
+    Play: 'Play',
+    Fermato: 'Stopped',
+    'in riproduzione': 'playing',
+    'in pausa': 'paused',
+    fermo: 'stopped',
+    Cartella: 'Folder',
+    'Nessun brano': 'No track',
     Usa: 'Use',
     Profili: 'Profiles',
     Profilo: 'Profile',

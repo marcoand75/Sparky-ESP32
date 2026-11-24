@@ -146,6 +146,11 @@ Start-Sleep 5
 (Invoke-RestMethod "http://192.168.100.79/api/app/music") | Select-Object state,track,index
 ```
 
+La pagina MP3 ha il **player in alto** (stato, progresso, volume) e sotto la **libreria** come
+track list (indice, nota, nome, dimensione, play; il brano in corso è evidenziato con l'equalizzatore).
+Il volume è quello del device; lo stato si aggiorna ogni 4 s mentre la pagina è aperta.
+```
+
 Atteso: `state=playing`, `track` = titolo ID3, `index` che avanza con `cmd=next`.
 La copertina segue la **selezione** (anche prima del play) e si aggiorna col cambio brano,
 anche in fullscreen. Se la canzone non ha copertina resta l'icona con titolo e spettro.
