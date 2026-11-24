@@ -5,6 +5,7 @@
 
 #include "WebService.h"
 #include "../core/I18n.h"
+#include "../core/Notifier.h"
 
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -1277,6 +1278,63 @@ static void handleApiWifiUse() {
 // It is streamed (the header first, then the rows), so it never sits in RAM as a
 // whole: the browser gets an image it can show as it is, and the device keeps its
 // 100 KB of internal heap.
+// ---- the notifier: the one door to the user ------------------------------------------
+// POST /api/notify {"text":"...", "tts":true, "audioFile":"/x.wav", "audioUrl":"http://...",
+// "audio":"<base64 wav>", "priority":1} -> {ok, id}
+// The text is shown in the balloon (paged), the voice/audio is played after it starts.
+static void handleApiNotifyPost() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["text"].is<const char *>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"text required\"}");
+    return;
+  }
+  String text = doc["text"].as<String>();
+  if (!text.length() || text.length() > 500) {
+    sendJson(400, "{\"ok\":false,\"error\":\"text too long\"}");
+    return;
+  }
+  NotifierOpts o;
+  o.tts = doc["tts"].is<bool>() ? doc["tts"].as<bool>() : false;
+  o.priority = doc["priority"].is<int>() ? (uint8_t)constrain(doc["priority"].as<int>(), 0, 1) : 0;
+  String file = doc["audioFile"] | "";
+  String url = doc["audioUrl"] | "";
+  String b64 = doc["audio"] | "";
+  if (b64.length() > 2000) {
+    sendJson(413, "{\"ok\":false,\"error\":\"audio too big (use audioFile or audioUrl)\"}");
+    return;
+  }
+  if (file.length()) o.audioFile = file.c_str();
+  if (url.length()) o.audioUrl = url.c_str();
+  if (b64.length()) o.audioB64 = b64.c_str();
+  int id = notifier.post(text.c_str(), o);
+  if (!id) {
+    sendJson(409, "{\"ok\":false,\"error\":\"queue full\"}");
+    return;
+  }
+  sendJson(200, String("{\"ok\":true,\"id\":") + id + "}");
+}
+
+static void handleApiNotifyGet() {
+  JsonDocument doc;
+  doc["active"] = notifier.active();
+  doc["current"] = notifier.currentText();
+  doc["queued"] = notifier.queued();
+  doc["shown"] = (uint32_t)notifier.shown();
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+static void handleApiNotifyCancel() {
+  notifier.cancel();
+  sendJson(200, "{\"ok\":true}");
+}
+
+static void handleApiNotifyClear() {
+  notifier.clear();
+  sendJson(200, "{\"ok\":true}");
+}
+
 static void handleApiScreenBmp() {
   NetActivity::wifi();
   if (!canvas.ready()) {
@@ -5461,6 +5519,10 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/wifi/saved", handleApiWifiSaved);
   server->on("/api/wifi/forget", HTTP_POST, handleApiWifiForget);
   server->on("/api/wifi/use", HTTP_POST, handleApiWifiUse);
+  server->on("/api/notify", HTTP_POST, handleApiNotifyPost);
+  server->on("/api/notify", HTTP_GET, handleApiNotifyGet);
+  server->on("/api/notify", HTTP_DELETE, handleApiNotifyClear);
+  server->on("/api/notify/cancel", HTTP_POST, handleApiNotifyCancel);
   // BLE: the stack on/off (the page's switch). POST only: a GET must never change
   // anything, otherwise a stray request (a probe, a prefetch, a reload) silently flips
   // the flag and the device reboots into BLE mode with the web server off.

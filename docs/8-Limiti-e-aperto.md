@@ -83,6 +83,11 @@ atomica in quel fallback.
 
 ## 8.2 Decisioni prese (e perché)
 
+**Notifier**: coda di 4 messaggi in PSRAM (zero heap), testo 512 caratteri, un solo punto di
+uscita. L'audio è WAV (PCM) da file/URL/base64 o TTS del server: **nessuna transcodifica
+on-the-fly** (manca il decoder per OGG/Opus/AAC); se il server TTS non è raggiungibile
+resta il testo. La coda non è persistente (persa al riavvio).
+
 **Radio Wi-Fi spenta col timeout**: mentre è spenta il device non è raggiungibile (web, assistente,
 news, NTP): lo sveglia solo il vetro (tasto, movimento, tocco 500 ms) o la console seriale.
 È il prezzo del risparmio: l'alternativa è il solo modem sleep (già attivo con `wifiSleep`), che

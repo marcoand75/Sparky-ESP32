@@ -335,7 +335,17 @@ Per ogni modifica che tocca l'UI o un servizio:
   `/control` a convertire). Un tap in pixel (es. `y=85`) finisce fuori lista e la pagina
   non reagisce: non è un bug della pagina.
 
-## 7.16 Wi-Fi: radio spenta per risparmio
+## 7.16 Il notificatore
+- `POST /api/notify {"text":"Ciao"}` → il fumetto mostra il testo; `GET /api/notify` dice
+  `active/current/queued`.
+- Due messaggi: il secondo resta in coda e parte da solo alla fine del primo.
+- `POST /api/notify/cancel` (o un tocco sul vetro) ferma audio e typing; la coda prosegue.
+- `{"text":"...","tts":true}`: la voce arriva dal server del profilo attivo; se il server
+  non risponde resta il solo testo (seriale: `notifier: tts base ...`).
+- `audioFile`/`audioUrl`/`audio` (base64): WAV; altri formati non sono decodificabili sul
+  device (nessuna transcodifica on-the-fly).
+
+## 7.17 Wi-Fi: radio spenta per risparmio
 
 - Settings → Rete → **WiFi off** (o il selettore nella scheda Connettività): 0 = mai.
 - Prova via console: `wifi timeout 1` (1 min), `screen off`, dopo ~60 s la seriale dice

@@ -309,7 +309,17 @@ realistica. Finché non ha imparato usa `BATTERY_CAPACITY_MAH` / `BATTERY_AVG_MA
 la stima viene limitata a 15 minuti: nella "ginocchia" della Li-ion ogni modello lineare
 è ottimista.
 
-## 1.12 Lingua
+## 1.12 Il notificatore (la porta verso l'utente)
+
+`Notifier` (src/core/Notifier.*) è l'unico punto di uscita verso l'utente: una coda fissa di
+4 messaggi in PSRAM (testo fino a 512 caratteri, ~4 KB totali, zero heap), ognuno con
+testo, eventuale TTS/audio e priorità. Il vetro mostra il messaggio corrente nel
+fumetto (l'atto `Say`, che pagina i testi lunghi); l'audio è opzionale: TTS dal server
+(`/v1/audio/speech` del profilo attivo) o WAV da file/URL/base64. Un tocco (o
+`POST /api/notify/cancel`) annulla il corrente e la coda prosegue. I messaggi di
+sistema (Wi-Fi, batteria) passano di qui. Dettagli in **5-API-HTTP.md** e **9-Lingua.md**.
+
+## 1.13 Lingua
 
 Due lingue indipendenti: il vetro (`settings.lang`) e la pagina (`settings.webLang`).
 Il vetro usa `T(Str)` da tabelle in flash, una per lingua (`src/core/lang/it.cpp`,
@@ -317,7 +327,7 @@ Il vetro usa `T(Str)` da tabelle in flash, una per lingua (`src/core/lang/it.cpp
 DOM e un `MutationObserver` per il contenuto ridisegnato. Dettagli, regole e ricetta per
 aggiungere una lingua in **9-Lingua.md**.
 
-## 1.13 Camera e stream (URL in configurazione)
+## 1.14 Camera e stream (URL in configurazione)
 
 `src/media/CameraStream.*` apre un flusso in un task proprio (12 KB): legge l'header, poi
 due strade — `multipart/x-mixed-replace` (MJPEG: cerca SOI/EOI frame per frame) oppure un
@@ -330,7 +340,7 @@ Gli URL stanno in `streams: [{name, url, user, pass}]` dentro `/streams.json`; l
 sul vetro. `WiFiClient`/`WiFiClientSecure` sono oggetti statici: costruirli sullo stack del
 task lo faceva traboccare (canary e riavvio del robot).
 
-## 1.14 Eco, sleep radio e stack del loop
+## 1.15 Eco, sleep radio e stack del loop
 
 - `eco`: il frame passa da 30 a 15 fps (`nextFrame += 2*FRAME_MS`). Il costo vero è il
   push e la retroilluminazione; metà push è metà traffico SPI e metà CPU per l'animazione.
@@ -340,7 +350,7 @@ task lo faceva traboccare (canary e riavvio del robot).
   ridefinisce a 16 KB. Con gli 8 KB di default la catena status bar + disegno pagina faceva
   scattare il canary ~1 s dopo il boot (`Stack canary watchpoint triggered (loopTask)`).
 
-## 1.15 L'emulatore Game Boy
+## 1.16 L'emulatore Game Boy
 
 `GbcScreen` (`src/ui/GbcScreen.*`) incorpora Peanut-GB e non usa un task separato:
 l'emulatore viene aggiornato e disegnato nel loop, con le ROM e i buffer in PSRAM.
@@ -384,7 +394,7 @@ renderizzata dentro il loop dell'emulatore.
   un offset DC). Ci sono inoltre guard di divisione per zero sul length counter e di
   indice sui registri NR50/NR51.
 
-## 1.16 Il percorso di un tocco
+## 1.17 Il percorso di un tocco
 
 ```
 CST816S Up / fingers=0 / watchdog 5 s

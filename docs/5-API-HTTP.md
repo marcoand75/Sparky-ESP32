@@ -176,6 +176,10 @@ validazione era in pixel e la metà alta del vetro non era iniettabile.
 | `/api/wifi/connect` | POST | connette a una rete e salva la coppia SSID/password |
 | `/api/wifi/forget` | POST | rimuove una rete salvata (`?i=<indice>`) |
 | `/api/wifi/use` | POST | connette una rete già salvata (`?ssid=NAME`): la password non lascia il device; 404 se non è in elenco |
+| `/api/notify` | POST | notifica all'utente: `{text, tts?, audioFile?, audioUrl?, audio?(base64), priority?}` → `{ok, id}`; 409 se la coda è piena |
+| `/api/notify` | GET | `{active, current, queued, shown}` |
+| `/api/notify/cancel` | POST | annulla il messaggio sul vetro (audio e typing si fermano), la coda prosegue |
+| `/api/notify` | DELETE | svuota tutto |
 | `/api/news` | GET/POST | articoli correnti / richiesta di aggiornamento |
 | `/api/news/sources` | GET/POST | elenco e salvataggio dei feed in `/feeds.json` |
 | `/api/streams` | GET | stream configurati, senza password |

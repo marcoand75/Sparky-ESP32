@@ -18,6 +18,7 @@
 #include "BuildVersion.h"
 #include "core/Canvas.h"
 #include "core/I18n.h"
+#include "core/Notifier.h"
 #include "face/FaceEngine.h"
 #include "hw/AmoledLcd.h"
 #include "hw/Touch.h"
@@ -1728,6 +1729,7 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   // The ring of the player is the only way sound comes out: if the allocation fails,
   // NOTHING plays (voice, music, chirps) and it must be visible at boot.
   if (!player.begin(&audio, &codec)) Serial.println("player: ring allocation FAILED (no sound at all)");
+  notifier.begin(&player, &brain);  // the one door to the user (queue + balloon + audio)
 #if GAMEBOY_ENABLE
   // The Game Boy APU feeds the same Player queue as the voice and the music:
   // one I2S writer, one PA state, no races between two tasks.
@@ -2059,6 +2061,37 @@ void loop() {
       Serial.println("screen: waking hold released (no page saw it)");
     } else if (hadGesture) {
       Serial.println("screen: waking hold gesture swallowed");
+    }
+  }
+
+  // A touch cancels the message on the glass: the audio and the typing stop, the
+  // queue goes on with the next one.
+  if (notifier.active() && (s.gesture == G_TAP || s.gesture == G_STROKE)) {
+    notifier.cancel();
+    s.gesture = G_NONE;
+    s.touching = false;
+  }
+  // The notifier retires the finished messages and puts the next one on the glass.
+  notifier.poll(now);
+  // System messages through the same door: the Wi-Fi link and the battery.
+  {
+    static NetState lastNet = NetState::IDLE;
+    static bool lastLow = false, lastCharge = false;
+    NetState ns = Net::state();
+    if (ns != lastNet) {
+      if (ns == NetState::CONNECTED) {
+        String m = String("Wi-Fi: ") + Net::ssid();
+        notifier.post(m.c_str());
+      } else if (ns == NetState::FAILED) {
+        notifier.post("Wi-Fi perso");
+      }
+      lastNet = ns;
+    }
+    if (s.battery.valid) {
+      if (s.battery.low && !lastLow) notifier.post("Batteria scarica");
+      if (s.battery.charging && !lastCharge) notifier.post("In carica");
+      lastLow = s.battery.low;
+      lastCharge = s.battery.charging;
     }
   }
 

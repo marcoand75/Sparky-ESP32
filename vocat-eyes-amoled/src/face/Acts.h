@@ -18,8 +18,9 @@
 namespace Acts {
 // How long a character takes to appear in the Say balloon (seconds).
 constexpr float SAY_CHAR_SEC = 0.06f;
-// The balloon is full at this point: the text is copied, up to 200 characters.
-constexpr int SAY_TEXT_MAX = 200;
+// The balloon is full at this point: the text is copied, up to 512 characters (the
+// notifier pages a long message, the chat does the same).
+constexpr int SAY_TEXT_MAX = 512;
 // The longest row of the balloon (the font is at most 3 px dots) and the rows of the
 // longest text.
 constexpr int SAY_LINE_MAX = 24;
