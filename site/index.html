@@ -55,11 +55,11 @@
     <h2 data-i18n="stats.title">Numeri del progetto</h2>
     <p class="sub" data-i18n="stats.sub">Statistiche nerd del repository (contatori animati).</p>
     <div class="stats">
-      <div class="stat"><b data-count="205">0</b><span>commit</span></div>
-      <div class="stat"><b data-count="266">0</b><span>file</span></div>
-      <div class="stat"><b data-count="46821" data-div="1000" data-suffix="k">0</b><span>linee di codice</span></div>
-      <div class="stat"><b data-count="178">0</b><span>file sorgente</span></div>
-      <div class="stat"><b data-count="29">0</b><span>file web</span></div>
+      <div class="stat"><b data-count="205" data-key="commits">0</b><span>commit</span></div>
+      <div class="stat"><b data-count="266" data-key="files">0</b><span>file</span></div>
+      <div class="stat"><b data-count="46821" data-key="loc" data-div="1000" data-suffix="k">0</b><span>linee di codice</span></div>
+      <div class="stat"><b data-count="178" data-key="srcFiles">0</b><span>file sorgente</span></div>
+      <div class="stat"><b data-count="29" data-key="webFiles">0</b><span>file web</span></div>
       <div class="stat"><b data-count="87" data-suffix="+">0</b><span>endpoint API</span></div>
     </div>
   </section>
@@ -74,10 +74,25 @@
 
   <section id="device">
     <h2 data-i18n="area.device">Device — il viso e le animazioni</h2>
-    <p class="sub"><span class="it">Il robot sul vetro AMOLED 368×448. Frame catturati dall'emulatore; le app del dispositivo (assistente, galleria, scanner BLE) sono descritte nella pagina tecnica.</span><span class="en">The robot on the 368×448 AMOLED. Frames captured from the emulator; the device apps (assistant, gallery, BLE scanner) are described in the technical page.</span></p>
+    <p class="sub"><span class="it">Il robot sul vetro AMOLED 368×448. Frame reali del display catturati dall'emulatore (che esegue il firmware). Sotto: UI, app e animazioni.</span><span class="en">The robot on the 368×448 AMOLED. Real display frames captured from the emulator (which runs the firmware). Below: UI, apps and animations.</span></p>
     <div class="gallery">
       <figure class="shot"><img src="img/device-board.webp" alt="board"><figcaption><b>Schema / board</b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8.</span></figcaption></figure>
     </div>
+
+    <div class="area"><h3>UI su device</h3><div class="gallery">
+      <figure class="shot"><img src="img/dev-home.png" alt="home"><figcaption><b>Home / Launcher</b> — <span class="it">menu app del robot.</span><span class="en">robot app menu.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-say.png" alt="say"><figcaption><b>Fumetto + voce</b> — <span class="it">notifica con testo e TTS.</span><span class="en">notification with text and TTS.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-act.png" alt="act"><figcaption><b>Atto / animazione</b> — <span class="it">espressione sul vetro.</span><span class="en">expression on the glass.</span></figcaption></figure>
+    </div></div>
+
+    <div class="area"><h3>App del dispositivo</h3><div class="grid g3">
+      <div class="card"><h3>Launcher</h3><p><span class="it">Menu iniziale con le app; tap per aprire, swipe per scorrere.</span><span class="en">Home menu with the apps; tap to open, swipe to scroll.</span></p></div>
+      <div class="card"><h3>Assistente</h3><p><span class="it">Schermata vocale: stato, chiave, rete; push-to-talk.</span><span class="en">Voice screen: status, key, network; push-to-talk.</span></p></div>
+      <div class="card"><h3>Galleria</h3><p><span class="it">Foto da SD con anteprima.</span><span class="en">Photos from SD with preview.</span></p></div>
+      <div class="card"><h3>Musica</h3><p><span class="it">Player MP3 da SD.</span><span class="en">MP3 player from SD.</span></p></div>
+      <div class="card"><h3>BLE Scanner</h3><p><span class="it">Scansione dispositivi BLE e servizi.</span><span class="en">BLE devices scan and services.</span></p></div>
+      <div class="card"><h3>Info / Stato</h3><p><span class="it">Sistema, rete, pila, metriche.</span><span class="en">System, network, battery, metrics.</span></p></div>
+    </div></div>
   </section>
 
   <section id="webpage">
@@ -125,6 +140,9 @@
       <div class="card">
         <h3 data-i18n="emu.run">Avvia l'emulatore</h3>
         <p><span class="it">Esegui <code>sparky-amoled/emulator/robot_emu.exe</code>. Comandi: <code>1-9</code> facce, <code>0</code> atti, <code>H</code> hola, <code>Y</code>/<code>U</code> sì/no, <code>A</code> auto, <code>V</code> talk. Click sullo schermo = tap.</span><span class="en">Run <code>sparky-amoled/emulator/robot_emu.exe</code>. Keys: <code>1-9</code> faces, <code>0</code> acts, <code>H</code> hola, <code>Y</code>/<code>U</code> yes/no, <code>A</code> auto, <code>V</code> talk. Click the screen = tap.</span></p>
+        <p style="margin-top:10px"><span class="it">Cattura schermo (modalità script):</span><span class="en">Screen capture (script mode):</span></p>
+        <pre class="ex">robot_emu.exe --script "1:shot=site/img/dev-home.png; 2:tap=184,224; 3:shot=site/img/dev-act.png; 5:quit"</pre>
+        <p style="margin-top:10px"><a href="UPDATE.md" target="_blank">UPDATE.md</a> — <span class="it">guida completa per aggiornare il sito.</span><span class="en">full guide to update the site.</span></p>
       </div>
     </div>
   </section>
@@ -171,6 +189,15 @@ flowchart LR
   <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
 </div></footer>
 
+<script src="stats.js"></script>
+<script>
+  if (window.SITE_STATS) {
+    document.querySelectorAll('[data-key]').forEach((el) => {
+      const v = window.SITE_STATS[el.dataset.key];
+      if (v != null) el.dataset.count = v;
+    });
+  }
+</script>
 <script src="i18n.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
