@@ -1,8 +1,8 @@
-# Regenera le statistiche del sito (site/stats.js) e stampa le istruzioni per gli screenshot.
+# Regenera le statistiche del sito (site/assets/stats.js) e stampa le istruzioni.
 # Uso:  pwsh tools/site_update.ps1
-#   - conta commit, file, righe di codice (src/web) e scrive site/stats.js
-#   - l'homepage legge stats.js e aggiorna i contatori (data-key)
-#   - per gli screenshot device: vedi site/UPDATE.md (emulatore --script con shot=/tap=)
+#   - conta commit, file, righe di codice (src/web) e scrive site/assets/stats.js
+#   - ogni pagina legge stats.js e aggiorna i contatori (data-key)
+#   - per gli screenshot device: vedi site/UPDATE.md e site/SITE_GOVERNANCE.md
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot   # repo root (tools/..)
 Set-Location $root
@@ -27,8 +27,9 @@ window.SITE_STATS = {
   locWeb: $locWeb
 };
 "@
-Set-Content -Path "site/stats.js" -Value $stats -Encoding UTF8
-Write-Host "site/stats.js aggiornato: commits=$commits files=$files loc=$($locSrc+$locWeb)"
+Set-Content -Path "site/assets/stats.js" -Value $stats -Encoding UTF8
+Write-Host "site/assets/stats.js aggiornato: commits=$commits files=$files loc=$($locSrc+$locWeb)"
 Write-Host ""
-Write-Host "Screenshot device (emulatore):  vedi site/UPDATE.md"
+Write-Host "Screenshot device (emulatore/dispositivo):  vedi site/UPDATE.md"
 Write-Host "  robot_emu.exe --script `"1:shot=site/img/dev-home.png; 2:tap=184,224; 3:shot=site/img/dev-act.png; 5:quit`""
+Write-Host "  oppure tools/device_capture.ps1 (dispositivo fisico via API)"

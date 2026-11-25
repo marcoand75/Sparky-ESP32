@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparky-ESP32 — Webpage</title>
+<meta name="description" content="Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top" id="site-header"></header>
+
+<main class="wrap">
+  <section class="hero reveal">
+    <div>
+      <h1>Webpage<span class="accent">-UI</span></h1>
+      <p class="lead">
+        <span class="it">Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.</span>
+        <span class="en">Every tab and sub-tab of the web UI served by the robot, with real screenshots and function description.</span>
+      </p>
+      <div class="cta">
+        <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
+        <a class="btn ghost" href="api.html"><span data-i18n="nav.api">API</span></a>
+      </div>
+    </div>
+  </section>
+
+  <p class="sub reveal"><span class="it">L'interfaccia web è organizzata per aree: <b>Dispositivo</b>, <b>Robot</b>, <b>Media</b> e <b>Sistema</b>. I dati sensibili (IP, SSID, MAC) sono mascherati in ogni screenshot.</span><span class="en">The web UI is organized by areas: <b>Device</b>, <b>Robot</b>, <b>Media</b> and <b>System</b>. Sensitive data (IP, SSID, MAC) is masked in every screenshot.</span></p>
+
+  <!-- ===== GROUP: Dispositivo ===== -->
+  <section id="grp-device" class="reveal">
+    <h2><span class="it">Dispositivo</span><span class="en">Device</span></h2>
+    <div class="grid g3">
+      <figure class="shot">
+        <img src="img/web-info.png" alt="Info">
+        <figcaption><b>Info</b> — <span class="it">dispositivo: uptime, heap, RSSI, IP, SD, IMU, ora, lingue.</span><span class="en">device: uptime, heap, RSSI, IP, SD, IMU, time, languages.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-statistiche.png" alt="Statistiche">
+        <figcaption><b>Statistiche</b> — <span class="it">sommario metriche, dettagli top, eventi recenti.</span><span class="en">metrics summary, top details, recent events.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-brain.png" alt="Brain">
+        <figcaption><b>Brain</b> — <span class="it">stati, mood, atti e rete delle espressioni.</span><span class="en">states, mood, acts and expression graph.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-impostazioni-interfaccia.png" alt="Impostazioni interfaccia">
+        <figcaption><b>Impostazioni · Interfaccia</b> — <span class="it">tema, lingua web, luminosità.</span><span class="en">settings · interface: theme, web language, brightness.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-impostazioni-voce.png" alt="Impostazioni voce">
+        <figcaption><b>Impostazioni · Voce</b> — <span class="it">volume, PTT, TTS.</span><span class="en">settings · voice: volume, PTT, TTS.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-impostazioni-risparmio.png" alt="Impostazioni risparmio">
+        <figcaption><b>Impostazioni · Risparmio</b> — <span class="it">idle dim, spegnimento schermo, Wi-Fi off.</span><span class="en">settings · power saving: idle dim, screen off, Wi-Fi off.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-impostazioni-notifiche.png" alt="Impostazioni notifiche">
+        <figcaption><b>Impostazioni · Notifiche</b> — <span class="it">categorie, priorità, anti-flood.</span><span class="en">settings · notifications: categories, priority, anti-flood.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-impostazioni-connettivita.png" alt="Impostazioni connettività">
+        <figcaption><b>Impostazioni · Connettività</b> — <span class="it">reti Wi-Fi salvate, scansione, connessione.</span><span class="en">settings · connectivity: saved Wi-Fi, scan, connect.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===== GROUP: Robot ===== -->
+  <section id="grp-robot" class="reveal">
+    <h2><span class="it">Robot</span><span class="en">Robot</span></h2>
+    <div class="grid g3">
+      <figure class="shot">
+        <img src="img/web-conversazione-chat.png" alt="Chat">
+        <figcaption><b>Conversazione · Chat</b> — <span class="it">chat con l'assistente attivo.</span><span class="en">conversation · chat with the active assistant.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-conversazione-assistente.png" alt="Assistente">
+        <figcaption><b>Conversazione · Assistente</b> — <span class="it">configurazione Gemini / profili alternativi.</span><span class="en">conversation · assistant: Gemini / alternative profiles.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-conversazione-notifiche.png" alt="Notifiche">
+        <figcaption><b>Conversazione · Notifiche</b> — <span class="it">fumetto, TTS, risposte sì/no.</span><span class="en">conversation · notifications: balloon, TTS, yes/no answers.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-news.png" alt="News">
+        <figcaption><b>News</b> — <span class="it">lettore feed notizie (sorgenti RSS/Atom).</span><span class="en">news: RSS/Atom feed reader.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===== GROUP: Media ===== -->
+  <section id="grp-media" class="reveal">
+    <h2><span class="it">Media</span><span class="en">Media</span></h2>
+    <div class="grid g3">
+      <figure class="shot">
+        <img src="img/web-media-mp3.png" alt="MP3">
+        <figcaption><b>Media · MP3</b> — <span class="it">player MP3 da SD (play/stop, volume).</span><span class="en">media · MP3: MP3 player from SD (play/stop, volume).</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-media-audio.png" alt="Audio">
+        <figcaption><b>Media · Audio</b> — <span class="it">clip audio caricate e riproduzione.</span><span class="en">media · audio: uploaded audio clips and playback.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-streaming-telecamere.png" alt="Telecamere">
+        <figcaption><b>Streaming · Telecamere</b> — <span class="it">stream MJPEG delle telecamere.</span><span class="en">streaming · cameras: MJPEG camera streams.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-streaming-video-live.png" alt="Video Live">
+        <figcaption><b>Streaming · Video Live</b> — <span class="it">video live in diretta.</span><span class="en">streaming · live video.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-streaming-controllo.png" alt="Controllo">
+        <figcaption><b>Streaming · Controllo</b> — <span class="it">controllo remoto del vetro (tasti e tap).</span><span class="en">streaming · control: remote control of the glass (keys and taps).</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===== GROUP: Sistema ===== -->
+  <section id="grp-system" class="reveal">
+    <h2><span class="it">Sistema</span><span class="en">System</span></h2>
+    <div class="grid g3">
+      <figure class="shot">
+        <img src="img/web-file.png" alt="File">
+        <figcaption><b>File</b> — <span class="it">elenco, upload, download, elimina file sulla SD.</span><span class="en">files: list, upload, download, delete files on SD.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-informazioni.png" alt="Informazioni">
+        <figcaption><b>Informazioni</b> — <span class="it">sistema, versione, build, dettagli board.</span><span class="en">about: system, version, build, board details.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/web-api.png" alt="API">
+        <figcaption><b>API</b> — <span class="it">tutti gli endpoint con esempi e pulsante "Prova".</span><span class="en">API: all endpoints with examples and "Try" button.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <div class="note reveal">
+    <strong><span class="it">Struttura della web UI:</span><span class="en">Web UI structure:</span></strong>
+    <span class="it">Un'icona-rail a sinistra, barra superiore con livello volume/luminosità/MP3 e stato connessione, e pannelli a scorrimento. Alcuni tab sono "host" con sottotab a segmento (Media = MP3 + Audio; Conversazione = Chat + Assistente + Notifiche; Streaming = Telecamere + Video Live + Controllo) per mantenere la rail corta.</span>
+    <span class="en">Icon rail on the left, top bar with volume/brightness/MP3 levels and connection status, and scrollable panels. Some tabs are "hosts" with segmented sub-tabs (Media = MP3 + Audio; Conversation = Chat + Assistant + Notifications; Streaming = Cameras + Live Video + Control) to keep the rail short.</span>
+  </div>
+</main>
+
+<footer>
+  <div class="row wrap">
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+  </div>
+</footer>
+
+<script src="assets/stats.js"></script>
+<script src="assets/i18n.js" type="module"></script>
+<script src="assets/site.js" type="module"></script>
+</body>
+</html>

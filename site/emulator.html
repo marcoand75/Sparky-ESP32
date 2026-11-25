@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparky-ESP32 — Emulatore</title>
+<meta name="description" content="robot_emu.exe: emulatore Windows del firmware che riproduce viso e atti sul display 368×448. Come avviarlo e catturare schermate.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top" id="site-header"></header>
+
+<main class="wrap">
+  <section class="hero reveal">
+    <div>
+      <h1>Emulatore<span class="accent">-robot_emu.exe</span></h1>
+      <p class="lead">
+        <span class="it">L'emulatore Windows esegue il firmware e supporta una modalità script per catturare il display 368×448.</span>
+        <span class="en">The Windows emulator runs the firmware and supports a script mode to capture the 368×448 display.</span>
+      </p>
+      <div class="cta">
+        <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
+        <a class="btn ghost" href="device.html"><span data-i18n="nav.device">Device</span></a>
+      </div>
+    </div>
+  </section>
+
+  <p class="sub reveal"><span class="it">L'emulatore Windows esegue il firmware e supporta una modalità script per catturare il display. È ancora in sviluppo (non tutte le app sono emulate).</span><span class="en">The Windows emulator runs the firmware and supports a script mode to capture the display. Still in development (not all apps are emulated).</span></p>
+
+  <section id="run" class="reveal">
+    <div class="panel">
+      <div class="panel-h"><span class="h-icon">▶️</span><h2>Avvia l'emulatore</h2></div>
+      <div class="panel-b">
+        <p><span class="it">Esegui <code>sparky-amoled/emulator/robot_emu.exe</code>.</span><span class="en">Run <code>sparky-amoled/emulator/robot_emu.exe</code>.</span></p>
+        <div class="rows">
+          <div class="row">
+            <span class="r-label">Tasti (modalità interattiva)</span>
+            <span class="r-value"><b>1-9</b> facce · <b>0</b> atto casuale · <b>TAB</b> avanti · <b>[</b> <b>]</b> atto · <b>H</b> hola · <b>Y</b>/<b>U</b> sì/no · <b>A</b> auto · <b>V</b> talk · <b>S</b> bang · <b>W</b> wake word</span>
+          </div>
+          <div class="row">
+            <span class="r-label">Interazione</span>
+            <span class="r-value">Click sullo schermo = tap · drag = pet · hold = clock · click ring = talk</span>
+          </div>
+          <div class="row">
+            <span class="r-label">Tasti laterali</span>
+            <span class="r-value"><b>B</b> BOOT · <b>N</b> PWR · (Shift = lungo)</span>
+          </div>
+          <div class="row">
+            <span class="r-label">Altri</span>
+            <span class="r-value"><b>I</b> clock · <b>C</b> caricatore · <b>Q</b> stati · <b>R</b> record · <b>P</b> shot · <b>F</b> veloce · <b>ENTER</b> pausa</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <section id="capture" class="reveal">
+    <div class="panel">
+      <div class="panel-h"><span class="h-icon">📸</span><h2>Cattura schermo (modalità script)</h2></div>
+      <div class="panel-b">
+        <p><span class="it">Usa <code>--script</code> con passi <code>tempo:comando=valore</code> separati da <code>;</code>. I comandi sono: <code>expr</code>, <code>act</code>, <code>say</code>, <code>tap=x,y</code>, <code>stroke</code>, <code>hold</code>, <code>shot=&lt;path&gt;</code>, <code>record</code>, <code>quit</code>. I <code>tap</code> usano coordinate pixel del display 368×448.</span><span class="en">Use <code>--script</code> with steps <code>time:command=value</code> separated by <code>;</code>. Commands are: <code>expr</code>, <code>act</code>, <code>say</code>, <code>tap=x,y</code>, <code>stroke</code>, <code>hold</code>, <code>shot=&lt;path&gt;</code>, <code>record</code>, <code>quit</code>. <code>tap</code> uses 368×448 display pixels.</span></p>
+        <pre class="ex reveal">robot_emu.exe --script "1:shot=site/img/dev-home.png; 2:tap=184,224; 3:shot=site/img/dev-act.png; 5:quit"</pre>
+        <p class="small reveal"><span class="it">Esempio: esprimi "Happy" al secondo 2, salva lo schermo, tocca alle coordinate 90,160, salva di nuovo ed esci al secondo 5.</span><span class="en">Example: express "Happy" at second 2, save the screen, tap at 90,160, save again and quit at second 5.</span></p>
+      </div>
+    </section>
+  </section>
+
+  <section id="note" class="reveal">
+    <div class="note">
+      <strong><span class="it">Stato:</span><span class="en">Status:</span></strong>
+      <span class="it">L'emulatore non emula ancora tutte le app (WIP). Le schermate definitive delle app si prendono dal dispositivo fisico via API (vedi <code>tools/device_capture.ps1</code>).</span>
+      <span class="en">The emulator does not yet emulate all apps (WIP). Definitive app screenshots are taken from the physical device via API (see <code>tools/device_capture.ps1</code>).</span>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="row wrap">
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+  </div>
+</footer>
+
+<script src="assets/stats.js"></script>
+<script src="assets/i18n.js" type="module"></script>
+<script src="assets/site.js" type="module"></script>
+</body>
+</html>

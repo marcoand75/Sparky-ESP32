@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparky-ESP32 — Device</title>
+<meta name="content" content="Tutte le schermate del dispositivo: viso, animazioni (atti) e ogni app del menu, catturate dal display 368×448.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top" id="site-header"></header>
+
+<main class="wrap">
+  <section class="hero reveal">
+    <div>
+      <h1>Device<span class="accent">-schermate</span></h1>
+      <p class="lead">
+        <span class="it">Display AMOLED 368×448. Schermate reali catturate dal dispositivo e dall'emulatore (che esegue il firmware). IP, SSID e MAC sono mascherati.</span>
+        <span class="en">368×448 AMOLED display. Real screenshots captured from the device and the emulator (which runs the firmware). IP, SSID and MAC are masked.</span>
+      </p>
+      <div class="cta">
+        <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
+        <a class="btn ghost" href="tech.html"><span data-i18n="nav.tech">Tecnico</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== APPS ===== -->
+  <section id="apps" class="reveal">
+    <h2><span class="it">App del dispositivo</span><span class="en">Device apps</span></h2>
+    <p class="sub"><span class="it">Il menu del robot contiene le app seguenti. Ciascuna è apribile dalla web UI (<code>POST /api/app/&lt;id&gt;?cmd=open</code>) e ha una schermata dedicata sul vetro.</span><span class="en">The robot menu contains the following apps. Each can be opened from the web UI (<code>POST /api/app/&lt;id&gt;?cmd=open</code>) and has a dedicated screen on the glass.</span></p>
+    <div class="gallery g4">
+      <figure class="shot reveal">
+        <img src="img/dev-launcher.png" alt="Launcher">
+        <figcaption><b>Launcher</b> — <span class="it">menu app; tap apre, swipe scorre.</span><span class="en">app menu; tap to open, swipe to scroll.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-music.png" alt="Musica">
+        <figcaption><b>Musica</b> — <span class="it">player MP3 da SD.</span><span class="en">MP3 player from SD.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-gallery.png" alt="Galleria">
+        <figcaption><b>Galleria</b> — <span class="it">foto da SD con anteprima.</span><span class="en">photos from SD with preview.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-gbc.png" alt="Game Boy">
+        <figcaption><b>Game Boy</b> — <span class="it">emulatore GB/GBC integrato.</span><span class="en">integrated GB/GBC emulator.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-news.png" alt="News">
+        <figcaption><b>News</b> — <span class="it">lettore feed notizie.</span><span class="en">news feed reader.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-stream.png" alt="Streaming">
+        <figcaption><b>Streaming</b> — <span class="it">telecamere e video live.</span><span class="en">cameras and live video.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-info.png" alt="Info">
+        <figcaption><b>Info / Stato</b> — <span class="it">sistema, rete, batteria, uptime (IP/SSID/MAC mascherati).</span><span class="en">system, network, battery, uptime (IP/SSID/MAC masked).</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-settings.png" alt="Impostazioni">
+        <figcaption><b>Impostazioni</b> — <span class="it">volume, luminosità, suoni, PTT.</span><span class="en">volume, brightness, sounds, PTT.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-assistant.png" alt="Assistente">
+        <figcaption><b>Assistente AI</b> — <span class="it">stato, voce, API, modello attivo.</span><span class="en">status, voice, API, active model.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-diag.png" alt="Diagnostica">
+        <figcaption><b>Diagnostica</b> — <span class="it">verifica globale: display, tocco, microfono, codec.</span><span class="en">global check: display, touch, mic, codec.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-bruce.png" alt="Strumenti di rete">
+        <figcaption><b>Strumenti di rete</b> — <span class="it">BLE scanner e tool di rete (stile Bruce).</span><span class="en">BLE scanner and network tools.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-ble.png" alt="BLE">
+        <figcaption><b>BLE Scanner</b> — <span class="it">scansione dispositivi BLE e servizi.</span><span class="en">BLE devices scan and services.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/dev-wifi.png" alt="Wi-Fi">
+        <figcaption><b>Wi-Fi</b> — <span class="it">reti, scansione, connessione (SSID mascherato).</span><span class="en">networks, scan, connect (SSID masked).</span></figcaption>
+      </figure>
+    </div>
+    <div class="note reveal">
+      <strong><span class="it">Nota:</span><span class="en">Note:</span></strong>
+      <span class="it">Le app <b>BLE Scanner</b> e <b>Wi-Fi</b> sono nascoste dal launcher ma apribili via API. <b>Info</b> mostra IP e SSID reali sul dispositivo: i valori sono stati oscurati nelle immagini pubblicate.</span>
+      <span class="en">The <b>BLE Scanner</b> and <b>Wi-Fi</b> apps are hidden from the launcher but openable via API. <b>Info</b> shows real IP and SSID on the device: values are masked in the published images.</span>
+    </div>
+  </section>
+
+  <!-- ===== FACE ===== -->
+  <section id="face" class="reveal">
+    <h2><span class="it">Viso e animazioni</span><span class="en">Face and animations</span></h2>
+    <p class="sub"><span class="it">Il viso animato sul display AMOLED, con espressioni, mood e atti. Catturato dall'emulatore che esegue il firmware.</span><span class="en">Animated face on the AMOLED display, with expressions, mood and acts. Captured from the emulator running the firmware.</span></p>
+    <div class="gallery g2">
+      <figure class="shot reveal">
+        <img src="img/device-face.png" alt="viso">
+        <figcaption><b>robot_emu.exe</b> — <span class="it">viso animato 368×448 dall'emulatore del firmware.</span><span class="en">animated face 368×448 from the firmware emulator.</span></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <img src="img/device-board.webp" alt="board">
+        <figcaption><b>Schema / board</b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="row wrap">
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+  </div>
+</footer>
+
+<script src="assets/stats.js"></script>
+<script src="assets/i18n.js" type="module"></script>
+<script src="assets/site.js" type="module"></script>
+</body>
+</html>

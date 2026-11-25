@@ -3,48 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Technical</title>
-<meta name="description" content="Come funziona Sparky-ESP32: architettura, loop, Brain, Face, Notifier, gestione assistenti, Wi-Fi/risparmio, API e flussi.">
-<link rel="stylesheet" href="style.css">
+<title>Sparky-ESP32 — Tecnico</title>
+<meta name="description" content="Architettura, loop, Brain, Face, Notifier, gestione assistenti, Wi-Fi/risparmio, API e flussi del robot Sparky-ESP32.">
+<link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="top">
-  <nav class="nav wrap">
-    <span class="brand"><span class="dot"></span>Sparky-ESP32</span>
-    <a href="index.html" data-i18n="nav.device">Device</a>
-    <a href="index.html#webpage" data-i18n="nav.web">Webpage</a>
-    <a href="index.html#emulator" data-i18n="nav.emu">Emulatore</a>
-    <a href="tech.html" data-i18n="nav.tech">Tecnico</a>
-    <button class="lang-btn" id="langBtn">EN</button>
-  </nav>
-</header>
+<header class="top" id="site-header"></header>
 
-<main class="wrap tech">
-  <section class="hero" style="grid-template-columns:1fr">
-    <div>
-      <h1 data-i18n="tech.title">Come funziona</h1>
-      <p class="lead" data-i18n="tech.sub">Architettura, logica, Brain, gestione assistenti e flussi.</p>
-    </div>
-  </section>
-
-  <div class="tech-layout">
-    <nav class="toc">
-      <a href="#arch">Architettura</a>
-      <a href="#loop">Loop &amp; timing</a>
-      <a href="#brain">Brain</a>
-      <a href="#face">Face &amp; atti</a>
-      <a href="#notifier">Notifier</a>
-      <a href="#assistants">Assistenti</a>
-      <a href="#power">Wi-Fi &amp; risparmio</a>
-      <a href="#api">API</a>
-      <a href="#flows">Flussi</a>
+<main class="wrap tech-layout reveal">
+  <!-- ===== TOC ===== -->
+  <aside class="toc sticky-toc reveal" style="position:sticky;top:70px;align-self:start">
+    <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:0.12em;color:var(--accent-2);margin:0 0 10px">Contenuti</h3>
+    <nav style="font-size:13.5px">
+      <a href="#arch" class="toc-link">Architettura</a>
+      <a href="#loop" class="toc-link">Loop &amp; timing</a>
+      <a href="#brain" class="toc-link">Brain</a>
+      <a href="#face" class="toc-link">Face &amp; atti</a>
+      <a href="#notifier" class="toc-link">Notifier</a>
+      <a href="#assistants" class="toc-link">Assistenti</a>
+      <a href="#power" class="toc-link">Wi-Fi &amp; risparmio</a>
+      <a href="#api" class="toc-link">API</a>
+      <a href="#flows" class="toc-link">Flussi</a>
     </nav>
+  </aside>
 
-    <div>
-      <section id="arch">
-        <h2>Architettura</h2>
-        <p><span class="it">Tutto gira su un ESP32-S3. Il <b>firmware</b> è il prodotto; la <b>web UI</b> è un telecomando servito dal robot. I moduli principali comunicano tramite oggetti globali e code.</span><span class="en">Everything runs on an ESP32-S3. The <b>firmware</b> is the product; the <b>web UI</b> is a remote control served by the robot. Main modules communicate via global objects and queues.</span></p>
-        <div class="card"><pre class="mermaid">
+  <!-- ===== CONTENT ===== -->
+  <div>
+    <section class="hero reveal" style="padding:30px 0 6px">
+      <div>
+        <h1><span class="it">Come funziona</span><span class="en">How it works</span></h1>
+        <p class="sub"><span class="it">Architettura, logica, Brain, gestione assistenti e flussi.</span><span class="en">Architecture, logic, Brain, assistant management and flows.</span></p>
+      </div>
+    </section>
+
+    <!-- Architettura -->
+    <section id="arch">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">🏗️</span><h2>Architettura</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Tutto gira su un <b>ESP32-S3</b>. Il <b>firmware</b> è il prodotto; la <b>web UI</b> è un telecomando servito dal robot. I moduli principali comunicano tramite oggetti globali e code.</span><span class="en">Everything runs on an <b>ESP32-S3</b>. The <b>firmware</b> is the product; the <b>web UI</b> is a remote control served by the robot. Main modules communicate via global objects and queues.</span></p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
 flowchart LR
   SEN[Sensori: touch, IMU, mic] --> BR[Brain]
   BR --> FA[Face: atti/viso]
@@ -54,37 +53,71 @@ flowchart LR
   WEB <--> NO
   NO --> NV[(NVS/SD)]
   CFG[Settings/Config] --> NV
-        </pre></div>
-        <figure class="shot" style="margin-top:16px"><img src="img/board-details.webp" alt="pinout"><figcaption><b>Hardware</b> — <span class="it">pinout e dettagli della board ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">pinout and details of the ESP32-S3-Touch-AMOLED-1.8 board.</span></figcaption></figure>
-      </section>
+            </pre>
+          </div>
+          <figure class="shot" style="margin-top:14px"><img src="img/board-details.webp" alt="pinout"><figcaption><b>Hardware</b> — <span class="it">pinout e dettagli della board ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">pinout and details of the ESP32-S3-Touch-AMOLED-1.8 board.</span></figcaption></figure>
+        </div>
+      </div>
+    </section>
 
-      <section id="loop">
-        <h2>Loop &amp; timing</h2>
-        <p><span class="it">Il <code>loop()</code> esegue a ogni frame (15–30 fps): legge i sensori, aggiorna il Brain, disegna il viso, esegue il Notifier, gestisce la rete e il risparmio. I task pesanti (chat LLM, TTS, audio) girano in task separati per non bloccare il vetro.</span><span class="en"><code>loop()</code> runs every frame (15–30 fps): read sensors, update the Brain, draw the face, run the Notifier, handle network and power saving. Heavy tasks (LLM chat, TTS, audio) run in separate tasks so the glass never blocks.</span></p>
-      </section>
+    <!-- Loop -->
+    <section id="loop">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">⏱️</span><h2>Loop &amp; timing</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Il <code>loop()</code> esegue a ogni frame (15–30 fps): legge i sensori, aggiorna il Brain, disegna il viso, esegue il Notifier, gestisce la rete e il risparmio. I task pesanti (chat LLM, TTS, audio) girano in task separati per non bloccare il vetro.</span><span class="en"><code>loop()</code> runs every frame (15–30 fps): read sensors, update the Brain, draw the face, run the Notifier, handle network and power saving. Heavy tasks (LLM chat, TTS, audio) run in separate tasks so the glass never blocks.</span></p>
+        </div>
+      </div>
+    </section>
 
-      <section id="brain">
-        <h2>Brain</h2>
-        <p><span class="it">Il Brain decide <b>cosa fa</b> il robot: stati (AWAKE, IDLE, SLEEP…), <b>mood</b> che cambia con tempo/compagnia/stimoli, <b>autonomia</b> (esplora, guarda, si annoia) e la scelta dell'<b>atto</b> (animazione) da far eseguire al Face. Riceve i gesti (tap, stroking, swipe, hold) e li interpreta.</span><span class="en">The Brain decides <b>what</b> the robot does: states (AWAKE, IDLE, SLEEP…), <b>mood</b> that changes with time/company/stimuli, <b>autonomy</b> (explore, look, get bored) and the <b>act</b> (animation) the Face plays. It receives gestures (tap, stroking, swipe, hold) and interprets them.</span></p>
-        <div class="card"><pre class="mermaid">
+    <!-- Brain -->
+    <section id="brain">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">🧠</span><h2>Brain</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Il Brain decide <b>cosa fa</b> il robot: stati (AWAKE, IDLE, SLEEP…), <b>mood</b> che cambia con tempo/compagnia/stimoli, <b>autonomia</b> (esplora, guarda, si annoia) e la scelta dell'<b>atto</b> (animazione) da far eseguire al Face. Riceve i gesti (tap, stroking, swipe, hold) e li interpreta.</span><span class="en">The Brain decides <b>what</b> the robot does: states (AWAKE, IDLE, SLEEP…), <b>mood</b> that changes with time/company/stimuli, <b>autonomy</b> (explore, look, get bored) and the <b>act</b> (animation) the Face plays. It receives gestures (tap, stroking, swipe, hold) and interprets them.</span></p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
 stateDiagram-v2
   [*] --> AWAKE
   AWAKE --> IDLE: no stimoli
   IDLE --> AWAKE: tap/suono
   IDLE --> SLEEP: timeout
   SLEEP --> AWAKE: wake
-        </pre></div>
-      </section>
+            </pre>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <section id="face">
-        <h2>Face &amp; atti</h2>
-        <p><span class="it">Il Face disegna sul display 368×448 con un canvas a punti (font 5×7). Gli <b>atti</b> sono animazioni (espressioni, reazioni) con durata; il <b>Say</b> mostra il fumetto con effetto macchina da scrivere e, se interattivo, i pulsanti ✓/✗.</span><span class="en">The Face draws on the 368×448 display with a dot canvas (5×7 font). <b>Acts</b> are animations (expressions, reactions) with a duration; <b>Say</b> shows the balloon with a typewriter effect and, if interactive, the ✓/✗ buttons.</span></p>
-      </section>
+    <!-- Face -->
+    <section id="face">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">😊</span><h2>Face &amp; atti</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Il Face disegna sul display 368×448 con un canvas a punti (font 5×7). Gli <b>atti</b> sono animazioni (espressioni, reazioni) con durata; il <b>Say</b> mostra il fumetto con effetto macchina da scrivere e, se interattivo, i pulsanti ✓/✗.</span><span class="en">The Face draws on the 368×448 display with a dot canvas (5×7 font). <b>Acts</b> are animations (expressions, reactions) with a duration; <b>Say</b> shows the balloon with a typewriter effect and, if interactive, the ✓/✗ buttons.</span></p>
+          <div class="grid g2" style="margin-top:10px">
+            <div class="card">
+              <h3>Espressioni</h3>
+              <p class="small">Catalogo occhi, bocca, colori, wobble, blink. Selezionate da mood e contesto.</p>
+            </div>
+            <div class="card">
+              <h3>Atti</h3>
+              <p class="small">Animazioni con durata: espressioni e reazioni sul vetro.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <section id="notifier">
-        <h2>Notifier</h2>
-        <p><span class="it">Il Notifier accoda messaggi (testo + TTS/audio) e li mostra sul vetro con il fumetto. Supporta <b>categorie</b> e <b>priorità</b>, un <b>anti-flood</b> per i messaggi di sistema, e messaggi <b>interattivi</b> sì/no: il balloon resta finché l'utente non tocca ✓/✗ (o scade), e la risposta è disponibile via API per far proseguire un'azione. Le <b>iterazioni proattive</b> inseriscono messaggi con frequenza e persona configurabili, senza interrompere.</span><span class="en">The Notifier queues messages (text + TTS/audio) and shows them on the glass with the balloon. It supports <b>categories</b> and <b>priority</b>, an <b>anti-flood</b> for system messages, and <b>interactive</b> yes/no messages: the balloon stays until the user taps ✓/✗ (or it expires), and the answer is available via API to continue an action. <b>Proactive iterations</b> enqueue messages with configurable frequency and persona, never interrupting.</span></p>
-        <div class="card"><pre class="mermaid">
+    <!-- Notifier -->
+    <section id="notifier">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">💬</span><h2>Notifier</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Il Notifier accoda messaggi (testo + TTS/audio) e li mostra sul vetro con il fumetto. Supporta <b>categorie</b> e <b>priorità</b>, un <b>anti-flood</b> per i messaggi di sistema, e messaggi <b>interattivi</b> sì/no: il balloon resta finché l'utente non tocca ✓/✗ (o scade), e la risposta è disponibile via API per far proseguire un'azione. Le <b>iterazioni proattive</b> inseriscono messaggi con frequenza e persona configurabili, senza interrompere.</span><span class="en">The Notifier queues messages (text + TTS/audio) and shows them on the glass with the balloon. It supports <b>categories</b> and <b>priority</b>, an <b>anti-flood</b> for system messages, and <b>interactive</b> yes/no messages: the balloon stays until the user taps ✓/✗ (or it expires), and the answer is available via API to continue an action. <b>Proactive iterations</b> enqueue messages with configurable frequency and persona, never interrupting.</span></p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
 sequenceDiagram
   participant U as Utente
   participant R as Robot
@@ -94,13 +127,20 @@ sequenceDiagram
   U->>R: tap ✓/✗
   R->>N: respond(true/false)
   N-->>U: GET /api/notify -> response
-        </pre></div>
-      </section>
+            </pre>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <section id="assistants">
-        <h2>Gestione assistenti</h2>
-        <p><span class="it">Due modalità <b>esclusive</b>: <b>Gemini</b> (integrato, basta la chiave) oppure <b>profili alternativi</b> (server OpenAI-compatibile). In modalità alternativi, ogni profilo ha <b>Attivo</b> e <b>priorità</b>: il robot prova il primo disponibile, poi il secondo, ecc.; se nessuno lo è → <b>fail</b>. La disponibilità è verificata con un <b>TCP connect rapido (300 ms) in cache 12 s</b>, eseguito nei task di chat/TTS per non rallentare il vetro.</span><span class="en">Two <b>exclusive</b> modes: <b>Gemini</b> (built-in, just the key) or <b>alternative profiles</b> (OpenAI-compatible server). In alternatives mode each profile has <b>Enabled</b> and <b>priority</b>: the robot tries the first available, then the second, and so on; if none is available → <b>fail</b>. Availability is checked with a <b>fast TCP connect (300 ms) cached 12 s</b>, run in the chat/TTS tasks so the glass is never slowed.</span></p>
-        <div class="card"><pre class="mermaid">
+    <!-- Assistants -->
+    <section id="assistants">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">🤖</span><h2>Gestione assistenti</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Due modalità <b>esclusive</b>: <b>Gemini</b> (integrato, basta la chiave) oppure <b>profili alternativi</b> (server OpenAI-compatibile). In modalità alternativi, ogni profilo ha <b>Attivo</b> e <b>priorità</b>: il robot prova il primo disponibile, poi il secondo, ecc.; se nessuno lo è → <b>fail</b>. La disponibilità è verificata con un <b>TCP connect rapido (300 ms) in cache 12 s</b>, eseguito nei task di chat/TTS per non rallentare il vetro.</span><span class="en">Two <b>exclusive</b> modes: <b>Gemini</b> (built-in, just the key) or <b>alternative profiles</b> (OpenAI-compatible server). In alternatives mode each profile has <b>Enabled</b> and <b>priority</b>: the robot tries the first available, then the second, and so on; if none is available → <b>fail</b>. Availability is checked with a <b>fast TCP connect (300 ms) cached 12 s</b>, run in the chat/TTS tasks so the glass is never slowed.</span></p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
 flowchart TD
   A[Modalità?] -->|Gemini| G[Usa Gemini]
   A -->|Alternativi| L[Profili attivi per priorità]
@@ -108,13 +148,20 @@ flowchart TD
   C -- sì --> U[Usa quel profilo]
   C -- no --> L
   C -- nessuno --> X[Fail]
-        </pre></div>
-      </section>
+            </pre>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <section id="power">
-        <h2>Wi-Fi &amp; risparmio</h2>
-        <p><span class="it">A schermo spento, dopo un timeout configurabile, la radio Wi-Fi si spegne (risparmio). Al risveglio (tasto/tocco/movimento) la radio torna e il robot si <b>riconnette</b> automaticamente (scan/retry). Il <b>modem sleep</b> e la <b>CPU a 80 MHz</b> riducono i consumi. La logica evita di ri-spegnere la radio nel frame di risveglio.</span><span class="en">When the screen is off, after a configurable timeout the Wi-Fi radio turns off (saving). On wake (button/touch/motion) the radio returns and the robot <b>reconnects</b> automatically (scan/retry). <b>Modem sleep</b> and <b>80 MHz CPU</b> cut consumption. The logic avoids re-disabling the radio on the wake frame.</span></p>
-        <div class="card"><pre class="mermaid">
+    <!-- Power -->
+    <section id="power">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">🔋</span><h2>Wi-Fi &amp; risparmio</h2></div>
+        <div class="panel-b">
+          <p><span class="it">A schermo spento, dopo un timeout configurabile, la radio Wi-Fi si spegne (risparmio). Al risveglio (tasto/tocco/movimento) la radio torna e il robot si <b>riconnette</b> automaticamente (scan/retry). Il <b>modem sleep</b> e la <b>CPU a 80 MHz</b> riducono i consumi. La logica evita di ri-spegnere la radio nel frame di risveglio.</span><span class="en">When the screen is off, after a configurable timeout the Wi-Fi radio turns off (saving). On wake (button/touch/motion) the radio returns and the robot <b>reconnects</b> automatically (scan/retry). <b>Modem sleep</b> and <b>80 MHz CPU</b> cut consumption. The logic avoids re-disabling the radio on the wake frame.</span></p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
 flowchart TD
   A[Schermo acceso] --> B{spento?}
   B -- no --> A
@@ -124,143 +171,38 @@ flowchart TD
   D --> E{risveglio}
   E --> F[radio on + join]
   F --> G[CONNECTED]
-        </pre></div>
-      </section>
+            </pre>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <section id="api">
-        <h2>API</h2>
-        <p><span class="it">Elenco completo degli endpoint HTTP (JSON), come nel tab <b>API</b> della web UI. I gruppi sono espandibili; dove utile sono riportati richiesta e risposta di esempio.</span><span class="en">Complete list of HTTP endpoints (JSON), as in the <b>API</b> tab of the web UI. Groups are collapsible; request/response examples are shown where useful.</span></p>
+    <!-- API (summary, full on api.html) -->
+    <section id="api">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">🔌</span><h2>HTTP API</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Elenco completo degli endpoint HTTP (JSON), come nel tab <b>API</b> della web UI. La pagina dedicata <a href="api.html">api.html</a> riporta tutti i gruppi espandibili con esempi di richiesta/risposta.</span><span class="en">Complete list of HTTP endpoints (JSON), as in the <b>API</b> tab of the web UI. The dedicated page <a href="api.html">api.html</a> reports all expandable groups with request/response examples.</span></p>
+          <div class="chips reveal">
+            <span class="chip">GET /api/info</span>
+            <span class="chip">POST /api/notify</span>
+            <span class="chip">GET /api/face/*</span>
+            <span class="chip">POST /api/app/*</span>
+            <span class="chip">GET /api/wifi/*</span>
+            <span class="chip">POST /api/stream/*</span>
+          </div>
+        </div>
+      </div>
+    </section>
 
-        <details class="api-grp" open><summary>Sistema</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/</code></td><td>La pagina.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/app/*</code></td><td>I file della pagina (app.css, app.js, tabs/*.js, face/face.js).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/control</code></td><td>Controllo remoto: vetro dal vivo e tasti.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/faces</code></td><td>Le facce del robot (pagina Brain).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/info</code></td><td>Dispositivo: uptime, heap, RSSI, IP, SD, IMU, pila, ora, lingue, wifiOff.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/stats</code></td><td>Sommario metriche, dettagli top, eventi recenti.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/stats?hours=24</code></td><td>Metriche della finestra scelta.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/stats/export</code></td><td>Storico completo in CSV.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/power</code></td><td>Potenza della sessione (batteria % e mA).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/settings</code></td><td>Impostazioni attuali.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/settings</code></td><td>Salva impostazioni (JSON) e applica subito.<pre class="ex">{"idleDim":1,"wifiOff":2,"notifySys":true,"notifyTts":false,"notifyMask":15} → {"ok":true}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/levels</code></td><td>Solo volume, luminosità, mp3Volume (immediato).<pre class="ex">{"brightness":60} → {"ok":true}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/screen</code></td><td>Accende/spegne il vetro.<pre class="ex">{"on":false} → {"ok":true}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/reboot</code></td><td>Riavvia il robot.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/serial?since=</code></td><td>Log seriale (eventi).</td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>Notifiche</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/notify</code></td><td>Notifica sul vetro: testo nel fumetto, opzionale TTS/audio.<pre class="ex">{"text":"Ciao","tts":true,"priority":0} → {"ok":true,"id":3}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/notify</code></td><td>Con audio da file SD, URL o base64.<pre class="ex">{"text":"Suono","audioFile":"/sparky/audio/x.wav"}</pre></td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/notify</code></td><td>Stato: messaggio corrente, coda, contatore, risposta.<pre class="ex">{"active":true,"current":"Ciao","queued":1,"shown":2,"interactive":false,"response":0}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/notify/respond</code></td><td>Risposta sì/no remota.<pre class="ex">{"answer":true} → {"ok":true}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/notify/cancel</code></td><td>Annulla il messaggio sul vetro.</td></tr>
-          <tr><td><span class="m del">DEL</span></td><td><code>/api/notify</code></td><td>Svuota la coda.</td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>Audio e musica</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/audio/list</code></td><td>Le clip caricate.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/audio</code></td><td>Carica una clip (multipart, ?name=).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/audio/status</code></td><td>Stato conversione clip.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/audio/cover</code></td><td>Copertina (?name=).</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/audio/play</code></td><td>Suona (JSON {name, volume?}).<pre class="ex">{"name":"clip","volume":50} → {"ok":true}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/audio/delete</code></td><td>Elimina (JSON {name}).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/music/list?path=</code></td><td>Brani MP3 della cartella.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/music/play</code></td><td>Suona un brano.<pre class="ex">{"path":"/music/a.mp3"}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/music/stop</code></td><td>Ferma la musica.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/music/status</code></td><td>Brano in corso e volume.</td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>File (SD)</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/fs/list?path=</code></td><td>Elenco SD.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/upload?path=</code></td><td>Carica un file (multipart).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/fs/download?path=</code></td><td>Scarica un file.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/delete</code></td><td>Elimina.<pre class="ex">{"path":"/x.txt"}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/mkdir</code></td><td>Crea cartella.<pre class="ex">{"path":"/y"}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/rename</code></td><td>Rinomina/sposta.<pre class="ex">{"path":"/a","newPath":"/b"}</pre></td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>Viso</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/state</code></td><td>Espressione, attività, atto in scena, stato.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/exprs</code></td><td>Catalogo espressioni (~29 KB, chunked).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/graph</code></td><td>Rete dei passaggi tra espressioni.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/acts</code></td><td>Atti (animazioni) disponibili.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/live</code></td><td>Fotogramma sul vetro adesso.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/expr?name=</code></td><td>Chiede un'espressione.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/face/act?name=</code></td><td>Esegue un atto.</td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>Assistente e voce</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/assistant</code></td><td>Configurazione assistenti.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant</code></td><td>Salva chiave Gemini o profili (JSON).</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/verify</code></td><td>Verifica endpoint.<pre class="ex">{"url":"...","key":"..."}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/models</code></td><td>Elenca modelli.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/voicebox</code></td><td>Profili/modelli Voicebox.<pre class="ex">{"base":"...","what":"profiles"}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/start</code></td><td>Avvia Gemini.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/stop</code></td><td>Ferma Gemini.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/chat/status</code></td><td>Stato chat (occupato, risposta, errore).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/chat?text=</code></td><td>Manda un messaggio all'assistente attivo.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/voice/tts?text=</code></td><td>Genera e suona la voce (Voicebox).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/voice/stt</code></td><td>Registra 4 s e trascrive.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/voice/status</code></td><td>Stato voce (occupato, trascrizione).</td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>Rete</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/net</code></td><td>Stato rete Wi-Fi.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/scan</code></td><td>Avvia scansione.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/wifi/scan</code></td><td>Reti trovate.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/wifi/saved</code></td><td>Reti salvate.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/save</code></td><td>Salva rete.<pre class="ex">{"ssid":"X","pass":"Y"} → {"ok":true}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/connect</code></td><td>Salva e connette.<pre class="ex">{"ssid":"X","pass":"Y"}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/use?ssid=</code></td><td>Connette una rete salvata.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/forget?ssid=</code></td><td>Dimentica una rete.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/ble</code></td><td>Stato BLE, MAC, heap, dispositivi.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/ble/toggle</code></td><td>Attiva/disattiva BLE a runtime.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/ble/scan</code></td><td>Scansiona 5 s.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/ble/inspect</code></td><td>Servizi di un dispositivo.<pre class="ex">{"addr":"..."}</pre></td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>App sul vetro</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=open</code></td><td>Apre BLE Scanner sul vetro.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=scan</code></td><td>Scansione 5 s.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=on</code></td><td>Accende la radio.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=off</code></td><td>Spegne la radio.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=inspect&addr=</code></td><td>Servizi di un dispositivo.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/app/&lt;id&gt;</code></td><td>Stato di una app.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/&lt;id&gt;?cmd=open</code></td><td>Apre la app.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/app/&lt;id&gt;?cmd=close</code></td><td>Chiude la app.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/input/tap?x=&y=</code></td><td>Tocco sul vetro (face unit).<pre class="ex">{"ok":true,"x":64,"y":0,"ms":0}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/input/button?btn=pwr&kind=short</code></td><td>Pulsante laterale.</td></tr>
-        </table></details>
-
-        <details class="api-grp"><summary>Stream e news</summary><table>
-          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/streams</code></td><td>Stream MJPEG salvati.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/streams/save</code></td><td>Salva uno stream.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/streams/delete</code></td><td>Elimina uno stream.<pre class="ex">{"index":0}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/play</code></td><td>Avvia stream sul vetro (?i=).</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/stream</code></td><td>Stato stream (fps, risoluzione, MB).</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/open</code></td><td>Apri URL.<pre class="ex">{"url":"..."}</pre></td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/close</code></td><td>Chiudi stream.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/audio</code></td><td>Audio PCM da URL.<pre class="ex">{"url":"..."}</pre></td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/news</code></td><td>Titoli delle sorgenti.</td></tr>
-          <tr><td><span class="m get">GET</span></td><td><code>/api/news/sources</code></td><td>Sorgenti RSS/Atom.</td></tr>
-          <tr><td><span class="m post">POST</span></td><td><code>/api/news/sources</code></td><td>Salva sorgenti.<pre class="ex">{"feeds":[...]}</pre></td></tr>
-        </table></details>
-      </section>
-
-      <section id="flows">
-        <h2>Flussi</h2>
-        <p><span class="it">Chat testuale, notifica interattiva e selezione profilo in sintesi.</span><span class="en">Text chat, interactive notification and profile selection at a glance.</span></p>
-        <div class="card"><pre class="mermaid">
+    <!-- Flows -->
+    <section id="flows">
+      <div class="panel reveal">
+        <div class="panel-h"><span class="h-icon">🔄</span><h2>Flussi</h2></div>
+        <div class="panel-b">
+          <p><span class="it">Chat testuale, notifica interattiva e selezione profilo in sintesi.</span><span class="en">Text chat, interactive notification and profile selection at a glance.</span></p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
 sequenceDiagram
   participant U as Utente
   participant W as Web
@@ -270,19 +212,29 @@ sequenceDiagram
   R->>R: profilo attivo (priorità/disponibilità)
   R-->>W: risposta
   W-->>U: mostra
-        </pre></div>
-        <div class="card" style="margin-top:16px"><a class="btn" href="index.html">← <span data-i18n="nav.device">Device</span></a></div>
-      </section>
+            </pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div style="margin-top:26px" class="reveal">
+      <a class="btn" href="index.html"><span data-i18n="nav.device">← Device</span></a>
+      <a class="btn ghost" href="api.html"><span data-i18n="nav.api">API completa →</span></a>
     </div>
   </div>
 </main>
 
-<footer><div class="row wrap">
-  <span>Sparky-ESP32 — <span data-i18n="footer.right">Sito di progetto</span>.</span>
-  <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span></span>
-</div></footer>
+<footer>
+  <div class="row wrap">
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+  </div>
+</footer>
 
-<script src="i18n.js"></script>
+<script src="assets/stats.js"></script>
+<script src="assets/i18n.js" type="module"></script>
+<script src="assets/site.js" type="module"></script>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
   mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'strict' });
