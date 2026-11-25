@@ -1,4 +1,4 @@
-// Windows emulator of the robot for vocat-eyes-amoled.
+// Windows emulator of the robot for sparky-amoled.
 //
 // The sketch runs unmodified on top of mocked Arduino libraries. This window shows
 // what the hardware would do: the 368x448 AMOLED screen, and the panel lets you
@@ -330,7 +330,7 @@ static void drawPanel(int x0, int winH) {
   const int x = x0 + 16, w = PANEL_W - 32;
   int y = 12;
 
-  DrawText("VOCAT EYES AMOLED", x, y, 20, TXT);
+  DrawText("SPARKY AMOLED", x, y, 20, TXT);
   DrawText("Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 emulator", x + 140, y + 8, 10, DIM);
   const char *clock = TextFormat("%s  t=%.1fs  x%.0f", sim.paused ? "PAUSED" : "running", sim.time, sim.speed);
   label(clock, x + w - MeasureText(clock, 10), y + 8, sim.paused ? WARN : DIM);
@@ -652,7 +652,7 @@ int main(int argc, char **argv) {
 
   SetTraceLogLevel(LOG_WARNING);
   SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
-  InitWindow(WIN_W, WIN_H, "VoCat Eyes AMOLED - Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 emulator");
+  InitWindow(WIN_W, WIN_H, "Sparky AMOLED - Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 emulator");
   SetWindowMinSize(1100, 760);
   SetTargetFPS(60);
   SetExitKey(KEY_NULL);

@@ -128,7 +128,7 @@ framebuffer e cart RAM. Le pagine che non lo fanno bruciano memoria per sempre.
 
 ## 4.7 Come si verifica una modifica
 
-1. `pio run -e vocat_amoled` (build).
+1. `pio run -e sparky_amoled` (build).
 2. `boot_test.py 3 10` (3 boot, ready e panic).
 3. La misura che dimostra la modifica: `/api/perf` (fps, heap), `/api/app/<id>` (stato),
    `/api/screen.bmp` (framebuffer).

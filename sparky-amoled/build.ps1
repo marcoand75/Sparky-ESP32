@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Build, upload, and monitor script for vocat-eyes-amoled firmware
+    Build, upload, and monitor script for sparky-amoled firmware
     
 .DESCRIPTION
     This script provides a unified interface for compiling, flashing, and monitoring
-    the vocat-eyes-amoled firmware for Waveshare ESP32-S3-Touch-AMOLED-1.8 V2.
+    the sparky-amoled firmware for Waveshare ESP32-S3-Touch-AMOLED-1.8 V2.
     
 .PARAMETER Action
     The action to perform: build, upload, monitor, or all (build+upload+monitor)
@@ -48,7 +48,7 @@ param(
 
 # Configuration
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$SketchFile = Join-Path $ProjectDir "vocat-eyes-amoled.ino"
+$SketchFile = Join-Path $ProjectDir "sparky-amoled.ino"
 $BuildDir = Join-Path $ProjectDir "build"
 $ArduinoCLI = "arduino-cli"
 

@@ -84,7 +84,7 @@ Comandi (PowerShell + pyserial):
 cd E:\PWA\Sparky-ESP32\sparky-amoled
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -t upload --upload-port COM10
 # se il boot è in loop, l'upload pio fallisce: usare esptool
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" "C:\Users\marco\.platformio\packages\tool-esptoolpy\esptool.py" --chip esp32s3 --port COM10 --baud 460800 --before default_reset --after hard_reset --connect-attempts 15 write_flash -z 0x10000 .pio\build\vocat_amoled\firmware.bin
+& "C:\Users\marco\.platformio\penv\Scripts\python.exe" "C:\Users\marco\.platformio\packages\tool-esptoolpy\esptool.py" --chip esp32s3 --port COM10 --baud 460800 --before default_reset --after hard_reset --connect-attempts 15 write_flash -z 0x10000 .pio\build\sparky_amoled\firmware.bin
 ```
 
 Serial 115200: `perf`, `tasks`, `csv`, `status`, `mem`, `net`, `apps`, `launcher`, `music`, `mtoggle`, `mnext`, `gallery`, `home`, `diag`, `assistant`, `settings`.

@@ -19,6 +19,6 @@ Indice della documentazione del progetto. La sintesi per chi arriva è nel
 
 - Versione: file [`VERSION`](../VERSION) (semver); il firmware la espone in
   `/api/info` come `fw`, con `build` = hash del commit.
-- Artefatti: `firmware.bin` in `.pio/build/vocat_amoled/` (non tracciato).
+- Artefatti: `firmware.bin` in `.pio/build/sparky_amoled/` (non tracciato).
 - OTA: non attivo con la tabella partizioni attuale (un solo slot app); vedi
   [8-Limiti](8-Limiti-e-aperto.md#ota) e `partitions_ota.csv` come esempio.

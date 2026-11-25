@@ -1,4 +1,4 @@
-# Sparky — firmware `vocat-eyes-amoled`
+# Sparky — firmware `sparky-amoled`
 
 Firmware per **Waveshare ESP32-S3-Touch-AMOLED-1.8 V2**: una faccia robotica espressiva
 con display AMOLED, audio, rete, applicazioni e un emulatore Game Boy integrato.
@@ -76,11 +76,11 @@ Il firmware usa PlatformIO; non Arduino CLI e non un file `secrets.h` obbligator
 
 ## Build e upload
 
-I comandi partono dalla directory `vocat-eyes-amoled`, dove si trova `platformio.ini`.
+I comandi partono dalla directory `sparky-amoled`, dove si trova `platformio.ini`.
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
+& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled
+& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled -t upload --upload-port COM10
 & "C:\Users\marco\.platformio\penv\Scripts\pio.exe" device monitor --port COM10 --baud 115200
 ```
 
@@ -144,7 +144,7 @@ PWR breve è B; una pressione lunga di almeno 1 s torna alla home.
 contro stub hardware.
 
 ```powershell
-make -C E:\PWA\AIesp32\vocat-eyes-amoled\emulator
+make -C E:\PWA\Sparky-ESP32\sparky-amoled\emulator
 ```
 
 Servono `make`, `g++` e Raylib 5.x. Nel rilascio del 2026-11-20 la build host non era
@@ -154,7 +154,7 @@ verificata end-to-end.
 ## Struttura
 
 ```text
-vocat-eyes-amoled/
+sparky-amoled/
 ├── Config.h                  # pin, timing e soglie hardware
 ├── partitions.csv
 ├── platformio.ini

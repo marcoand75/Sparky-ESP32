@@ -251,7 +251,7 @@ Esempi:
   utile la migrazione scrive i quattro file e conserva il sorgente legacy.
 - `GET /api/config` restituisce un export dei valori correnti; la scrittura di un
   documento monolitico via `POST /api/config` è disabilitata e risponde HTTP 410.
-- `vocat_settings.ini` era l'avanzo del firmware precedente e non viene più letto.
+- Un vecchio `settings.ini` era l'avanzo del firmware precedente e non viene più letto.
 
 ## 1.11 Status bar, risparmio e batteria
 

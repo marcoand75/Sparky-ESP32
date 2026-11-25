@@ -6,7 +6,7 @@
 |---|---|
 | PlatformIO | `C:\Users\marco\.platformio\penv\Scripts\pio.exe` |
 | Firmware | `E:\PWA\Sparky-ESP32\sparky-amoled` |
-| Env | `vocat_amoled` |
+| Env | `sparky_amoled` |
 | Board | `waveshare_esp32_s3_touch_amoled_18` |
 | Platform | `espressif32@8.0.0` |
 | Framework | Arduino-ESP32 `framework-arduinoespressif32@4.30312.261024` |
@@ -20,8 +20,8 @@
 
 ```powershell
 cd E:\PWA\Sparky-ESP32\sparky-amoled
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e vocat_amoled -t upload --upload-port COM10
+& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled
+& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled -t upload --upload-port COM10
 ```
 
 Build di riferimento (2026-11-20): **RAM 47,2% (154.736 B), Flash 42,7% (2.688.458 B
@@ -50,7 +50,7 @@ modifica `platformio.ini` e non patcha `firmware.elf`.
 
 ## 3.4 Flash e primo avvio
 
-1. `pio run -e vocat_amoled -t upload --upload-port COM10` (USB CDC, il reset lo fa esptool).
+1. `pio run -e sparky_amoled -t upload --upload-port COM10` (USB CDC, il reset lo fa esptool).
 2. La prima volta: formattare la SD in FAT32. Il firmware crea `/sparky` e le directory
    necessarie; per le ROM Game Boy preparare `/sparky/gbc` e copiare dentro file `.gb`,
    `.gbc` o `.rom`.

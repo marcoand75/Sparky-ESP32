@@ -1,4 +1,4 @@
-# PlatformIO extra script for vocat-eyes-amoled
+# PlatformIO extra script for sparky-amoled
 # Generates version info WITHOUT volatile build flags.
 #
 # IMPORTANT: do not append date/time (or any per-build value) to BUILD_FLAGS.

@@ -41,12 +41,12 @@ Requirements: **PlatformIO** (Core CLI or the IDE extension) and a USB cable.
 
 ```bash
 cd sparky-amoled
-pio run -e vocat_amoled              # build
-pio run -e vocat_amoled -t upload --upload-port COM10   # flash (Windows)
+pio run -e sparky_amoled              # build
+pio run -e sparky_amoled -t upload --upload-port COM10   # flash (Windows)
 # on Linux/macOS: --upload-port /dev/ttyACM0
 ```
 
-The firmware is `sparky-amoled/.pio/build/vocat_amoled/firmware.bin`.
+The firmware is `sparky-amoled/.pio/build/sparky_amoled/firmware.bin`.
 
 First boot: the robot creates `/sparky` on the SD with `system.json`, `wifi.json`,
 `feeds.json`. Wi-Fi can be configured from the glass (Wi-Fi page) or the web; the
