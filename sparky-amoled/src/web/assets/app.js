@@ -141,6 +141,7 @@ const App = {
     rail.innerHTML = '';
     let group = null;
     for (const tab of App.tabs) {
+      if (tab.hidden) continue;  // a sub-tab shown inside a host, not in the rail
       if (tab.group && tab.group !== group) {
         group = tab.group;
         const sep = document.createElement('div');
@@ -172,6 +173,59 @@ const App = {
     b.setAttribute('aria-label', label);
     b.addEventListener('click', onClick);
     return b;
+  },
+
+  // A tab that hosts several hidden sub-tabs with a segmented control on top: the
+  // sub-tabs keep their own render()/mount(), the host shows one at a time. This is how
+  // the rail stays short (Media = MP3 + Audio, Chat = Chat + Assistente) without losing
+  // the per-area pages.
+  host(id, label, iconName, group, hint, subIds) {
+    const tab = {
+      id, label, icon: iconName, group, hint,
+      _root: null,
+      _activeSub: null,
+      render() {
+        const subs = subIds.map((sid) => App.tabs.find((t) => t.id === sid)).filter(Boolean);
+        const btns = subs
+          .map((s, i) => `<button class="subtab${i ? '' : ' active'}" role="tab" aria-selected="${i ? 'false' : 'true'}" data-sub="${s.id}">${esc(s.label)}</button>`)
+          .join('');
+        const panes = subs
+          .map((s, i) => `<div class="subpane${i ? '' : ' active'}" role="tabpanel" data-pane="${s.id}">${s.render ? s.render() : ''}</div>`)
+          .join('');
+        return `<div class="subnav" role="tablist">${btns}</div>${panes}`;
+      },
+      mount(root) {
+        tab._root = root;
+        const subs = subIds.map((sid) => App.tabs.find((t) => t.id === sid)).filter(Boolean);
+        // Only the host's OWN sub-nav (a direct child): a sub-tab may have its own
+        // .subtab controls inside (e.g. the Assistant mode switch) and those must not be
+        // captured here — that emptied the pane and broke the switch.
+        const nav = root.querySelector(':scope > .subnav');
+        const tabs = nav ? Array.from(nav.querySelectorAll('.subtab')) : [];
+        const activate = (sid) => {
+          tab._activeSub = sid;
+          tabs.forEach((b) => {
+            const on = b.dataset.sub === sid;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          root.querySelectorAll(':scope > .subpane').forEach((p) => p.classList.toggle('active', p.dataset.pane === sid));
+          const s = subs.find((x) => x.id === sid);
+          const pane = root.querySelector(':scope > .subpane[data-pane="' + sid + '"]');
+          if (s && s.mount && pane && !pane._mounted) {
+            pane._mounted = true;
+            try { s.mount(pane); } catch (e) { console.error(e); }
+          }
+        };
+        tabs.forEach((b) => b.addEventListener('click', () => activate(b.dataset.sub)));
+        if (subs[0]) activate(subs[0].id);
+      },
+      unmount() {
+        const sub = App.tabs.find((t) => t.id === tab._activeSub);
+        if (sub && sub.unmount) { try { sub.unmount(); } catch (e) {} }
+      },
+    };
+    App.register(tab);
   },
 
   // ---- the router ----

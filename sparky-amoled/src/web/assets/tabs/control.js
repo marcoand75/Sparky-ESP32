@@ -12,6 +12,7 @@ import App, { icon, esc } from '../app.js';
 
 export default App.register({
   id: 'control',
+  hidden: true,  // shown inside the Streaming host
   label: 'Controllo',
   icon: 'control',
   group: 'Robot',

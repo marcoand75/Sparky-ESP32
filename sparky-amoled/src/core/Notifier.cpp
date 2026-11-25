@@ -28,6 +28,8 @@ struct Slot {
   uint16_t state;
   uint8_t prio;
   uint8_t flags;  // bit0 tts, bit1 file, bit2 url, bit3 b64
+  uint8_t interactive;  // 1 = waits for a yes/no tap
+  uint8_t response;     // 0 none, 1 yes, 2 no
   char text[kText];
   char file[kFile];
   char url[kUrl];
@@ -40,6 +42,10 @@ Slot *gPool = nullptr;  // PSRAM: 4 x ~660 B, the internal heap stays free
 // must not stop the glass. It is created on the first begin() and lives for the
 // session; it sleeps on a task notification until there is a message to play.
 constexpr int kWorkerStack = 8192;
+
+// How long an interactive message stays on the glass waiting for the answer (the text
+// is read and the check / cross wait at the bottom). After this it retires on its own.
+constexpr float kInteractiveHoldSec = 30.0f;
 
 volatile bool gAbort = false;
 volatile bool gAudioDone = true;
@@ -60,30 +66,52 @@ void ttsProfile(String &base, String &key, String &model) {
   JsonDocument d;
   if (deserializeJson(d, profs)) return;
   JsonArray arr = d.as<JsonArray>();
-  JsonObject pick;
-  bool have = false;
+  // The enabled profiles in priority order: the first with a TTS/chat url wins, so the
+  // voice follows the same order as the chat.
+  struct P {
+    JsonObject o;
+    int prio;
+    int idx;
+  };
+  P list[16];
+  int n = 0, idx = 0;
   for (JsonObject o : arr) {
-    String u = String(o["chatUrl"] | "");
-    if (!u.length()) u = String(o["ttsUrl"] | "");
-    if (!u.length()) continue;
-    String id = String(o["id"] | "");
-    if (id == active) { pick = o; have = true; break; }  // the active profile wins
-    if (!have) { pick = o; have = true; }                // otherwise the first with a url
+    if (n >= 16) break;
+    bool en = o["enabled"].is<bool>() ? o["enabled"].as<bool>() : true;
+    if (!en) { idx++; continue; }
+    int pr = o["prio"].is<int>() ? o["prio"].as<int>() : 999;
+    list[n] = {o, pr, idx};
+    n++;
+    idx++;
   }
-  if (!have && active == "gemini") {
+  for (int i = 1; i < n; i++) {
+    P k = list[i];
+    int j = i - 1;
+    while (j >= 0 && (list[j].prio > k.prio || (list[j].prio == k.prio && list[j].idx > k.idx))) {
+      list[j + 1] = list[j];
+      j--;
+    }
+    list[j + 1] = k;
+  }
+  for (int i = 0; i < n; i++) {
+    String u = String(list[i].o["chatUrl"] | "");
+    if (!u.length()) u = String(list[i].o["ttsUrl"] | "");
+    if (!u.length()) continue;
+    base = u;
+    key = String(list[i].o["chatKey"] | "");
+    model = String(list[i].o["ttsModel"] | "");
+    if (!model.length()) model = String(list[i].o["model"] | "");
+    if (!base.endsWith("/")) base += "/";
+    if (base.endsWith("/v1/")) base = base.substring(0, base.length() - 4);
+    return;
+  }
+  // No enabled custom profile: Gemini, if it is the one with a key.
+  if (active == "gemini" || n == 0) {
     key = nvsStr("assist", "gkey");
     base = "https://generativelanguage.googleapis.com/v1beta";
     model = "gemini-2.0-flash";
     return;
   }
-  if (!have) return;
-  base = String(pick["chatUrl"] | "");
-  if (!base.length()) base = String(pick["ttsUrl"] | "");
-  key = String(pick["chatKey"] | "");
-  model = String(pick["ttsModel"] | "");
-  if (!model.length()) model = String(pick["model"] | "");
-  if (!base.endsWith("/")) base += "/";
-  if (base.endsWith("/v1/")) base = base.substring(0, base.length() - 4);
 }
 
 // Streams a WAV from any Stream (HTTP body or SD file) into the player: the header is
@@ -358,6 +386,8 @@ int Notifier::post(const char *text, const NotifierOpts &o) {
   s.state = QUEUED;
   s.prio = opt.priority ? 1 : 0;
   s.flags = (uint8_t)((opt.tts ? 1 : 0) | (opt.audioFile ? 2 : 0) | (opt.audioUrl ? 4 : 0) | (opt.audioB64 ? 8 : 0));
+  s.interactive = opt.interactive ? 1 : 0;
+  s.response = 0;
   snprintf(s.text, sizeof(s.text), "%s", text);
   s.file[0] = 0;
   s.url[0] = 0;
@@ -391,10 +421,18 @@ void Notifier::startCurrent(uint32_t nowMs) {
   s.state = ACTIVE;
   gAbort = false;
   gAudioDone = true;
+  // An interactive message holds the balloon (and its check / cross) on the glass long
+  // enough to be answered; the timing must be set before say() so the act lasts.
+  Acts::setSayInteractive(s.interactive);
+  respEndMs_ = 0;
+  // An interactive message holds the balloon for the answer; any other message goes
+  // back to the text-sized timing (a cancelled interactive must not leave a 30 s hold).
+  Acts::setSayTiming(0.0f, s.interactive ? kInteractiveHoldSec : 0.0f, 0.15f);
   if (brain_) brain_->say(s.text);
   Acts::SayLayout L = Acts::sayLayout(nullptr);
   float dur = L.duration > 0.2f ? L.duration : 2.0f;
   endMs_ = nowMs + (uint32_t)(dur * 1000.0f) + 500;
+  if (s.interactive) respEndMs_ = nowMs + (uint32_t)(kInteractiveHoldSec * 1000.0f) - 500;
   bool audio = (s.flags & (1 | 2 | 4 | 8)) != 0;  // tts, file, url or base64
   if (audio && workerHandle_) {
     gAudioDone = false;
@@ -412,7 +450,10 @@ void Notifier::finishCurrent(const char *why) {
   s.id = 0;
   cur_ = -1;
   endMs_ = 0;
+  respEndMs_ = 0;
   shown_++;
+  Acts::setSayInteractive(false);
+  Acts::setSayTiming(0.0f, 0.0f, 0.15f);  // back to the text-sized balloon
   if (brain_) brain_->cancelSay();
 }
 
@@ -420,6 +461,13 @@ void Notifier::poll(uint32_t nowMs) {
   if (!started_) return;
   if (cur_ < 0) {
     startCurrent(nowMs);
+    return;
+  }
+  // An interactive message does not retire on its own: it waits for the answer, and
+  // gives up (as "no answer") only when the window is over.
+  if (gPool[cur_].interactive) {
+    if (gPool[cur_].response) finishCurrent(gPool[cur_].response == 1 ? "yes" : "no");
+    else if (respEndMs_ && (int32_t)(nowMs - respEndMs_) >= 0) finishCurrent("no answer");
     return;
   }
   // The text is over and the audio (if any) has been played: retire it.
@@ -433,8 +481,11 @@ void Notifier::cancel() {
   if (cur_ >= 0 && gPool) gPool[cur_].state = FREE;
   cur_ = -1;
   endMs_ = 0;
+  respEndMs_ = 0;
   gAudioDone = true;
   workerSlot_ = -1;
+  Acts::setSayInteractive(false);
+  Acts::setSayTiming(0.0f, 0.0f, 0.15f);
   if (brain_) brain_->cancelSay();
   Serial.println("notifier: cancelled");
 }
@@ -448,8 +499,10 @@ void Notifier::clear() {
   nOrder_ = 0;
   cur_ = -1;
   endMs_ = 0;
+  respEndMs_ = 0;
   gAbort = true;
   if (player_) player_->clear();
+  Acts::setSayInteractive(false);
   if (brain_) brain_->cancelSay();
   gAudioDone = true;
   Serial.println("notifier: cleared");
@@ -465,6 +518,36 @@ uint32_t Notifier::shown() const { return shown_; }
 
 void Notifier::audioDone(int id) {
   if (cur_ >= 0 && gPool && gPool[cur_].id == id) gAudioDone = true;
+}
+
+bool Notifier::tap(float x, float y) {
+  if (cur_ < 0 || !gPool || !gPool[cur_].interactive || gPool[cur_].response) return false;
+  int hit = Acts::sayHit(x, y);
+  if (!hit) return true;  // a tap on an interactive message is consumed anyway
+  return respond(hit == 1);
+}
+
+bool Notifier::respond(bool yes) {
+  if (cur_ < 0 || !gPool || !gPool[cur_].interactive || gPool[cur_].response) return false;
+  uint32_t id = gPool[cur_].id;
+  gPool[cur_].response = yes ? 1 : 2;
+  lastResponse_ = yes ? 1 : 2;
+  lastResponseId_ = id;
+  Serial.printf("notifier: answer %s to id %u\n", yes ? "yes" : "no", (unsigned)id);
+  finishCurrent(yes ? "yes" : "no");
+  return true;
+}
+
+bool Notifier::awaitingResponse() const {
+  return cur_ >= 0 && gPool && gPool[cur_].interactive && !gPool[cur_].response;
+}
+uint8_t Notifier::lastResponse() const { return lastResponse_; }
+uint32_t Notifier::lastResponseId() const { return lastResponseId_; }
+bool Notifier::currentInteractive() const {
+  return cur_ >= 0 && gPool && gPool[cur_].interactive;
+}
+uint32_t Notifier::currentId() const {
+  return (cur_ >= 0 && gPool) ? gPool[cur_].id : 0;
 }
 
 void Notifier::workerEntry(void *arg) { ((Notifier *)arg)->worker(); }

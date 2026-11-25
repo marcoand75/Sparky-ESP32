@@ -58,6 +58,16 @@ void setSayTiming(float charsPerSec, float durationSec, float preSec = 0.15f);
 // How much of the audio has already been played when the balloon appears: the
 // letters then start where the voice is, instead of a letter late.
 void setSaySync(float seconds);
+// Interactive balloon: when true the "Say" act draws a green check and a red cross at
+// the bottom of the glass, and sayHit() maps a touch (in face units) to 1 = yes,
+// 2 = no, 0 = none. The same geometry draws and hit-tests, so they cannot drift.
+void setSayInteractive(bool on);
+bool sayInteractive();
+int sayHit(float x, float y);
+// The two response buttons, in face units (x0,y0 top-left, x1,y1 bottom-right).
+struct SayButton { float x0, y0, x1, y1; };
+SayButton sayYesButton();
+SayButton sayNoButton();
 // The duration of an act: the "Say" one grows with the text, so the balloon stays
 // on the glass long enough to read it.
 float duration(int i);

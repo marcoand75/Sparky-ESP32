@@ -249,6 +249,27 @@ void setSayTiming(float charsPerSec, float durationSec, float preSec) {
 
 void setSaySync(float seconds) { gSaySync = seconds > 0.0f ? seconds : 0.0f; }
 
+// ---- the interactive balloon (yes / no) --------------------------------------------
+// The response bar sits at the very bottom of the glass, below the balloon: two big
+// buttons, yes on the left (green) and no on the right (red). Drawing and hit-testing
+// share these rectangles, so a tap always lands where the button is.
+static bool gSayInteractive = false;
+static constexpr float kRespY0 = 50.0f, kRespY1 = 62.0f;
+static constexpr float kYesX0 = 8.0f, kYesX1 = 60.0f;
+static constexpr float kNoX0 = 68.0f, kNoX1 = 120.0f;
+
+void setSayInteractive(bool on) { gSayInteractive = on; }
+bool sayInteractive() { return gSayInteractive; }
+SayButton sayYesButton() { return {kYesX0, kRespY0, kYesX1, kRespY1}; }
+SayButton sayNoButton() { return {kNoX0, kRespY0, kNoX1, kRespY1}; }
+int sayHit(float x, float y) {
+  if (!gSayInteractive) return 0;
+  if (y < kRespY0 || y > kRespY1) return 0;
+  if (x >= kYesX0 && x <= kYesX1) return 1;
+  if (x >= kNoX0 && x <= kNoX1) return 2;
+  return 0;
+}
+
 SayLayout sayLayout(char (*rows)[SAY_LINE_MAX]) {
   SayLayout L;
   if (gSayIndex < 0) gSayIndex = find("Say");

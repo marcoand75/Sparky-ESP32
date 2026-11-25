@@ -7,6 +7,7 @@ import App, { icon, esc } from '../app.js';
 
 export default App.register({
   id: 'chat',
+  hidden: true,  // shown inside the Chat host
   label: 'Chat',
   icon: 'chat',
   group: 'Robot',
@@ -45,6 +46,15 @@ export default App.register({
           </div>
           <div class="btns" style="margin-top:10px">
             <button class="primary" id="btnSpeak">Ascolta</button>
+            <button id="btnAsk">Chiedi sì/no</button>
+          </div>
+          <div class="vballoon" id="vBalloon" hidden>
+            <div class="vb-head">
+              <span class="vb-eq"><i></i><i></i><i></i></span>
+              <span class="vb-name">Sparky</span>
+              <span class="vb-state" id="vbState"></span>
+            </div>
+            <div class="vb-text" id="vbText"></div>
           </div>
           <div class="msg" id="ttsStatus"></div>
           <p class="small muted" style="margin-top:14px">La risposta arriva in 2-10 s (TLS e modello). Il microfono registra 4 s e le trascrive.</p>
@@ -58,6 +68,55 @@ export default App.register({
     const log = $id('chatLog');
     const msg = $id('chatMsg');
     const ttsStatus = $id('ttsStatus');
+
+    // ---- the voice balloon (notification-style): text + a "playing" indicator ----
+    // The audio is the robot's own voice (the device speaks); here we mirror the glass
+    // balloon: the text types out and the little equalizer moves while it talks.
+    // Re-queried on each call: the tab HTML is rebuilt on navigation, so a cached node
+    // could be detached — that was why the balloon never appeared.
+    const balloonEl = () => $id('vBalloon');
+    const vbTextEl = () => $id('vbText');
+    const vbStateEl = () => $id('vbState');
+
+    const vbType = (text) => {
+      clearInterval(App._vbTypeT);
+      const el = vbTextEl();
+      if (!el) return;
+      el.textContent = '';
+      let i = 0;
+      App._vbTypeT = setInterval(() => {
+        i += 2;
+        el.textContent = text.slice(0, i);
+        if (i >= text.length) { clearInterval(App._vbTypeT); App._vbTypeT = null; }
+      }, 16);
+    };
+    const vbShow = (text, playing) => {
+      const b = balloonEl();
+      if (!b) return;
+      clearTimeout(App._vbHideT);
+      b.hidden = false;
+      b.classList.remove('err');
+      b.classList.toggle('playing', !!playing);
+      const st = vbStateEl();
+      if (st) st.textContent = playing ? 'in riproduzione' : '';
+      vbType(text);
+    };
+    const vbError = (text) => {
+      const b = balloonEl();
+      if (!b) return;
+      clearTimeout(App._vbHideT);
+      clearInterval(App._vbTypeT);
+      b.hidden = false;
+      b.classList.remove('playing');
+      b.classList.add('err');
+      const tx = vbTextEl(); if (tx) tx.textContent = text;
+      const st = vbStateEl(); if (st) st.textContent = 'errore';
+    };
+    const vbHide = (delay = 0) => {
+      clearTimeout(App._vbHideT);
+      const go = () => { const b = balloonEl(); if (b) { b.hidden = true; b.classList.remove('playing', 'err'); } };
+      if (delay > 0) App._vbHideT = setTimeout(go, delay); else go();
+    };
 
     if (!App.state.chatLog) App.state.chatLog = [];
     const render = () => {
@@ -107,20 +166,45 @@ export default App.register({
       return null;
     };
 
-    const ttsSay = async (text) => {
-      ttsStatus.textContent = 'genero la voce...';
-      try {
-        const r = await App.get('/api/voice/tts?text=' + encodeURIComponent(text));
-        if (!r || !r.ok) { ttsStatus.textContent = 'errore: ' + ((r && r.error) || '?'); return; }
-        await waitVoice('in riproduzione');
-      } catch (e) { ttsStatus.textContent = 'errore di rete'; }
+    // The voice goes through the notification system (the same door as the glass
+    // balloon): the robot shows the balloon with the text and speaks it. When the
+    // message is an interactive yes/no question, it resolves with the answer.
+    const waitNotify = async () => {
+      for (let i = 0; i < 140; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        let n = null;
+        try { n = await App.get('/api/notify'); } catch (e) { return null; }
+        if (n && n.response) return n;                       // an interactive answer arrived
+        if (!n || (!n.active && !n.interactive)) return n;   // the message is over
+      }
+      return null;
     };
+    const notifySay = async (text, interactive) => {
+      vbShow(text, true);
+      ttsStatus.textContent = '...';
+      try {
+        const r = await App.post('/api/notify', { text, tts: true, interactive: !!interactive });
+        if (!r || !r.ok) { const e = (r && r.error) || 'invio'; vbError('errore: ' + e); ttsStatus.textContent = 'errore: ' + e; return; }
+        const n = await waitNotify();
+        if (interactive) {
+          if (n && n.response) ttsStatus.textContent = 'risposta: ' + (n.response === 1 ? 'sì' : 'no');
+          else ttsStatus.textContent = 'nessuna risposta';
+        }
+        vbHide(1200);
+      } catch (e) { vbError('errore di rete'); ttsStatus.textContent = 'errore di rete'; }
+    };
+    const ttsSay = (text) => notifySay(text, false);
 
     // ---- the chat ----
     const refresh = async () => {
       try {
         const s = await App.get('/api/chat/status');
-        $id('chatProfile').textContent = s.assistant || '-';
+        let name = s.assistant || '-';
+        try {
+          const p = await App.get('/api/chat/profile');
+          if (p && p.name) name = p.name;
+        } catch (e) { /* keep the id */ }
+        $id('chatProfile').textContent = name;
       } catch (e) { /* the device is not there */ }
     };
 
@@ -190,17 +274,18 @@ export default App.register({
 
     $id('btnClear').addEventListener('click', () => {
       App.state.chatLog = [];
+      vbHide();
       render();
     });
 
-    $id('btnSpeak').addEventListener('click', async () => {
+    $id('btnSpeak').addEventListener('click', () => {
       const t = ($id('ttsText').value || 'Ciao, sono il robot Sparky').trim();
-      ttsStatus.textContent = '...';
-      try {
-        const r = await App.get('/api/voice/tts?text=' + encodeURIComponent(t));
-        if (!r || !r.ok) { ttsStatus.textContent = 'errore: ' + ((r && r.error) || 'invio'); return; }
-        await waitVoice('in riproduzione');
-      } catch (e) { ttsStatus.textContent = 'errore di rete'; }
+      notifySay(t, false);
+    });
+
+    $id('btnAsk').addEventListener('click', () => {
+      const t = ($id('ttsText').value || 'Vuoi che continui?').trim();
+      notifySay(t, true);  // interactive: the robot waits for the check / cross
     });
 
     render();
@@ -211,5 +296,8 @@ export default App.register({
   unmount() {
     clearInterval(App._chatTimer);
     App._chatTimer = null;
+    clearInterval(App._vbTypeT);
+    clearTimeout(App._vbHideT);
+    App._vbTypeT = App._vbHideT = null;
   },
 });

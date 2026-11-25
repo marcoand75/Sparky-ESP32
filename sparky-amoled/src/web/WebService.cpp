@@ -1297,6 +1297,7 @@ static void handleApiNotifyPost() {
   NotifierOpts o;
   o.tts = doc["tts"].is<bool>() ? doc["tts"].as<bool>() : false;
   o.priority = doc["priority"].is<int>() ? (uint8_t)constrain(doc["priority"].as<int>(), 0, 1) : 0;
+  o.interactive = doc["interactive"].is<bool>() && doc["interactive"].as<bool>();
   String file = doc["audioFile"] | "";
   String url = doc["audioUrl"] | "";
   String b64 = doc["audio"] | "";
@@ -1321,9 +1322,27 @@ static void handleApiNotifyGet() {
   doc["current"] = notifier.currentText();
   doc["queued"] = notifier.queued();
   doc["shown"] = (uint32_t)notifier.shown();
+  // The interactive state: whether the message on the glass is waiting for an answer,
+  // its id, and the last answer given (0 none, 1 yes, 2 no) so a flow can continue.
+  doc["interactive"] = notifier.awaitingResponse();
+  doc["currentId"] = notifier.currentId();
+  doc["response"] = (int)notifier.lastResponse();
+  doc["responseId"] = notifier.lastResponseId();
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
+}
+
+// POST /api/notify/respond {"answer":true} -> records the answer to the interactive
+// message on the glass (the same door the check / cross use).
+static void handleApiNotifyRespond() {
+  JsonDocument doc;
+  if (deserializeJson(doc, server->arg("plain")) || !doc["answer"].is<bool>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"answer (bool) required\"}");
+    return;
+  }
+  bool ok = notifier.respond(doc["answer"].as<bool>());
+  sendJson(ok ? 200 : 409, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"no pending question\"}");
 }
 
 static void handleApiNotifyCancel() {
@@ -2155,6 +2174,11 @@ static String settingsJson() {
   doc["notifySys"] = s.notifySys;
   doc["notifyTts"] = s.notifyTts;
   doc["notifyMask"] = (int)s.notifyMask;
+  // Proactivity: how often the robot speaks on its own, the persona's tone, and whether
+  // those lines are read aloud.
+  doc["proact"] = (int)s.proact;
+  doc["proactTts"] = s.proactTts;
+  doc["persona"] = (int)s.persona;
   String out;
   serializeJson(doc, out);
   return out;
@@ -3353,50 +3377,138 @@ struct ChatProfile {
   bool ok = false;
 };
 
+// ---- fast availability of a profile (cached) ---------------------------------------
+// Choosing a profile must not add seconds: a quick TCP connect to the host (short
+// timeout) is cached for a few seconds. The probe runs in the worker task (chat / tts),
+// never on the glass, so a 300 ms connect never shows up as a stutter.
+struct AvailCache {
+  char id[24];
+  bool ok;
+  uint32_t ms;
+};
+static AvailCache gAvail[8];
+static int gAvailN = 0;
+static constexpr uint32_t kAvailTtlMs = 12000;
+
+static bool fastProbeUrl(const String &url) {
+  int i = url.indexOf("://");
+  if (i < 0) return false;
+  bool secure = url.substring(0, i) == "https";
+  String rest = url.substring(i + 3);
+  int slash = rest.indexOf('/');
+  String host = (slash < 0) ? rest : rest.substring(0, slash);
+  int port = secure ? 443 : 80;
+  int colon = host.indexOf(':');
+  if (colon > 0) {
+    port = host.substring(colon + 1).toInt();
+    host = host.substring(0, colon);
+  }
+  char hostBuf[64];
+  snprintf(hostBuf, sizeof(hostBuf), "%s", host.c_str());
+  WiFiClient c;
+  c.setTimeout(300);
+  bool ok = c.connect(hostBuf, port);
+  c.stop();
+  return ok;
+}
+
+static bool profileAvailable(const String &id, const String &url) {
+  uint32_t now = millis();
+  for (int i = 0; i < gAvailN; i++) {
+    if (id == gAvail[i].id) {
+      if ((uint32_t)(now - gAvail[i].ms) < kAvailTtlMs) return gAvail[i].ok;
+      bool ok = fastProbeUrl(url);
+      gAvail[i].ok = ok;
+      gAvail[i].ms = now;
+      return ok;
+    }
+  }
+  bool ok = fastProbeUrl(url);
+  if (gAvailN < 8) {
+    snprintf(gAvail[gAvailN].id, sizeof(gAvail[gAvailN].id), "%s", id.c_str());
+    gAvail[gAvailN].ok = ok;
+    gAvail[gAvailN].ms = now;
+    gAvailN++;
+  }
+  return ok;
+}
+
+static void fillChatProfile(ChatProfile &p, JsonObject o) {
+  p.url = String(o["chatUrl"] | "");
+  p.key = String(o["chatKey"] | "");
+  p.model = String(o["model"] | "");
+  p.ttsUrl = String(o["ttsUrl"] | "");
+  p.ttsModel = String(o["ttsModel"] | "");
+  p.sttUrl = String(o["sttUrl"] | "");
+  p.sttModel = String(o["sttModel"] | "");
+  p.google = p.url.indexOf("googleapis") >= 0;
+  p.ok = p.url.length() > 0;
+}
+
 static ChatProfile activeChatProfile() {
   ChatProfile p;
   String active = nvsGet("assist", "active", "gemini");
-  if (active.length() == 0 || active == "gemini") {
-    p.key = nvsGet("assist", "gkey");
-    if (!p.key.length()) p.key = GEMINI_API_KEY;  // the compiled-in key (Secrets.h)
-    if (p.key.length()) {
-      p.url = "https://generativelanguage.googleapis.com/v1beta";
-      p.model = "gemini-2.0-flash";
-      p.google = true;
-      p.ok = true;
+  // Gemini is the alternative: it is used first when it is the active choice, and as a
+  // last resort when no custom profile is available.
+  auto useGemini = [&]() -> ChatProfile {
+    ChatProfile g;
+    g.key = nvsGet("assist", "gkey");
+    if (!g.key.length()) g.key = GEMINI_API_KEY;  // the compiled-in key (Secrets.h)
+    if (g.key.length()) {
+      g.url = "https://generativelanguage.googleapis.com/v1beta";
+      g.model = "gemini-2.0-flash";
+      g.google = true;
+      g.ok = true;
     }
-    return p;
-  }
+    return g;
+  };
+  if (active.length() == 0 || active == "gemini") return useGemini();
+
   JsonDocument d;
-  if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return p;
+  if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return p;  // alternatives mode: fail
   JsonArray arr = d.as<JsonArray>();
-  JsonObject found;
-  bool have = false;
+
+  // The enabled profiles, sorted by priority (then by their original order): the first
+  // available one wins, the next is the fallback, and so on.
+  struct Item {
+    JsonObject o;
+    int prio;
+    int idx;
+  };
+  Item items[16];
+  int n = 0, idx = 0;
   for (JsonObject o : arr) {
-    if (have) break;
-    if (String(o["id"] | "") == active) {
-      found = o;
-      have = true;
+    if (n >= 16) break;
+    bool en = o["enabled"].is<bool>() ? o["enabled"].as<bool>() : true;
+    if (!en) {
+      idx++;
+      continue;
     }
+    int pr = o["prio"].is<int>() ? o["prio"].as<int>() : 999;
+    items[n] = {o, pr, idx};
+    n++;
+    idx++;
   }
-  // The active id can point to a profile that was deleted or renamed: fall back to
-  // the first one instead of refusing every chat ("nessun profilo chat attivo").
-  if (!have && arr.size() > 0) {
-    found = arr[0];
-    have = true;
+  for (int i = 1; i < n; i++) {  // insertion sort: prio, then original order
+    Item k = items[i];
+    int j = i - 1;
+    while (j >= 0 && (items[j].prio > k.prio || (items[j].prio == k.prio && items[j].idx > k.idx))) {
+      items[j + 1] = items[j];
+      j--;
+    }
+    items[j + 1] = k;
   }
-  if (!have) {
-    Serial.printf("chat: no profile (active '%s', 0 profiles)\n", active.c_str());
+  for (int i = 0; i < n; i++) {
+    String id = String(items[i].o["id"] | "");
+    String url = String(items[i].o["chatUrl"] | "");
+    if (!url.length()) continue;
+    if (!profileAvailable(id, url)) continue;  // not available: try the next one
+    fillChatProfile(p, items[i].o);
+    Serial.printf("chat: profile '%s' available -> %s\n", id.c_str(), p.url.c_str());
     return p;
   }
-  p.url = String(found["chatUrl"] | "");
-  p.key = String(found["chatKey"] | "");
-  p.model = String(found["model"] | "");
-  p.ttsUrl = String(found["ttsUrl"] | "");
-  p.ttsModel = String(found["ttsModel"] | "");
-  p.google = p.url.indexOf("googleapis") >= 0;
-  p.ok = p.url.length() > 0;
-  Serial.printf("chat: profile '%s' -> %s\n", active.c_str(), p.url.c_str());
+  // None available: in alternatives mode this is a fail (Gemini is a separate mode).
+  Serial.println("chat: no available profile -> fail (alternatives mode)");
   return p;
 }
 
@@ -3811,7 +3923,10 @@ static ChatProfile voiceProfile() {
   if (act.ttsUrl.length()) return act;
   JsonDocument d;
   if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return act;
+  // The first enabled profile (in priority order) that carries a voicebox URL.
   for (JsonObject o : d.as<JsonArray>()) {
+    bool en = o["enabled"].is<bool>() ? o["enabled"].as<bool>() : true;
+    if (!en) continue;
     String u = String(o["ttsUrl"] | "");
     if (!u.length()) continue;
     act.ttsUrl = u;
@@ -5254,13 +5369,34 @@ static void handleAssistantVoicebox() {
   sendBody(200, "application/json", body.c_str(), body.length());
 }
 
+static void handleApiVersion() {
+  JsonDocument doc;
+  doc["version"] = FW_VERSION;
+  doc["build"] = BUILD_VERSION;
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
 static void handleApiChatProfile() {
   NetActivity::wifi();
   ChatProfile p = activeChatProfile();
   String active = nvsGet("assist", "active", "gemini");
   String prof = nvsGet("assist", "prof", "[]");
+  // The human name of the active profile (the chat page shows this, not the id).
+  String name = (!active.length() || active == "gemini") ? "Google Gemini" : active;
+  JsonDocument pd;
+  if (!deserializeJson(pd, prof)) {
+    for (JsonObject o : pd.as<JsonArray>()) {
+      if (String(o["id"] | "") == active) {
+        name = String(o["name"] | active);
+        break;
+      }
+    }
+  }
   JsonDocument doc;
   doc["active"] = active;
+  doc["name"] = name;
   doc["ok"] = p.ok;
   doc["url"] = p.url;
   doc["keyLen"] = (int)p.key.length();
@@ -5497,6 +5633,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
     server->on(a.path, HTTP_GET, [a]() { sendAsset(a); });
   }
   server->on("/api/info", handleApiInfo);
+  server->on("/api/version", handleApiVersion);
   server->on("/api/serial", handleApiSerial);
   server->on("/api/perf", handleApiPerf);
   server->on("/api/stats", handleApiStats);
@@ -5527,6 +5664,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/notify", HTTP_GET, handleApiNotifyGet);
   server->on("/api/notify", HTTP_DELETE, handleApiNotifyClear);
   server->on("/api/notify/cancel", HTTP_POST, handleApiNotifyCancel);
+  server->on("/api/notify/respond", HTTP_POST, handleApiNotifyRespond);
   // BLE: the stack on/off (the page's switch). POST only: a GET must never change
   // anything, otherwise a stray request (a probe, a prefetch, a reload) silently flips
   // the flag and the device reboots into BLE mode with the web server off.

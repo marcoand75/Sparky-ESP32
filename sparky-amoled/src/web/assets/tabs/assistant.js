@@ -5,6 +5,7 @@ import App, { icon, esc } from '../app.js';
 
 export default App.register({
   id: 'assistant',
+  hidden: true,  // shown inside the Chat host
   label: 'Assistente',
   icon: 'assistant',
   group: 'Robot',
@@ -40,8 +41,13 @@ export default App.register({
           <span class="h-actions"><span class="pill" id="asActive">—</span><button class="sm" id="btnNewProfile">Nuovo</button></span>
         </div>
         <div class="panel-b">
+          <div class="subnav" role="tablist" style="margin-bottom:10px">
+            <button class="subtab" id="asModeGemini" role="tab">Gemini</button>
+            <button class="subtab" id="asModeAlts" role="tab">Profili alternativi</button>
+          </div>
           <div class="list" id="asProfiles"><p class="muted">carico...</p></div>
           <p class="small muted" style="margin:12px 0 0">Un solo URL per profilo: il firmware usa <code>/v1/chat/completions</code> per la chat, <code>/generate</code> per la voce, <code>/transcribe</code> per lo STT e <code>/v1/voice/chat</code> per la chat vocale.</p>
+          <p class="small muted">In modalità <b>Gemini</b> i profili alternativi non sono in uso. In modalità <b>Profili alternativi</b> il robot prova gli abilitati in ordine di priorità.</p>
         </div>
       </section>
 
@@ -118,54 +124,93 @@ export default App.register({
       const box = $id('asProfiles');
       if (!box) return;
       box.innerHTML = '';
+      // Custom profiles carry enabled (active) and prio (order). The first available in
+      // prio order is used; Gemini is the alternative (the builtin row).
+      const profs = (data.profiles || []).map((p, i) => ({
+        ...p,
+        prio: p.prio !== undefined ? p.prio : i,
+        enabled: p.enabled !== false,
+      }));
       const all = [{ id: 'gemini', name: 'Google Gemini', active: !data.activeId || data.activeId === 'gemini', builtin: true }]
-        // The profiles in NVS carry no "active": the active one is the one whose id
-        // matches activeId. Without this line no profile ever showed "in uso".
-        .concat((data.profiles || []).map((p) => ({ ...p, active: p.id === data.activeId })));
+        .concat(profs);
+      const gmode = !data.activeId || data.activeId === 'gemini';
       const ap = $id('asActive');
       if (ap) {
-        const act = all.find((p) => p.active);
-        // Two nodes: the label is translated by the dictionary, the name is data.
-        ap.innerHTML = '<span>in uso:</span> <b></b>';
-        ap.querySelector('b').textContent = act ? act.name : 'nessuno';
-        ap.className = 'pill' + (act ? '' : ' off');
-        ap.title = 'Profilo che il robot usa per la chat vocale e il testo';
+        const nOn = profs.filter((p) => p.enabled).length;
+        if (gmode) {
+          ap.innerHTML = '<span>in uso:</span> <b>Gemini</b>';
+          ap.className = 'pill';
+        } else {
+          ap.innerHTML = '<span>attivi:</span> <b></b>';
+          ap.querySelector('b').textContent = nOn ? String(nOn) : 'nessuno';
+          ap.className = 'pill' + (nOn ? '' : ' off');
+        }
+        ap.title = gmode ? 'Modalità Gemini: i profili alternativi non sono in uso'
+                         : 'Profili alternativi attivi, in ordine di priorità';
       }
+      const mg = $id('asModeGemini'), ma = $id('asModeAlts');
+      if (mg) mg.classList.toggle('active', gmode);
+      if (ma) ma.classList.toggle('active', !gmode);
+      const persist = async (list) => {
+        try { await App.post('/api/assistant', { profiles: list }); } catch (e) { App.toast('errore: ' + e.message, 'err'); }
+        load();
+      };
+      const move = (list, p, dir) => {
+        const i = list.indexOf(p), j = i + dir;
+        if (i < 0 || j < 0 || j >= list.length) return;
+        [list[i], list[j]] = [list[j], list[i]];
+        list.forEach((x, k) => { x.prio = k; });  // keep prio = position
+        persist(list.map((x) => ({ ...x })));
+      };
       for (const p of all) {
         const row = document.createElement('div');
         row.className = 'item';
         const nm = document.createElement('span');
         nm.className = 'nm';
         nm.textContent = p.name;
-        if (p.active) nm.style.color = 'var(--teal)';
         const btns = document.createElement('span');
         btns.className = 'btns';
-        if (p.active) {
-          // Its own span so the dictionary translates the words, not the name.
-          const bd = document.createElement('span');
-          bd.className = 'pill';
-          bd.style.marginLeft = '6px';
-          bd.textContent = 'IN USO';
-          nm.appendChild(bd);
-        }
-        if (!p.builtin) {
+        if (p.builtin) {
+          if (p.active) {
+            const bd = document.createElement('span');
+            bd.className = 'pill';
+            bd.style.marginLeft = '6px';
+            bd.textContent = 'IN USO';
+            nm.appendChild(bd);
+          }
+          if (!p.active) {
+            const useBtn = document.createElement('button');
+            useBtn.className = 'sm';
+            useBtn.textContent = 'Usa';
+            useBtn.addEventListener('click', () => use(p.id));
+            btns.appendChild(useBtn);
+          }
+        } else {
+          if (!p.enabled) nm.style.opacity = '.55';
+          const en = document.createElement('label');
+          en.className = 'chk';
+          en.style.marginRight = '6px';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = p.enabled;
+          // The alternatives stay editable in Gemini mode (so you can set them up for
+          // later); they are simply not used while Gemini is the active mode.
+          cb.addEventListener('change', () => { p.enabled = cb.checked; persist(profs.map((x) => ({ ...x }))); });
+          en.append(cb, document.createTextNode('Attivo'));
+          btns.appendChild(en);
+          const up = document.createElement('button');
+          up.className = 'sm'; up.textContent = '↑'; up.title = 'Aumenta priorità';
+          up.addEventListener('click', () => move(profs, p, -1));
+          const dn = document.createElement('button');
+          dn.className = 'sm'; dn.textContent = '↓'; dn.title = 'Riduci priorità';
+          dn.addEventListener('click', () => move(profs, p, +1));
           const ed = document.createElement('button');
-          ed.className = 'sm';
-          ed.textContent = 'Modifica';
+          ed.className = 'sm'; ed.textContent = 'Modifica';
           ed.addEventListener('click', () => edit(p));
           const del = document.createElement('button');
-          del.className = 'sm danger';
-          del.textContent = 'Elimina';
+          del.className = 'sm danger'; del.textContent = 'Elimina';
           del.addEventListener('click', () => del2(p.id));
-          btns.append(ed, del);
-        }
-        if (!p.active) {
-          // NOT "use": that name is taken below by the click handler itself.
-          const useBtn = document.createElement('button');
-          useBtn.className = 'sm';
-          useBtn.textContent = 'Usa';
-          useBtn.addEventListener('click', () => use(p.id));
-          btns.appendChild(useBtn);
+          btns.append(up, dn, ed, del);
         }
         row.append(nm, btns);
         box.appendChild(row);
@@ -194,17 +239,23 @@ export default App.register({
       s.dataset.cur = cur;
     };
 
-    const form = () => ({
-      id: editId || ('p' + Date.now()),
-      name: $id('asName').value,
-      chatUrl: $id('asChatUrl').value,
-      chatKey: $id('asChatKey').value,
-      model: $id('asModel').value,
-      sttUrl: '',
-      sttModel: $id('asSttModel').value,
-      ttsUrl: '',
-      ttsModel: $id('asTtsModel').value,
-    });
+    const form = () => {
+      const id = editId || ('p' + Date.now());
+      const ex = ((data && data.profiles) || []).find((x) => x.id === id);
+      return {
+        id,
+        name: $id('asName').value,
+        chatUrl: $id('asChatUrl').value,
+        chatKey: $id('asChatKey').value,
+        model: $id('asModel').value,
+        sttUrl: '',
+        sttModel: $id('asSttModel').value,
+        ttsUrl: '',
+        ttsModel: $id('asTtsModel').value,
+        enabled: ex ? ex.enabled !== false : true,
+        prio: ex && ex.prio !== undefined ? ex.prio : 999,
+      };
+    };
 
     const clearForm = () => {
       editId = null;
@@ -293,6 +344,15 @@ export default App.register({
     // ---- the profiles ----
     $id('btnNewProfile').addEventListener('click', clearForm);
     $id('btnProfileClear').addEventListener('click', clearForm);
+
+    // The mode: Gemini (the alternatives are ignored) or the enabled alternatives by
+    // priority. Switching to "alts" is how Gemini is turned off.
+    const setMode = async (id) => {
+      try { await App.post('/api/assistant', { activeId: id }); load(); }
+      catch (e) { App.toast('errore: ' + e.message, 'err'); }
+    };
+    if ($id('asModeGemini')) $id('asModeGemini').addEventListener('click', () => setMode('gemini'));
+    if ($id('asModeAlts')) $id('asModeAlts').addEventListener('click', () => setMode('alts'));
 
     $id('btnProfileSave').addEventListener('click', async () => {
       const p = form();

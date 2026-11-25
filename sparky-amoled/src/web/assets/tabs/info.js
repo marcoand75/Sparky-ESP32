@@ -42,6 +42,7 @@ export default App.register({
             <div class="row"><span class="r-label">IMU</span><span class="r-value" id="kImu">—</span></div>
             <div class="row"><span class="r-label">Microfono</span><span class="r-value" id="kMic">—</span></div>
             <div class="row"><span class="r-label">Eventi registrati</span><span class="r-value" id="kEvents">—</span></div>
+            <div class="row"><span class="r-label">Firmware</span><span class="r-value mono" id="kFw">—</span></div>
           </div>
           <div class="msg" id="infoMsg"></div>
         </div>
@@ -97,6 +98,10 @@ export default App.register({
         set('kImu', d.imuValid ? 'ok' : 'n/a');
         set('kMic', (d.micLevel || 0).toFixed(3));
         set('kEvents', String(d.events === undefined ? '—' : d.events));
+        try {
+          const v = await App.get('/api/version');
+          set('kFw', (v.version || '—') + (v.build ? ' · ' + v.build : ''));
+        } catch (e) { set('kFw', '—'); }
         if (msg) { msg.className = 'msg'; msg.textContent = ''; }
       } catch (e) {
         if (msg) { msg.className = 'msg err'; msg.textContent = 'errore: ' + e.message; }

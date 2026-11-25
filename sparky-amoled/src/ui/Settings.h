@@ -112,6 +112,12 @@ struct Settings {
   bool notifySys = true;
   bool notifyTts = false;
   uint8_t notifyMask = 0x0F;
+  // Proactivity: the robot speaks on its own now and then (0 off, 1 low, 2 medium,
+  // 3 high), with the lines of a persona (0 Sparky, 1 formal, 2 simple) and, optionally,
+  // read aloud. It never interrupts a conversation, music or a dark screen.
+  uint8_t proact = 0;
+  bool proactTts = false;
+  uint8_t persona = 0;
 
   // ---- status bar ------------------------------------------------------------------
   // What the top of the home screen shows. Every item is optional: the glass is small and

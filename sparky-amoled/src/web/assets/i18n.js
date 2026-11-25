@@ -139,6 +139,7 @@ const DICTS = {
     'File (SD)': 'Files (SD)',
     Viso: 'Face',
     'Assistente e voce': 'Assistant and voice',
+    'in riproduzione': 'playing',
     'App sul vetro': 'Apps on the glass',
     'Stream e news': 'Streams and news',
     Metodo: 'Method',

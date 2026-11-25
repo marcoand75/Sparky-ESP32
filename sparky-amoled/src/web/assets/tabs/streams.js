@@ -5,6 +5,7 @@ import App, { icon, esc } from '../app.js';
 
 export default App.register({
   id: 'streams',
+  hidden: true,  // shown inside the Streaming host
   label: 'Stream',
   icon: 'streams',
   group: 'Media',

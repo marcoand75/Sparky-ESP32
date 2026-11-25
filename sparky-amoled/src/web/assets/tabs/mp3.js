@@ -30,6 +30,7 @@ const STYLE = `
 
 export default App.register({
   id: 'mp3',
+  hidden: true,  // shown inside the Media host
   label: 'MP3',
   icon: 'mp3',
   group: 'Media',

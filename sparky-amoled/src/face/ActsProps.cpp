@@ -747,6 +747,19 @@ void actSayDraw(Canvas &c, const ActFrame &f, const FaceFrame &, uint8_t layer) 
     left -= len + 1;
     if (left < 0) left = 0;
   }
+
+  // Interactive balloon: the answer buttons at the bottom, a green ✓ and a red ✗.
+  if (Acts::sayInteractive()) {
+    Acts::SayButton y = Acts::sayYesButton(), n = Acts::sayNoButton();
+    float cy = (y.y0 + y.y1) * 0.5f, cx = (y.x0 + y.x1) * 0.5f;
+    c.fillRoundRect(y.x0, y.y0, y.x1 - y.x0, y.y1 - y.y0, 3.0f, Rgb(0x35E07A));
+    c.thickLine(cx - 3.0f, cy, cx - 1.0f, cy + 2.6f, 0.9f, Paint(Rgb(0x0B1016)));
+    c.thickLine(cx - 1.0f, cy + 2.6f, cx + 3.6f, cy - 3.0f, 0.9f, Paint(Rgb(0x0B1016)));
+    float nx = (n.x0 + n.x1) * 0.5f, ny = (n.y0 + n.y1) * 0.5f;
+    c.fillRoundRect(n.x0, n.y0, n.x1 - n.x0, n.y1 - n.y0, 3.0f, Rgb(0xE5484D));
+    c.thickLine(nx - 3.0f, ny - 3.0f, nx + 3.0f, ny + 3.0f, 0.9f, Paint(Rgb(0x0B1016)));
+    c.thickLine(nx - 3.0f, ny + 3.0f, nx + 3.0f, ny - 3.0f, 0.9f, Paint(Rgb(0x0B1016)));
+  }
 }
 
 // ---- Fly: follows a fly until it lands on its nose -------------------------------------

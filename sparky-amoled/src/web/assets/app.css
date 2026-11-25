@@ -685,6 +685,38 @@ button.on { background: var(--accent-soft); border-color: color-mix(in srgb, var
 }
 .msg-row .say:hover { color: var(--accent); }
 
+/* ---- the voice balloon (notification-style, in the chat) ------------------------ */
+
+.vballoon {
+  margin-top: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-sm);
+  animation: vb-in 0.18s ease;
+}
+.vballoon[hidden] { display: none; }
+.vballoon.err { border-left-color: var(--red); }
+.vb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.vb-name { font-weight: 600; font-size: 12px; color: var(--ink-2); }
+.vb-state { font-size: 11px; color: var(--muted); margin-left: auto; }
+.vb-text { font-size: 13px; line-height: 1.45; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.vb-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; width: 14px; }
+.vb-eq i { display: block; width: 3px; height: 3px; border-radius: 1px; background: var(--accent); }
+.vballoon.playing .vb-eq i { animation: vb-eq 0.9s ease-in-out infinite; }
+.vballoon.playing .vb-eq i:nth-child(1) { animation-delay: 0s; }
+.vballoon.playing .vb-eq i:nth-child(2) { animation-delay: 0.25s; }
+.vballoon.playing .vb-eq i:nth-child(3) { animation-delay: 0.5s; }
+.vballoon.err .vb-eq i { background: var(--red); animation: none; height: 3px; }
+@keyframes vb-eq { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+@keyframes vb-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .vballoon.playing .vb-eq i { animation: none; height: 8px; }
+  .vballoon { animation: none; }
+}
+
 /* ---- the spinner ---------------------------------------------------------------- */
 
 .spin {
@@ -827,3 +859,15 @@ pre { padding: 10px 12px; overflow-x: auto; line-height: 1.5; }
   .topbar-tools .pill { display: none; }
   .topbar-title p { display: none; }
 }
+
+/* ---- the sub-tabs (a host tab with a segmented control) ------------------------- */
+.subnav { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+.subtab {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2);
+  border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer;
+}
+.subtab.active { background: var(--accent); border-color: var(--accent); color: #0b1016; font-weight: 600; }
+.subpane { display: none; }
+.subpane.active { display: block; }
+.settings-actions { display: flex; gap: 8px; align-items: center; margin: 0 0 14px; flex-wrap: wrap; }
+.settings-actions .msg { margin: 0; }

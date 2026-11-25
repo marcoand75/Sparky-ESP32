@@ -1819,6 +1819,41 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   Serial.println("robot ready (type 'list')");
 }
 
+// Proactive messages: the robot speaks on its own, now and then, to be company. The
+// frequency is the user's (Settings → Proattività: 0 off, 1 low, 2 medium, 3 high) and
+// so is the tone (persona). It never interrupts: it waits for a free glass, a lit screen
+// and nothing playing, so it stays a gentle presence instead of a nuisance.
+static void proactiveTick(uint32_t now) {
+  uint8_t lvl = settings.proact;
+  if (!lvl) return;
+  if (notifier.active() || notifier.queued()) return;  // the glass is busy
+  if (talk.active() || WebService::isMusic()) return;  // a conversation or music comes first
+  if (screenMgr.off) return;                            // nobody is looking at a dark screen
+  static const uint32_t kGapMs[4] = {0, 900000, 480000, 240000};  // 15 / 8 / 4 min
+  static uint32_t lastMs = 0;
+  uint32_t gap = kGapMs[lvl & 3];
+  if (gap && (uint32_t)(now - lastMs) < gap) return;
+
+  // A small set of lines per persona (0 Sparky, 1 maggiordomo, 2 semplice): the robot
+  // rotates through them so it does not repeat the same sentence every time.
+  static const char *kLines[3][3] = {
+      {"Sono qui se ti servo!", "Ti va di fare due parole?", "Come sta andando la giornata?"},
+      {"Se ha bisogno, sono a disposizione.", "Posso esserle utile in qualcosa?",
+       "Mi permetto di chiederle come va."},
+      {"Ciao!", "Tutto bene?", "Sono qui."},
+  };
+  static uint8_t idx = 0;
+  const char *msg = kLines[settings.persona % 3][idx % 3];
+  idx++;
+  NotifierOpts o;
+  o.cat = CAT_USER;  // not filtered by the system options: proactivity has its own switch
+  o.tts = settings.proactTts;
+  notifier.post(msg, o);
+  lastMs = now;
+  Serial.printf("proactive: '%s' (persona %u, tts %d)\n", msg, (unsigned)settings.persona,
+                settings.proactTts ? 1 : 0);
+}
+
 void loop() {
   // A setting asked for a restart (BLE mode): do it at the top of the loop, so the
   // reboot happens even when an app is open and the frame returns early.
@@ -2041,11 +2076,18 @@ void loop() {
     // Wi-Fi radio off: the timeout counts from the screen going dark (Settings → Rete →
     // "WiFi off"), not from the boot. A conversation or music that is still playing
     // keeps the radio: cutting it would break what the user is listening to.
-    const uint32_t wifiOffMs = settings.wifiOffMs();
-    if (wifiOffMs && (uint32_t)(now - screenMgr.offAt) >= wifiOffMs) {
-      if (!talk.active() && !WebService::isMusic()) Net::radioOff("screen idle");
-    } else if (!wifiOffMs && Net::radioOff()) {
-      Net::radioOn();  // the option was turned off while the glass is dark
+    // ONLY while the glass is still dark: a wake above turned the screen (and, through
+    // wake(), the radio) back on and reset offAt to 0. Without this guard the elapsed
+    // time read as "dark for hours" and the radio was switched off again on the very
+    // frame it had just been switched on — the badge blinked, went grey, and the robot
+    // never rejoined until a reboot. Re-checking off here makes the wake stick.
+    if (screenMgr.off) {
+      const uint32_t wifiOffMs = settings.wifiOffMs();
+      if (wifiOffMs && (uint32_t)(now - screenMgr.offAt) >= wifiOffMs) {
+        if (!talk.active() && !WebService::isMusic()) Net::radioOff("screen idle");
+      } else if (!wifiOffMs && Net::radioOff()) {
+        Net::radioOn();  // the option was turned off while the glass is dark
+      }
     }
     screenMgr.update(now, s);
     talk.update(now);  // keep a conversation alive behind a dark screen
@@ -2064,15 +2106,22 @@ void loop() {
     }
   }
 
-  // A touch cancels the message on the glass: the audio and the typing stop, the
-  // queue goes on with the next one.
+  // A touch on the message on the glass: an interactive one (check / cross) takes the
+  // tap as the answer; any other message is cancelled, as before.
   if (notifier.active() && (s.gesture == G_TAP || s.gesture == G_STROKE)) {
-    notifier.cancel();
+    if (notifier.currentInteractive()) {
+      notifier.tap(s.gestureX, s.gestureY);  // the check / cross answer (the tap is consumed)
+    } else {
+      notifier.cancel();
+    }
     s.gesture = G_NONE;
     s.touching = false;
   }
   // The notifier retires the finished messages and puts the next one on the glass.
   notifier.poll(now);
+  // Proactive messages: the robot says something on its own, now and then, with a
+  // frequency and a tone chosen by the user (Settings → Proattività).
+  proactiveTick(now);
   // System messages through the same door: the Wi-Fi link, the radio, the battery and
   // the boot errors. Categories and the voice are the user's settings (notifySys,
   // notifyMask, notifyTts); the notifier drops what is disabled and rate-limits.

@@ -46,6 +46,8 @@ const Key kNum[] = {
     {"lang", &Settings::lang, nullptr},
     {"webLang", &Settings::webLang, nullptr},
     {"notifyMask", &Settings::notifyMask, nullptr},
+    {"proact", &Settings::proact, nullptr},
+    {"persona", &Settings::persona, nullptr},
 };
 const int kNumCount = (int)(sizeof(kNum) / sizeof(kNum[0]));
 
@@ -66,6 +68,7 @@ const Key kBool[] = {
     {"wifiSleep", nullptr, &Settings::wifiSleep},
     {"notifySys", nullptr, &Settings::notifySys},
     {"notifyTts", nullptr, &Settings::notifyTts},
+    {"proactTts", nullptr, &Settings::proactTts},
 };
 const int kBoolCount = (int)(sizeof(kBool) / sizeof(kBool[0]));
 

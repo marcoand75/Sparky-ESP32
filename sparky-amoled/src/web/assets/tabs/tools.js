@@ -5,6 +5,7 @@ import App, { icon, esc, bytes } from '../app.js';
 
 export default App.register({
   id: 'tools',
+  hidden: true,  // shown inside the Media host
   label: 'Audio',
   icon: 'tools',
   group: 'Media',

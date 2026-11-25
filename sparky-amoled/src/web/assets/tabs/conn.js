@@ -9,6 +9,7 @@ const BLE_CHR = '0000FFE1-0000-1000-8000-00805F9B34FB';
 
 export default App.register({
   id: 'conn',
+  hidden: true,  // shown inside the Sistema host
   label: 'Connettività',
   icon: 'conn',
   group: 'Sistema',
@@ -51,21 +52,7 @@ export default App.register({
 
           <p class="small muted" style="margin-top:12px">Le password restano nel device. Le reti salvate sono persistenti anche senza SD.</p>
           <div class="list" id="savedList"></div>
-
-          <div class="rows" style="margin-top:12px">
-            <div class="row stack">
-              <span class="r-label">Spegni la radio Wi-Fi <small>a schermo spento, per non consumare</small></span>
-              <select id="wifiOff">
-                <option value="0">mai</option>
-                <option value="1">1 min</option>
-                <option value="2">2 min</option>
-                <option value="5">5 min</option>
-                <option value="10">10 min</option>
-                <option value="15">15 min</option>
-                <option value="30">30 min</option>
-              </select>
-            </div>
-          </div>
+          <p class="small muted" style="margin-top:12px">Lo spegnimento della radio Wi-Fi per risparmiare si imposta in <b>Impostazioni → Risparmio</b>.</p>
         </div>
       </section>
 
@@ -82,37 +69,6 @@ export default App.register({
           <div class="list" id="bleList" style="margin-top:10px"></div>
           <p class="small muted" style="margin-top:12px">Il BLE costa circa 64 KB di RAM interna: accanto al web server servono almeno <b>90 KB liberi</b> e un blocco contiguo di <b>32 KB</b>; se mancano la radio non parte e il pulsante lo segnala (il dispositivo <b>non</b> si riavvia). La pagina BLE Scanner sul vetro, invece, in quel caso salva la preferenza e riavvia: la radio parte al boot, prima del Wi-Fi, e il web resta spento finché non la si spegne da lì.</p>
           <p class="small muted">Servizio GATT <code>${BLE_SVC}</code> — caratteristica <code>${BLE_CHR}</code>.</p>
-        </div>
-      </section>
-
-      <section class="panel span-2">
-        <div class="panel-h"><span class="h-icon">${icon('streams')}</span><h2>Streaming</h2>
-          <span class="h-actions"><button class="sm" id="btnStreamRefresh">Aggiorna</button></span>
-        </div>
-        <div class="panel-b">
-          <div class="kpis" id="streamInfo" style="margin-bottom:12px"></div>
-          <div class="rows">
-            <div class="row stack">
-              <span class="r-label">URL video <small>MJPEG, il vetro diventa lo stream</small></span>
-              <div class="barRow">
-                <input id="streamUrl" type="text" placeholder="http://192.168.100.68:8080/">
-                <button class="primary" id="btnStreamOpen">Apri</button>
-                <button class="danger" id="btnStreamClose">Chiudi</button>
-              </div>
-            </div>
-            <div class="row stack">
-              <span class="r-label">URL audio <small>PCM 16 kHz mono, vuoto = in attesa</small></span>
-              <div class="barRow">
-                <input id="audioUrl" type="text" placeholder="http://192.168.100.68:8080/pcm">
-                <button id="btnAudioOn">Audio on</button>
-                <button class="ghost" id="btnAudioOff">Audio off</button>
-              </div>
-            </div>
-          </div>
-          <p class="small muted" style="margin-top:10px">
-            <code>ffmpeg -i in.mp4 -f mpjpeg -q:v 6 -r 10 http://&lt;device&gt;:8080/mjpe</code> ·
-            audio: <code>ffmpeg -i in.mp4 -f s16le -ar 16000 -ac 1 http://&lt;device&gt;:8081/pcm</code>
-          </p>
         </div>
       </section>
     </div>`;
@@ -360,22 +316,8 @@ export default App.register({
       }, 1000);
     };
 
-    // ---- the live stream ----
-    const streamLoad = async () => {
-      let d = null;
-      try { d = await App.get('/api/stream'); } catch (e) { return; }
-      $id('streamInfo').innerHTML = `
-        <div class="kpi"><span>Stato</span><b style="font-size:13px">${esc(d.state || '-')}</b></div>
-        <div class="kpi"><span>FPS</span><b style="font-size:13px">${d.fps || 0}</b></div>
-        <div class="kpi"><span>Risoluzione</span><b style="font-size:13px">${d.w || 0}x${d.h || 0}</b></div>
-        <div class="kpi"><span>Frame</span><b style="font-size:13px">${d.frames || 0}</b></div>
-        <div class="kpi"><span>MB</span><b style="font-size:13px">${((d.bytes || 0) / 1048576).toFixed(1)}</b></div>
-        <div class="kpi"><span>Audio</span><b style="font-size:13px">${d.audio ? 'on' : 'off'}</b></div>`;
-    };
-
     const load = async () => {
       await bleLoad();
-      await streamLoad();
       try {
         const s = await App.get('/api/net');
         $id('wifiState').textContent = s.state || 'idle';
@@ -388,22 +330,6 @@ export default App.register({
     };
 
     $id('btnWifiScan').addEventListener('click', wifiScan);
-    // Wi-Fi radio timeout: the minutes are counted from the screen going dark, and the
-    // radio comes back with the screen (the usual scan/retry). 0 = never.
-    const wo = $id('wifiOff');
-    if (wo) {
-      try {
-        const s0 = await App.get('/api/settings');
-        if (s0 && s0.wifiOff !== undefined && s0.wifiOff !== null) wo.value = String(s0.wifiOff);
-      } catch (e) { /* the device is not there yet: keep "mai" */ }
-      wo.addEventListener('change', async () => {
-        try {
-          await App.post('/api/settings', { wifiOff: Number(wo.value) });
-          say('spegnimento Wi-Fi: ' + wo.options[wo.selectedIndex].text, 'ok');
-          App.flash();
-        } catch (e) { say('errore: ' + e.message, 'err'); }
-      });
-    }
     $id('btnWifiSave').addEventListener('click', () => wifiSave(false));
     $id('btnWifiConnect').addEventListener('click', () => wifiSave(true));
     $id('btnWifiNew').addEventListener('click', wifiReset);
@@ -434,26 +360,6 @@ export default App.register({
       App.toast('BLE: ' + (why || 'stato non raggiunto'), 'err');
     });
     $id('btnBleScan').addEventListener('click', bleScan);
-    $id('btnStreamRefresh').addEventListener('click', streamLoad);
-    $id('btnStreamOpen').addEventListener('click', async () => {
-      const u = $id('streamUrl').value;
-      if (!u) return;
-      const r = await App.post('/api/stream/open', { url: u });
-      if (!r.ok) App.toast('Stream: ' + (r.error || 'errore'), 'err');
-      streamLoad();
-    });
-    $id('btnStreamClose').addEventListener('click', async () => {
-      await App.post('/api/stream/close');
-      streamLoad();
-    });
-    $id('btnAudioOn').addEventListener('click', async () => {
-      await App.post('/api/stream/audio', { url: $id('audioUrl').value });
-      streamLoad();
-    });
-    $id('btnAudioOff').addEventListener('click', async () => {
-      await App.post('/api/stream/audio', { url: '-' });
-      streamLoad();
-    });
 
     await load();
     // No auto-polling of the live stream state: the user clicks "Aggiorna" in the

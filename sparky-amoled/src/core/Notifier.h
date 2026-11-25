@@ -25,6 +25,7 @@ struct NotifierOpts {
   const char *audioUrl = nullptr;  // http(s) URL of a WAV
   const char *audioB64 = nullptr;  // base64 of a small WAV
   uint8_t priority = 0;            // 1 = jump the queue (still after the current one)
+  bool interactive = false;        // draw a green check / red cross and wait for a tap
 };
 
 class Notifier {
@@ -45,6 +46,17 @@ class Notifier {
   void poll(uint32_t nowMs);
   // The worker (TTS/audio) reports that the audio of the current message is over.
   void audioDone(int id);
+  // Interactive messages: the one on the glass waits for a tap on the check / cross
+  // (or a timeout). tap() feeds a touch (face units) and returns true when it was an
+  // answer; respond() records yes/no and retires the message. The answer stays readable
+  // through lastResponse()/lastResponseId() so an action can run on it.
+  bool tap(float x, float y);
+  bool respond(bool yes);
+  bool awaitingResponse() const;    // an interactive message is on the glass, unanswered
+  uint8_t lastResponse() const;     // 0 none, 1 yes, 2 no (the last answer given)
+  uint32_t lastResponseId() const;  // the id of the message that was answered
+  bool currentInteractive() const;
+  uint32_t currentId() const;
 
  private:
   static void workerEntry(void *arg);
@@ -63,6 +75,9 @@ class Notifier {
   uint32_t shown_ = 0;
   uint32_t lastCatMs_[5] = {};  // anti-flood: one system message per category every 20 s
   uint32_t nextId_ = 1;
+  uint32_t respEndMs_ = 0;      // when an interactive message gives up waiting
+  uint8_t lastResponse_ = 0;    // 0 none, 1 yes, 2 no
+  uint32_t lastResponseId_ = 0;
   volatile bool abortAudio_ = false;
   volatile int workerSlot_ = -1;  // the slot the worker is playing (-1 = idle)
   void *workerHandle_ = nullptr;
