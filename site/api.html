@@ -10,8 +10,8 @@
 <body>
 <header class="top" id="site-header"></header>
 
-<main class="wrap">
-  <section class="hero reveal">
+<main>
+  <section class="hero wrap reveal">
     <div>
       <h1>HTTP<span class="accent">-API</span></h1>
       <p class="lead">
@@ -23,159 +23,182 @@
         <a class="btn ghost" href="tech.html"><span data-i18n="nav.tech">Tecnico</span></a>
       </div>
     </div>
+    <div class="hero-face-wrap reveal" style="transition-delay:.15s">
+      <div class="hero-face-frame">
+        <img src="img/web-api.png" alt="API tab" style="display:block;width:100%;border-radius:16px">
+      </div>
+    </div>
   </section>
 
-  <div class="kpis reveal">
-    <div class="kpi"><span>Endpoint</span><b data-count="77" data-key="commits">0</b></div>
-    <div class="kpi accent"><span>Gruppi</span><b>9</b></div>
-    <div class="kpi ok"><span>Metodo principale</span><b>GET / POST</b></div>
+  <div class="kpis wrap reveal">
+    <div class="kpi accent"><span>Endpoint totali</span><b>~98</b></div>
+    <div class="kpi ok"><span>Gruppi</span><b>9</b></div>
+    <div class="kpi"><span>Metodo principale</span><b>GET / POST</b></div>
     <div class="kpi warn"><span>Formato risposta</span><b>JSON</b></div>
   </div>
 
-  <p class="sub reveal"><span class="it">URL base <code>http://&lt;ip-del-robot&gt;</code>. Tutto risponde JSON tranne la pagina, la copertina e il CSV. I gruppi sono espandibili; l'esempio mostra richiesta e risposta dove disponibile.</span><span class="en">Base URL <code>http://&lt;robot-ip&gt;</code>. Everything answers JSON except the page, the cover and the CSV. Groups are expandable; request and response examples are shown where available.</span></p>
-
-  <div class="api-grp reveal">
-    <summary>Sistema <span class="muted" style="font-weight:400">(15)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/</td><td>La pagina (questa)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/app/*</td><td>I file della pagina: app.css, app.js, tabs/*.js, face/face.js</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/control</td><td>Il controllo remoto: vetro dal vivo e tasti</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/faces</td><td>Le facce del robot (apre la pagina Brain)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/info</td><td>Il dispositivo: uptime, heap, RSSI, IP, SD, IMU, pila, ora, lingue, wifiOff</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/stats</td><td>Sommario delle metriche, dettagli top, eventi recenti</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/stats?hours=24</td><td>Le metriche della finestra scelta</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/stats/export</td><td>Lo storico completo in CSV</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/power</td><td>La potenza della sessione (batteria % e mA)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/settings</td><td>Le impostazioni attuali (volume, luminosità, lingue, notifiche, wifiOff…)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/settings</td><td>Salva le impostazioni (JSON) e le applica subito</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/levels</td><td>Solo volume, luminosità, mp3Volume (immediato)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/screen</td><td>Accende o spegne il vetro</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/reboot</td><td>Riavvia il robot</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/serial?since=</td><td>Log seriale (eventi)</td><td></td></tr>
-    </table>
+  <div class="wrap reveal" style="margin-top:8px">
+    <p class="section-lead"><span class="it">URL base <code>http://&lt;ip-del-robot&gt;</code>. Tutto risponde JSON tranne la pagina, la copertina e il CSV. I gruppi sono espandibili; dove utile sono riportati richiesta e risposta di esempio.</span><span class="en">Base URL <code>http://&lt;robot-ip&gt;</code>. Everything answers JSON except the page, the cover and the CSV. Groups are expandable; request/response examples are shown where useful.</span></p>
   </div>
 
-  <div class="api-grp reveal">
-    <summary>Notifiche <span class="muted" style="font-weight:400">(5)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/notify</td><td>Notifica sul vetro: testo nel fumetto, opzionale TTS o audio WAV</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/notify</td><td>Con audio da file SD, URL o base64</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/notify</td><td>Stato: messaggio corrente, coda, contatore</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/notify/cancel</td><td>Annulla il messaggio sul vetro (audio e typing si fermano)</td><td></td></tr>
-      <tr><td><span class="method del">DELETE</span></td><td class="mono">/api/notify</td><td>Svuota la coda</td><td></td></tr>
-    </table>
+  <div class="wrap">
+    <!-- Sistema -->
+    <details class="api-grp reveal" open>
+      <summary><span class="method post">HTTP</span> <span class="it">Sistema</span><span class="en">System</span> <span class="muted">(15)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/</td><td>La pagina web (questa)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/app/*</td><td>I file della pagina: app.css, app.js, tabs/*.js, face/face.js</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/control</td><td>Il controllo remoto: vetro dal vivo e tasti</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/faces</td><td>Le facce del robot (apre la pagina Brain)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/info</td><td>Dispositivo: uptime, heap, RSSI, IP, SD, IMU, pila, ora, lingue, wifiOff</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/stats</td><td>Sommario delle metriche, dettagli top, eventi recenti</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/stats?hours=24</td><td>Le metriche della finestra scelta</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/stats/export</td><td>Lo storico completo in CSV</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/power</td><td>La potenza della sessione (batteria % e mA)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/settings</td><td>Le impostazioni attuali (volume, luminosità, lingue, notifiche, wifiOff…)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/settings</td><td>Salva le impostazioni (JSON) e le applica subito</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/levels</td><td>Solo volume, luminosità, mp3Volume (immediato)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/screen</td><td>Accende o spegne il vetro</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/reboot</td><td>Riavvia il robot</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/serial?since=</td><td>Log seriale (eventi)</td></tr>
+      </table>
+    </details>
+
+    <!-- Notifiche -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">Notifiche</span><span class="en">Notifications</span> <span class="muted">(5)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/notify</td><td>Notifica sul vetro: testo nel fumetto, opzionale TTS o audio WAV</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/notify</td><td>Con audio da file SD, URL o base64</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/notify</td><td>Stato: messaggio corrente, coda, contatore</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/notify/cancel</td><td>Annulla il messaggio sul vetro (audio e typing si fermano)</td></tr>
+        <tr><td><span class="method del">DELETE</span></td><td class="mono">/api/notify</td><td>Svuota la coda</td></tr>
+      </table>
+    </details>
+
+    <!-- Audio e musica -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">Audio e musica</span><span class="en">Audio & music</span> <span class="muted">(10)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/audio/list</td><td>Le clip caricate</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/audio</td><td>Carica una clip (multipart, ?name=)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/audio/status</td><td>Stato della conversione della clip</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/audio/cover</td><td>La copertina (?name=)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/audio/play</td><td>Suona (JSON {name, volume?})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/audio/delete</td><td>Elimina (JSON {name})</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/music/list?path=</td><td>I brani MP3 della cartella</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/music/play</td><td>Suona un brano (JSON {path, volume?})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/music/stop</td><td>Ferma la musica</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/music/status</td><td>Brano in corso e volume memorizzato</td></tr>
+      </table>
+    </details>
+
+    <!-- File (SD) -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">File (SD)</span><span class="en">Files (SD)</span> <span class="muted">(6)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/fs/list?path=</td><td>Elenco della SD</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/upload?path=</td><td>Carica un file nella SD (multipart)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/fs/download?path=</td><td>Scarica un file dalla SD</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/delete</td><td>Elimina (JSON {path})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/mkdir</td><td>Crea cartella (JSON {path})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/rename</td><td>Rinomina o sposta (JSON {path,newPath})</td></tr>
+      </table>
+    </details>
+
+    <!-- Viso -->
+    <details class="api-grp reveal">
+      <summary><span class="method get">HTTP</span> <span class="it">Viso</span><span class="en">Face</span> <span class="muted">(7)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/state</td><td>Espressione, attività, atto in scena, stato</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/exprs</td><td>Il catalogo: occhi, bocca, colori, wobble, blink (~29 KB, chunked)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/graph</td><td>La rete dei passaggi tra le espressioni</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/acts</td><td>Gli atti (animazioni) disponibili</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/live</td><td>Il fotogramma sul vetro adesso: occhi, bocca, decori</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/expr?name=</td><td>Chiede un'espressione (name=)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/act?name=</td><td>Esegue un atto (name=)</td></tr>
+      </table>
+    </details>
+
+    <!-- Assistente e voce -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">Assistente e voce</span><span class="en">Assistant & voice</span> <span class="muted">(11)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/assistant</td><td>La configurazione degli assistenti</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant</td><td>Salva chiave Gemini o profili (JSON)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/verify</td><td>Verifica un endpoint (JSON {url,key})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/models</td><td>Elenca i modelli (JSON {url,key})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/voicebox</td><td>Profili o modelli Voicebox (JSON {base,what})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/start</td><td>Avvia Gemini</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/stop</td><td>Ferma Gemini</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/chat/status</td><td>Stato della chat (occupato, risposta, errore)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/chat?text=</td><td>Manda un messaggio all'assistente attivo</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/voice/tts?text=</td><td>Genera e suona la voce (Voicebox)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/voice/stt</td><td>Registra 4 s e trascrive</td></tr>
+      </table>
+    </details>
+
+    <!-- Rete -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">Rete</span><span class="en">Network</span> <span class="muted">(10)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/net</td><td>Lo stato della rete Wi-Fi</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/scan</td><td>Avvia la scansione delle reti</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/wifi/scan</td><td>Le reti trovate finora</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/wifi/saved</td><td>Le reti salvate</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/save</td><td>Salva una rete (JSON {ssid,pass,keepPassword})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/connect</td><td>Salva e connette (JSON {ssid,pass})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/use?ssid=</td><td>Connette una rete già salvata (password resta sul device)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/forget?ssid=</td><td>Dimentica una rete</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/ble</td><td>Stato del BLE, MAC, heap, dispositivi trovati</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/ble/toggle</td><td>Attiva o disattiva il BLE a runtime (no riavvio)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/ble/scan</td><td>Scansiona per 5 s</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/ble/inspect</td><td>I servizi di un dispositivo (JSON {addr})</td></tr>
+      </table>
+    </details>
+
+    <!-- App sul vetro -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">App sul vetro</span><span class="en">Apps on glass</span> <span class="muted">(8)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=open</td><td>Apre la pagina BLE Scanner sul vetro</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=scan</td><td>Scansione di 5 s (ok:false se la radio è spenta)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=on</td><td>Accende la radio (dal web: no riavvio)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=off</td><td>Spegne la radio</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/app/&lt;id&gt;</td><td>Stato di una app (state, error, detail, campi propri)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/&lt;id&gt;?cmd=open</td><td>Apre la app</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/&lt;id&gt;?cmd=close</td><td>Chiude la app</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/input/tap?x=&y=</td><td>Tocco sul vetro in face unit (x 0..128, y -44.9..111)</td></tr>
+      </table>
+    </details>
+
+    <!-- Stream e news -->
+    <details class="api-grp reveal">
+      <summary><span class="method post">HTTP</span> <span class="it">Stream e news</span><span class="en">Streams & news</span> <span class="muted">(9)</span></summary>
+      <table>
+        <tr><th>Metodo</th><th>Percorso</th><th>Cosa fa</th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/streams</td><td>Gli stream MJPEG salvati</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/streams/save</td><td>Salva uno stream (JSON)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/streams/delete</td><td>Elimina uno stream (JSON {index})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/play</td><td>Avvia lo stream sul vetro (?i=)</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/stream</td><td>Stato dello stream (fps, risoluzione, MB)</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/open</td><td>Apri un URL (JSON {url})</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/close</td><td>Chiudi lo stream</td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/audio</td><td>Audio PCM da un URL (JSON {url})</td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/news</td><td>I titoli delle sorgenti</td></tr>
+      </table>
+    </details>
   </div>
 
-  <div class="api-grp reveal">
-    <summary>Audio e musica <span class="muted" style="font-weight:400">(9)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/audio/list</td><td>Le clip caricate</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/audio</td><td>Carica una clip (multipart, ?name=)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/audio/status</td><td>Stato della conversione della clip</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/audio/cover</td><td>La copertina (?name=)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/audio/play</td><td>Suona (JSON {name, volume?})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/audio/delete</td><td>Elimina (JSON {name})</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/music/list?path=</td><td>I brani MP3 della cartella</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/music/play</td><td>Suona un brano (JSON {path, volume?})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/music/stop</td><td>Ferma la musica</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/music/status</td><td>Brano in corso e volume memorizzato</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="api-grp reveal">
-    <summary>File (SD) <span class="muted" style="font-weight:400">(6)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/fs/list?path=</td><td>Elenco della SD</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/upload?path=</td><td>Carica un file nella SD (multipart)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/fs/download?path=</td><td>Scarica un file dalla SD</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/delete</td><td>Elimina (JSON {path})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/mkdir</td><td>Crea cartella (JSON {path})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/fs/rename</td><td>Rinomina o sposta (JSON {path,newPath})</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="api-grp reveal">
-    <summary>Viso <span class="muted" style="font-weight:400">(7)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/state</td><td>Espressione, attività, atto in scena, stato</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/exprs</td><td>Il catalogo: occhi, bocca, colori, wobble, blink</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/graph</td><td>La rete dei passaggi tra le espressioni</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/acts</td><td>Gli atti (animazioni) disponibili</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/live</td><td>Il fotogramma sul vetro adesso: occhi, bocca, decori</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/expr?name=</td><td>Chiede un'espressione (name=)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/face/act?name=</td><td>Esegue un atto (name=)</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="api-grp reveal">
-    <summary>Assistente e voce <span class="muted" style="font-weight:400">(10)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/assistant</td><td>La configurazione degli assistenti</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant</td><td>Salva chiave Gemini o profili (JSON)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/verify</td><td>Verifica un endpoint (JSON {url,key})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/models</td><td>Elenca i modelli (JSON {url,key})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/voicebox</td><td>Profili o modelli Voicebox (JSON {base,what})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/start</td><td>Avvia Gemini</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/stop</td><td>Ferma Gemini</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/chat/status</td><td>Stato della chat (occupato, risposta, errore)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/chat?text=</td><td>Manda un messaggio all'assistente attivo</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/voice/tts?text=</td><td>Genera e suona la voce (Voicebox)</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="api-grp reveal">
-    <summary>Rete <span class="muted" style="font-weight:400">(9)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/net</td><td>Lo stato della rete Wi-Fi</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/scan</td><td>Avvia la scansione delle reti</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/wifi/scan</td><td>Le reti trovate finora</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/wifi/saved</td><td>Le reti salvate</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/save</td><td>Salva una rete (JSON {ssid,pass,keepPassword})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/connect</td><td>Salva e connette (JSON {ssid,pass})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/use?ssid=</td><td>Connette una rete già salvata (la password resta sul device)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/wifi/forget?ssid=</td><td>Dimentica una rete</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/ble</td><td>Stato del BLE, MAC, heap, dispositivi trovati</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="api-grp reveal">
-    <summary>App sul vetro <span class="muted" style="font-weight:400">(8)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=open</td><td>Apre la pagina BLE Scanner sul vetro</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=scan</td><td>Scansione di 5 s (ok:false se la radio è spenta)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=on</td><td>Accende la radio (dal web: no riavvio)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=off</td><td>Spegne la radio</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/ble?cmd=inspect&addr=</td><td>I servizi di un dispositivo (addr=)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/app/&lt;id&gt;</td><td>Stato di una app (state, error, detail, campi propri)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/&lt;id&gt;?cmd=open</td><td>Apre la app</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/app/&lt;id&gt;?cmd=close</td><td>Chiude la app</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="api-grp reveal">
-    <summary>Stream e news <span class="muted" style="font-weight:400">(8)</span></summary>
-    <table>
-      <tr><th style="width:70px">Metodo</th><th style="width:220px">Percorso</th><th>Cosa fa</th><th style="width:150px"></th></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/streams</td><td>Gli stream MJPEG salvati</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/streams/save</td><td>Salva uno stream (JSON)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/streams/delete</td><td>Elimina uno stream (JSON {index})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/play</td><td>Avvia lo stream sul vetro (?i=)</td><td></td></tr>
-      <tr><td><span class="method get">GET</span></td><td class="mono">/api/stream</td><td>Stato dello stream (fps, risoluzione, MB)</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/open</td><td>Apri un URL (JSON {url})</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/close</td><td>Chiudi lo stream</td><td></td></tr>
-      <tr><td><span class="method post">POST</span></td><td class="mono">/api/stream/audio</td><td>Audio PCM da un URL (JSON {url})</td><td></td></tr>
-    </table>
-  </div>
-
-  <div class="note reveal">
+  <div class="note wrap reveal" style="margin-bottom:40px">
     <strong><span class="it">Fonte canonica:</span><span class="en">Canonical source:</span></strong>
     <span class="it">docs/5-API-HTTP.md e <code>sparky-amoled/src/web/assets/tabs/api.js</code> (GROUPS). Aggiorna questa pagina quando aggiungi endpoint.</span>
     <span class="en">docs/5-API-HTTP.md and <code>sparky-amoled/src/web/assets/tabs/api.js</code> (GROUPS). Update this page when you add endpoints.</span>

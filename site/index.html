@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sparky-ESP32 — il robot da scrivania</title>
-<meta name="description" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.">
+<meta name="description" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED animato, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main class="wrap">
+<main>
+
   <!-- ===== HERO ===== -->
-  <section class="hero reveal">
+  <section class="hero wrap reveal">
     <div>
       <h1>Sparky<span class="accent">-ESP32</span></h1>
       <p class="lead">
@@ -23,92 +24,134 @@
         <a class="btn primary" href="device.html"><span data-i18n="home.cta.device">Vai al Device</span></a>
         <a class="btn" href="webpage.html"><span data-i18n="home.cta.webpage">Vai alla Webpage</span></a>
         <a class="btn ghost" href="tech.html"><span data-i18n="home.cta.tech">Come funziona</span></a>
-        <a class="btn ghost" href="api.html"><span data-i18n="home.cta.api">API</span></a>
+        <a class="btn ghost" href="api.html">API</a>
       </div>
       <div class="badges">
-        <span class="badge"><b data-i18n="home.badge.mcu">MCU</b> ESP32-S3</span>
-        <span class="badge"><b data-i18n="home.badge.disp">Display</b> AMOLED 1.8"</span>
-        <span class="badge"><b data-i18n="home.badge.lic">Licenza</b> MIT</span>
-        <span class="badge"><b data-i18n="home.badge.cloud">Web</b> no cloud</span>
+        <span class="badge"><b>MCU</b> ESP32-S3</span>
+        <span class="badge"><b>Display</b> AMOLED 1.8"</span>
+        <span class="badge"><b>Licenza</b> MIT</span>
+        <span class="badge"><b>Web</b> no cloud</span>
       </div>
     </div>
-    <div class="hero-visual reveal" style="animation-delay:0.2s">
-      <div class="device-frame"><img src="img/device-face.png" alt="Sparky face"></div>
+    <div class="hero-face-wrap reveal" style="transition-delay:.15s">
+      <div class="hero-face-frame">
+        <canvas id="hero-canvas" width="200" height="244"></canvas>
+      </div>
     </div>
   </section>
 
   <!-- ===== STATS ===== -->
-  <section id="stats" class="reveal">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-      <div>
-        <h2 data-i18n="home.stats">Numeri del progetto</h2>
-        <p class="sub" data-i18n="home.stats.sub">Statistiche del repository (contatori animati).</p>
-      </div>
+  <section id="stats" class="wrap">
+    <div class="reveal">
+      <h2><span class="it">Numeri del progetto</span><span class="en">Project numbers</span></h2>
+      <p class="section-lead"><span class="it">Statistiche del repository (contatori animati).</span><span class="en">Repository stats (animated counters).</span></p>
     </div>
-    <div class="stats">
-      <div class="stat"><b data-count="205" data-key="commits">0</b><span>commit</span></div>
-      <div class="stat"><b data-count="266" data-key="files">0</b><span>file</span></div>
-      <div class="stat"><b data-count="46821" data-key="loc" data-div="1000" data-suffix="k">0</b><span>righe di codice</span></div>
-      <div class="stat"><b data-count="178" data-key="srcFiles">0</b><span>file sorgente</span></div>
-      <div class="stat"><b data-count="30" data-key="webFiles">0</b><span>file web</span></div>
+    <div class="stats-row reveal" style="transition-delay:.1s">
+      <div class="stat"><b data-count="208" data-key="commits">0</b><span>commit</span></div>
+      <div class="stat"><b data-count="285" data-key="files">0</b><span>file</span></div>
+      <div class="stat"><b data-key="loc" data-div="1000" data-suffix="k">0</b><span>LOC</span></div>
+      <div class="stat"><b data-count="178" data-key="srcFiles">0</b><span>sorgente</span></div>
+      <div class="stat"><b data-count="29" data-key="webFiles">0</b><span>web</span></div>
       <div class="stat"><b>~98</b><span>endpoint API</span></div>
     </div>
   </section>
 
   <!-- ===== PROJECT ===== -->
-  <section id="project" class="reveal">
-    <h2><span class="it">Il progetto</span><span class="en">The project</span></h2>
-    <p class="sub"><span class="it">Cos'è Sparky-ESP32 e come è fatto.</span><span class="en">What Sparky-ESP32 is and how it's built.</span></p>
-    <div class="grid g2">
+  <section id="project" class="wrap">
+    <div class="reveal">
+      <h2><span class="it">Il progetto</span><span class="en">The project</span></h2>
+      <p class="section-lead"><span class="it">Cos'è Sparky-ESP32 e come è fatto.</span><span class="en">What Sparky-ESP32 is and how it's built.</span></p>
+    </div>
+    <div class="grid g2 reveal-stagger" style="transition-delay:.05s">
       <div class="card">
-        <h3>Cos'è</h3>
+        <h3>🤖 <span class="it">Cos'è</span><span class="en">What it is</span></h3>
         <p><span class="it"><b>Sparky-ESP32</b> è un desktop robot completo: firmware ESP32-S3 con viso AMOLED touch, assistente vocale (Gemini o server OpenAI-compatibile), notifiche interattive, musica da SD, streaming video/audio e una web UI servita dal robot. Nessun cloud richiesto.</span><span class="en"><b>Sparky-ESP32</b> is a complete desktop robot: ESP32-S3 firmware with an AMOLED touch face, voice assistant (Gemini or an OpenAI-compatible server), interactive notifications, music from SD, video/audio streaming and a web UI served by the robot. No cloud required.</span></p>
       </div>
       <div class="card">
-        <h3>Architettura</h3>
+        <h3>⚙️ <span class="it">Architettura</span><span class="en">Architecture</span></h3>
         <p><span class="it">Modulare (Brain, Face, Notifier, WebService, Net) con task separati per non bloccare il vetro. Codice in C++ con pagina web in JS/CSS; build verificata e testata sul dispositivo.</span><span class="en">Modular architecture (Brain, Face, Notifier, WebService, Net) with separate tasks so the glass never blocks. C++ code with a JS/CSS web page; build verified and tested on the device.</span></p>
+      </div>
+      <div class="card">
+        <h3>🎭 <span class="it">Viso &amp; animazioni</span><span class="en">Face &amp; animations</span></h3>
+        <p><span class="it">Il viso è disegnato pixel-per-pixel sul display 368×448: espressioni cicliche (neutral, happy, curious, sleepy, surprised, love), mood che evolve nel tempo, e atti animati attivabili manualmente o automaticamente.</span><span class="en">The face is drawn pixel-by-pixel on the 368×448 display: cyclic expressions (neutral, happy, curious, sleepy, surprised, love), evolving mood, and acts that can be triggered manually or automatically.</span></p>
+      </div>
+      <div class="card">
+        <h3>🔌 <span class="it">Web UI integrata</span><span class="en">Built-in web UI</span></h3>
+        <p><span class="it">Tutto il controllo via browser: statistiche in tempo reale, gestione API, chat con l'assistente, player MP3, file manager della SD, configurazione Wi-Fi/BLE, streaming live e molto altro.</span><span class="en">Full control via browser: real-time stats, API management, chat with the assistant, MP3 player, SD file manager, Wi-Fi/BLE configuration, live streaming and much more.</span></p>
       </div>
     </div>
   </section>
 
   <!-- ===== QUICK LINKS ===== -->
-  <section id="quick" class="reveal">
-    <h2>Esplora il sito</h2>
-    <p class="sub">Scegli l'area da approfondire.</p>
-    <div class="grid g4">
-      <div class="card">
-        <h3>Device</h3>
-        <p class="small">Viso, animazioni (atti) e tutte le app del menu, con schermate reali del display 368×448.</p>
-        <a class="btn sm" href="device.html">Vai al Device</a>
-      </div>
-      <div class="card">
-        <h3>Webpage</h3>
-        <p class="small">Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate e descrizione.</p>
-        <a class="btn sm" href="webpage.html">Vai alla Webpage</a>
-      </div>
-      <div class="card">
-        <h3>Tecnico</h3>
-        <p class="small">Architettura, loop, Brain, Face, Notifier, assistenti, Wi-Fi/risparmio e flussi.</p>
-        <a class="btn sm" href="tech.html">Vai al Tecnico</a>
-      </div>
-      <div class="card">
-        <h3>API</h3>
-        <p class="small">Tutti gli endpoint HTTP del robot, raggruppati per area, con esempi.</p>
-        <a class="btn sm" href="api.html">Vai all'API</a>
+  <section id="quick" class="wrap">
+    <div class="reveal">
+      <h2>Esplora il sito</h2>
+      <p class="section-lead"><span class="it">Scegli l'area da approfondire.</span><span class="en">Choose the area to explore.</span></p>
+    </div>
+    <div class="grid g4 reveal-stagger" style="transition-delay:.05s">
+      <a class="card" href="device.html" style="text-decoration:none;color:inherit">
+        <h3>📱 Device</h3>
+        <p class="small"><span class="it">Viso, animazioni (atti) e tutte le app del menu, con schermate reali del display 368×448.</span><span class="en">Face, animations (acts) and all menu apps, with real screenshots of the 368×448 display.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      </a>
+      <a class="card" href="webpage.html" style="text-decoration:none;color:inherit">
+        <h3>🌐 Webpage</h3>
+        <p class="small"><span class="it">Ogni tab e sottotab dell'interfaccia web servita dal robot, con screenshot e descrizione.</span><span class="en">Every tab and sub-tab of the web UI served by the robot, with screenshots and descriptions.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      </a>
+      <a class="card" href="tech.html" style="text-decoration:none;color:inherit">
+        <h3>🧠 Tecnico</h3>
+        <p class="small"><span class="it">Architettura, loop, Brain, Face, Notifier, assistenti, Wi-Fi/risparmio e flussi.</span><span class="en">Architecture, loop, Brain, Face, Notifier, assistants, Wi-Fi/power saving and flows.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      </a>
+      <a class="card" href="api.html" style="text-decoration:none;color:inherit">
+        <h3>🔌 API</h3>
+        <p class="small"><span class="it">Tutti gli endpoint HTTP del robot, raggruppati per area, con esempi.</span><span class="en">All HTTP endpoints of the robot, grouped by area, with examples.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      </a>
+    </div>
+  </section>
+
+  <!-- ===== EMOJ / FEATURES TEASER ===== -->
+  <section id="features" class="wrap">
+    <div class="panel reveal">
+      <div class="panel-h"><span class="h-icon">✨</span><h2><span class="it">Funzionalità principali</span><span class="en">Key features</span></h2></div>
+      <div class="panel-b">
+        <div class="kpis reveal-stagger">
+          <div class="kpi accent"><span>Display</span><b>368 × 448</b></div>
+          <div class="kpi ok"><span>MCU</span><b>ESP32-S3</b></div>
+          <div class="kpi"><span>Assistente</span><b>Gemini + AI</b></div>
+          <div class="kpi warn"><span>Audio</span><b>MP3 + TTS</b></div>
+          <div class="kpi accent"><span>Rete</span><b>Wi-Fi + BLE</b></div>
+          <div class="kpi ok"><span>Streaming</span><b>MJPEG + PCM</b></div>
+          <div class="kpi"><span>Emulatore</span><b>robot_emu.exe</b></div>
+          <div class="kpi accent"><span>Licenza</span><b>MIT</b></div>
+        </div>
       </div>
     </div>
   </section>
+
 </main>
 
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+    <span>
+      <span class="pill">MIT</span>
+      <span class="pill">ESP32-S3</span>
+      <span class="pill">no cloud</span>
+      <span class="pill">AMOLED 368×448</span>
+    </span>
   </div>
 </footer>
 
 <script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
+<script type="module">
+  import { HeroFace } from './assets/hero-face.js';
+  const c = document.getElementById('hero-canvas');
+  if (c) { new HeroFace(c, { scale: 0.54 }).start(); }
+</script>
 </body>
 </html>

@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Documentazione e gestione</title>
+<title>Sparky-ESP32 — Documentazione e governance</title>
 <meta name="description" content="Procedura di aggiornamento, regole di governance, mascheramento dati sensibili, pubblicazione e checklist di revisione.">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main class="wrap">
-  <section class="hero reveal">
+<main>
+  <section class="hero wrap reveal">
     <div>
       <h1>Documentazione<span class="accent">-governance</span></h1>
       <p class="lead">
@@ -20,117 +20,116 @@
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
-        <a class="btn ghost" href="#checklist">Checklist</span></a>
+        <a class="btn ghost" href="#checklist">Checklist</a>
+      </div>
+    </div>
+    <div class="hero-face-wrap reveal" style="transition-delay:.15s">
+      <div class="hero-face-frame">
+        <img src="img/web-file.png" alt="File manager" style="display:block;width:100%;border-radius:16px">
       </div>
     </div>
   </section>
 
-  <section id="structure" class="reveal">
-    <div class="panel">
-      <div class="panel-h"><span class="h-icon">📁</span><h2>Struttura</h2></div>
+  <div class="wrap">
+    <!-- Struttura -->
+    <div class="panel reveal">
+      <div class="panel-h"><span class="h-icon">📁</span><h2><span class="it">Struttura del sito</span><span class="en">Site structure</span></h2></div>
       <div class="panel-b">
-<pre class="mono reveal">
-site/
-  index.html          home (hero, statistiche, link rapide)
-  device.html         device: viso, animazioni, tutte le app (dev-*.png)
-  webpage.html        webpage: ogni tab/sottotab con screenshot (web-*.png)
-  api.html            riferimento API completo (9 gruppi, endpoint)
-  tech.html           tecnico: architettura, loop, Brain, Face, Notifier
-  emulator.html       emulatore robot_emu.exe
-  docs.html           questa pagina: aggiornamento e governance
-  assets/style.css    design system
-  assets/i18n.js      dizionario IT/EN
-  assets/site.js      nav, i18n, contatori, tema
-  assets/stats.js     GENERATO da tools/site_update.ps1
-  img/                screenshot device (dev-*.png) e web (web-*.png)
-tools/
-  site_update.ps1     rigenera site/assets/stats.js
-  device_capture.ps1  cattura tutte le app dal dispositivo via API
-  emulator_capture... guida cattura emulatore
-</pre>
+<pre class="mono reveal">&lt;repo&gt;/
+├── SITE_GOVERNANCE.md     documento di governance (root repo)
+├── tools/
+│   ├── site_update.ps1    rigenera site/assets/stats.js
+│   └── device_capture.ps1 cattura app dal dispositivo via API
+└── site/                  (cartella statica da deployare)
+    ├── index.html         home (hero, statistiche, link rapidi)
+    ├── device.html        device: viso + tutte le app (dev-*.png)
+    ├── webpage.html       web UI: ogni tab/sottotab (web-*.png)
+    ├── api.html           riferimento API completo (9 gruppi)
+    ├── tech.html          tecnico: architettura, Brain, Face, flussi
+    ├── emulator.html      emulatore robot_emu.exe
+    ├── docs.html          questa pagina: procedure e governance
+    ├── assets/
+    │   ├── style.css      design system (variabili, componenti)
+    │   ├── i18n.js        dizionario IT/EN completo
+    │   ├── site.js        nav condivisa, i18n, contatori, tema
+    │   ├── stats.js       GENERATO — non modificare a mano
+    │   └── hero-face.js   animazione faccia canvas
+    └── img/
+        ├── device-face.png  viso statico (emulatore)
+        ├── device-board.webp   foto board
+        ├── dev-*.png          screenshot app (14 file)
+        └── web-*.png          screenshot web UI (20 file)</pre>
       </div>
     </div>
-  </section>
 
-  <section id="stats" class="reveal">
-    <div class="panel">
-      <div class="panel-h"><span class="h-icon">#️⃣</span><h2>Statistiche (un comando)</h2></div>
+    <!-- Statistiche -->
+    <div class="panel reveal" style="margin-top:16px">
+      <div class="panel-h"><span class="h-icon">#️⃣</span><h2><span class="it">Statistiche (un comando)</span><span class="en">Statistics (one command)</span></h2></div>
       <div class="panel-b">
-        <p><span class="it">Rigenera <code>site/assets/stats.js</code> (commit, file, righe di codice src/web). Ogni pagina lo legge e aggiorna i contatori animati (<code>data-key</code>).</span><span class="en">Regenerates <code>site/assets/stats.js</code> (commits, files, src/web lines). Every page reads it and updates the animated counters (<code>data-key</code>).</span></p>
+        <p><span class="it">Rigenera <code>site/assets/stats.js</code> (commit, file, righe di codice src/web). Ogni pagina lo legge e aggiorna i contatori animati (<code>data-key</code>). Non modificare <code>stats.js</code> a mano.</span><span class="en">Regenerates <code>site/assets/stats.js</code> (commits, files, src/web lines). Every page reads it and updates the animated counters (<code>data-key</code>). Do not edit <code>stats.js</code> manually.</span></p>
         <pre class="ex reveal">pwsh tools/site_update.ps1</pre>
-        <p class="small reveal">Statistiche disponibili: <code>commits</code>, <code>files</code>, <code>srcFiles</code>, <code>webFiles</code>, <code>loc</code>, <code>locSrc</code>, <code>locWeb</code>.</p>
+        <p class="small reveal">Campi: <code>commits</code>, <code>files</code>, <code>srcFiles</code>, <code>webFiles</code>, <code>loc</code>, <code>locSrc</code>, <code>locWeb</code>.</p>
       </div>
     </div>
-  </section>
 
-  <section id="device" class="reveal">
-    <div class="panel">
-      <div class="panel-h"><span class="h-icon">📱</span><h2>Screenshot device</h2></div>
+    <!-- Screenshot device -->
+    <div class="panel reveal" style="margin-top:16px">
+      <div class="panel-h"><span class="h-icon">📱</span><h2><span class="it">Screenshot device</span><span class="en">Device screenshots</span></h2></div>
       <div class="panel-b">
-        <p><span class="it">Cattura ogni app dal dispositivo fisico con l'API HTTP: apri (<code>POST /api/app/&lt;id&gt;?action=open</code>), attendi il frame, scarica (<code>GET /api/screen.bmp</code>) e converti in PNG 368×448 in <code>site/img/dev-&lt;app&gt;.png</code>.</span><span class="en">Capture each app from the physical device via HTTP API: open (<code>POST /api/app/&lt;id&gt;?action=open</code>), wait for the frame, download (<code>GET /api/screen.bmp</code>) and convert to PNG 368×448 in <code>site/img/dev-&lt;app&gt;.png</code>.</span></p>
-        <pre class="ex reveal">pwsh tools/device_capture.ps1   # cattura tutte le app</pre>
+        <p><span class="it">Cattura ogni app dal dispositivo fisico con l'API HTTP: apri (<code>POST /api/app/&lt;id&gt;?action=open</code>), attendi ~1 s, scarica (<code>GET /api/screen.bmp</code>) e converti in PNG 368×448 in <code>site/img/dev-&lt;app&gt;.png</code>.</span><span class="en">Capture each app from the physical device via HTTP API: open (<code>POST /api/app/&lt;id&gt;?action=open</code>), wait ~1s, download (<code>GET /api/screen.bmp</code>) and convert to PNG 368×448 in <code>site/img/dev-&lt;app&gt;.png</code>.</span></p>
+        <pre class="ex reveal">pwsh tools/device_capture.ps1   # cattura tutte le app in una volta</pre>
         <p class="small reveal"><span class="it">In alternativa, dall'emulatore: <code>robot_emu.exe --script "…:shot=…; …quit"</code>.</span><span class="en">Alternatively, from the emulator: <code>robot_emu.exe --script "…:shot=…; …quit"</code>.</span></p>
       </div>
     </div>
-  </section>
 
-  <section id="webpage" class="reveal">
-    <div class="panel">
-      <div class="panel-h"><span class="h-icon">🌐</span><h2>Screenshot web</h2></div>
+    <!-- Mascheramento -->
+    <div class="panel reveal" style="margin-top:16px">
+      <div class="panel-h"><span class="h-icon">🔒</span><h2><span class="it">Mascheramento dati sensibili (obbligatorio)</span><span class="en">Sensitive data masking (required)</span></h2></div>
       <div class="panel-b">
-        <p><span class="it">Apri la web UI del robot nel browser, visita ogni tab/sottotab e salva lo screenshot in <code>site/img/web-&lt;area&gt;-&lt;sottotab&gt;.png</code>. Maschera sempre IP, SSID e MAC prima dello scatto.</span><span class="en">Open the robot's web UI in the browser, visit every tab/sub-tab and save the screenshot in <code>site/img/web-&lt;area&gt;-&lt;subtab&gt;.png</code>. Always mask IP, SSID and MAC before the shot.</span></p>
-      </div>
-    </div>
-  </section>
-
-  <section id="mask" class="reveal">
-    <div class="note">
-      <div class="panel-h"><span class="h-icon">🔒</span><h2>Mascheramento dati sensibili (obbligatorio)</h2></div>
-      <div class="panel-b">
-        <table>
-          <tr><th style="width:40%">Reale</th><th>Mascherato</th></tr>
-          <tr><td class="mono">IP 192.168.100.x</td><td class="mono">192.168.x.x</td></tr>
-          <tr><td class="mono">SSID MARCO</td><td class="mono">MyNetwork</td></tr>
-          <tr><td class="mono">MAC AA:BB:…</td><td class="mono">AA:BB:CC:DD:EE:FF</td></tr>
+        <table style="width:100%">
+          <tr><th style="width:40%">Reale</th><th>Mascherato</th><th>Note</th></tr>
+          <tr><td class="mono">IP 192.168.100.x</td><td class="mono">192.168.x.x</td><td class="small muted">Oscurare rettangolo valore a destra riga IP</td></tr>
+          <tr><td class="mono">SSID MARCO</td><td class="mono">MyNetwork</td><td class="small muted">Se visibile, oscurare area SSID</td></tr>
+          <tr><td class="mono">MAC AA:BB:CC:…</td><td class="mono">AA:BB:CC:DD:EE:FF</td><td class="small muted">Non presente sulle immagini pubblicate</td></tr>
         </table>
-        <p class="small"><span class="it">Non pubblicare mai IP, SSID o MAC reali nel sito. Non inserire mai l'IP del robot come link. Verifica con OCR che nessun'immagine contenga dati sensibili.</span><span class="en">Never publish real IP, SSID or MAC on the site. Never link the robot's IP. Verify with OCR that no image contains sensitive data.</span></p>
+        <p class="small reveal" style="margin-top:10px"><span class="it">Non pubblicare mai IP, SSID o MAC reali nel sito. Verificare con OCR che nessuna immagine pubblicata contenga dati sensibili.</span><span class="en">Never publish real IP, SSID or MAC on the site. Verify with OCR that no published image contains sensitive data.</span></p>
       </div>
     </div>
-  </section>
 
-  <section id="publish" class="reveal">
-    <div class="panel">
-      <div class="panel-h"><span class="h-icon">🚀</span><h2>Pubblicazione</h2></div>
+    <!-- Pubblicazione -->
+    <div class="panel reveal" style="margin-top:16px">
+      <div class="panel-h"><span class="h-icon">🚀</span><h2><span class="it">Pubblicazione</span><span class="en">Publishing</span></h2></div>
       <div class="panel-b">
-        <p><span class="it">Repo privato, piano Free → GitHub Pages non disponibile (HTTP 422). L'utente ha scelto di <b>non pubblicare</b>: non fare push senza esplicita autorizzazione "push". In alternativa deploy statico su Vercel/Netlify della sola cartella <code>site/</code> (nessun build).</span><span class="en">Private repo, Free plan → GitHub Pages unavailable (HTTP 422). User chose <b>not to publish</b>: do not push without explicit "push" authorization. Alternatively static deploy on Vercel/Netlify of the <code>site/</code> folder only (no build).</span></p>
+        <p><span class="it">Repo privato, piano Free → GitHub Pages non disponibile (HTTP 422). L'utente ha scelto di <b>non pubblicare</b>: <b>non fare push senza esplicita autorizzazione "push"</b>. In alternativa deploy statico su Vercel/Netlify della sola cartella <code>site/</code> (nessun build).</span><span class="en">Private repo, Free plan → GitHub Pages unavailable (HTTP 422). User chose <b>not to publish</b>: <b>do not push without explicit "push" authorization</b>. Alternatively static deploy on Vercel/Netlify of the <code>site/</code> folder only (no build).</span></p>
       </div>
     </div>
-  </section>
 
-  <section id="checklist" class="reveal">
-    <div class="panel">
-      <div class="panel-h"><span class="h-icon">✅</span><h2>Checklist aggiornamento e revisione</h2></div>
+    <!-- Checklist -->
+    <div class="panel reveal" style="margin-top:16px" id="checklist">
+      <div class="panel-h"><span class="h-icon">✅</span><h2><span class="it">Checklist aggiornamento e revisione</span><span class="en">Update & review checklist</span></h2></div>
       <div class="panel-b">
         <ul class="clean">
-          <li><span class="it">✅</span><span class="en">✅</span> <code>pwsh tools/site_update.ps1</code> → <code>site/assets/stats.js</code> aggiornato</li>
-          <li><span class="it">✅</span><span class="en">✅</span> screenshot device nuovi in <code>site/img/dev-*.png</code></li>
-          <li><span class="it">✅</span><span class="en">✅</span> screenshot web nuovi (mascherati) in <code>site/img/web-*.png</code></li>
-          <li><span class="it">✅</span><span class="en">✅</span> mascheramento verificato su ogni immagine (nessun <code>192.168.100</code>, <code>MARCO</code>, MAC reale)</li>
-          <li><span class="it">✅</span><span class="en">✅</span> nessun link all'IP del robot nel sito</li>
-          <li><span class="it">✅</span><span class="en">✅</span> gallerie e testi IT/EN aggiornati</li>
-          <li><span class="it">✅</span><span class="en">✅</span> API aggiornate in <code>api.html</code> (e <code>tech.html</code>)</li>
-          <li><span class="it">✅</span><span class="en">✅</span> chiavi EN in <code>assets/i18n.js</code></li>
-          <li><span class="it">✅</span><span class="en">✅</span> link interni e a <code>tech.html</code> / <code>docs.html</code> verificati</li>
-          <li><span class="it">✅</span><span class="en">✅</span> sito aperto in browser: nessuna console error, immagini caricate, toggle lingua funzionante</li>
-          <li><span class="it">✅</span><span class="en">✅</span> commit locale (no push senza autorizzazione)</li>
+          <li><b>✅</b> <code>pwsh tools/site_update.ps1</code> → <code>site/assets/stats.js</code> aggiornato</li>
+          <li><b>✅</b> screenshot device nuovi in <code>site/img/dev-*.png</code></li>
+          <li><b>✅</b> screenshot web nuovi (mascherati) in <code>site/img/web-*.png</code></li>
+          <li><b>✅</b> mascheramento verificato su ogni immagine (nessun <code>192.168.100</code>, <code>MARCO</code>, MAC reale)</li>
+          <li><b>✅</b> nessun link all'IP del robot nel sito</li>
+          <li><b>✅</b> gallerie e testi IT/EN aggiornati e coerenti</li>
+          <li><b>✅</b> <code>api.html</code> e <code>tech.html</code> aggiornati se cambiati endpoint</li>
+          <li><b>✅</b> chiavi EN presenti in <code>assets/i18n.js</code></li>
+          <li><b>✅</b> nav aggiornata in <code>assets/site.js</code> se aggiunta nuova pagina</li>
+          <li><b>✅</b> link interni verificati (nessun 404)</li>
+          <li><b>✅</b> sito aperto in browser: nessuna console error, immagini caricate, toggle lingua funzionante</li>
+          <li><b>✅</b> commit locale (<b>no push</b> senza autorizzazione "push")</li>
         </ul>
       </div>
     </div>
-  </section>
 
-  <div class="note reveal">
-    <strong><span class="it">Documento di governance completo:</span><span class="en">Full governance document:</span></strong>
-    <a class="btn sm" href="../SITE_GOVERNANCE.md" target="_blank">SITE_GOVERNANCE.md</a>
+    <!-- Governance doc -->
+    <div class="note reveal" style="margin-top:16px">
+      <strong><span class="it">Documento di governance completo:</span><span class="en">Full governance document:</span></strong>
+      <a class="btn sm" href="../SITE_GOVERNANCE.md" target="_blank" rel="noopener">Apri SITE_GOVERNANCE.md ↗</a>
+    </div>
   </div>
 </main>
 
