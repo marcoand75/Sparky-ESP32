@@ -30,7 +30,10 @@ const DICT = {
     "emu.run": "Avvia l'emulatore",
     "tech.title": "Come funziona",
     "tech.sub": "Architettura, logica, Brain, gestione assistenti e flussi.",
-    "footer.right": "Sito di progetto"
+    "footer.right": "Sito di progetto",
+    "stats.title": "Numeri del progetto",
+    "stats.sub": "Statistiche nerd del repository (contatori animati).",
+    "project.title": "Il progetto"
   },
   en: {
     "nav.screenshots": "Screenshots",
@@ -61,7 +64,10 @@ const DICT = {
     "emu.run": "Launch the emulator",
     "tech.title": "How it works",
     "tech.sub": "Architecture, logic, Brain, assistant management and flows.",
-    "footer.right": "Project site"
+    "footer.right": "Project site",
+    "stats.title": "Project numbers",
+    "stats.sub": "Nerd stats of the repository (animated counters).",
+    "project.title": "The project"
   }
 };
 let LANG = localStorage.getItem("lang") || (navigator.language || "it").slice(0, 2);

@@ -55,6 +55,7 @@ flowchart LR
   NO --> NV[(NVS/SD)]
   CFG[Settings/Config] --> NV
         </pre></div>
+        <figure class="shot" style="margin-top:16px"><img src="img/board-details.webp" alt="pinout"><figcaption><b>Hardware</b> — <span class="it">pinout e dettagli della board ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">pinout and details of the ESP32-S3-Touch-AMOLED-1.8 board.</span></figcaption></figure>
       </section>
 
       <section id="loop">
@@ -128,18 +129,132 @@ flowchart TD
 
       <section id="api">
         <h2>API</h2>
-        <p><span class="it">Interfaccia REST essenziale (JSON). Alcuni endpoint:</span><span class="en">Essential REST interface (JSON). Some endpoints:</span></p>
-        <table>
-          <tr><th>GET</th><th>POST</th><th>Descrizione</th></tr>
-          <tr><td><code>/api/info</code></td><td></td><td><span class="it">Stato dispositivo.</span><span class="en">Device status.</span></td></tr>
-          <tr><td><code>/api/version</code></td><td></td><td><span class="it">Versione firmware + build.</span><span class="en">Firmware version + build.</span></td></tr>
-          <tr><td><code>/api/assistant</code></td><td><code>/api/assistant</code></td><td><span class="it">Profili e modalità.</span><span class="en">Profiles and mode.</span></td></tr>
-          <tr><td><code>/api/chat/status</code></td><td></td><td><span class="it">Stato chat + profilo attivo.</span><span class="en">Chat status + active profile.</span></td></tr>
-          <tr><td><code>/api/notify</code></td><td><code>/api/notify</code></td><td><span class="it">Fumetto/notifica (anche interattiva).</span><span class="en">Balloon/notification (interactive too).</span></td></tr>
-          <tr><td></td><td><code>/api/notify/respond</code></td><td><span class="it">Risposta sì/no remota.</span><span class="en">Remote yes/no answer.</span></td></tr>
-          <tr><td><code>/api/settings</code></td><td><code>/api/settings</code></td><td><span class="it">Impostazioni (auto-save).</span><span class="en">Settings (auto-save).</span></td></tr>
-          <tr><td><code>/api/stream</code></td><td><code>/api/stream/*</code></td><td><span class="it">Streaming MJPEG/PCM.</span><span class="en">MJPEG/PCM streaming.</span></td></tr>
-        </table>
+        <p><span class="it">Elenco completo degli endpoint HTTP (JSON), come nel tab <b>API</b> della web UI. I gruppi sono espandibili; dove utile sono riportati richiesta e risposta di esempio.</span><span class="en">Complete list of HTTP endpoints (JSON), as in the <b>API</b> tab of the web UI. Groups are collapsible; request/response examples are shown where useful.</span></p>
+
+        <details class="api-grp" open><summary>Sistema</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/</code></td><td>La pagina.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/app/*</code></td><td>I file della pagina (app.css, app.js, tabs/*.js, face/face.js).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/control</code></td><td>Controllo remoto: vetro dal vivo e tasti.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/faces</code></td><td>Le facce del robot (pagina Brain).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/info</code></td><td>Dispositivo: uptime, heap, RSSI, IP, SD, IMU, pila, ora, lingue, wifiOff.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/stats</code></td><td>Sommario metriche, dettagli top, eventi recenti.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/stats?hours=24</code></td><td>Metriche della finestra scelta.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/stats/export</code></td><td>Storico completo in CSV.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/power</code></td><td>Potenza della sessione (batteria % e mA).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/settings</code></td><td>Impostazioni attuali.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/settings</code></td><td>Salva impostazioni (JSON) e applica subito.<pre class="ex">{"idleDim":1,"wifiOff":2,"notifySys":true,"notifyTts":false,"notifyMask":15} → {"ok":true}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/levels</code></td><td>Solo volume, luminosità, mp3Volume (immediato).<pre class="ex">{"brightness":60} → {"ok":true}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/screen</code></td><td>Accende/spegne il vetro.<pre class="ex">{"on":false} → {"ok":true}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/reboot</code></td><td>Riavvia il robot.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/serial?since=</code></td><td>Log seriale (eventi).</td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>Notifiche</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/notify</code></td><td>Notifica sul vetro: testo nel fumetto, opzionale TTS/audio.<pre class="ex">{"text":"Ciao","tts":true,"priority":0} → {"ok":true,"id":3}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/notify</code></td><td>Con audio da file SD, URL o base64.<pre class="ex">{"text":"Suono","audioFile":"/sparky/audio/x.wav"}</pre></td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/notify</code></td><td>Stato: messaggio corrente, coda, contatore, risposta.<pre class="ex">{"active":true,"current":"Ciao","queued":1,"shown":2,"interactive":false,"response":0}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/notify/respond</code></td><td>Risposta sì/no remota.<pre class="ex">{"answer":true} → {"ok":true}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/notify/cancel</code></td><td>Annulla il messaggio sul vetro.</td></tr>
+          <tr><td><span class="m del">DEL</span></td><td><code>/api/notify</code></td><td>Svuota la coda.</td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>Audio e musica</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/audio/list</code></td><td>Le clip caricate.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/audio</code></td><td>Carica una clip (multipart, ?name=).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/audio/status</code></td><td>Stato conversione clip.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/audio/cover</code></td><td>Copertina (?name=).</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/audio/play</code></td><td>Suona (JSON {name, volume?}).<pre class="ex">{"name":"clip","volume":50} → {"ok":true}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/audio/delete</code></td><td>Elimina (JSON {name}).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/music/list?path=</code></td><td>Brani MP3 della cartella.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/music/play</code></td><td>Suona un brano.<pre class="ex">{"path":"/music/a.mp3"}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/music/stop</code></td><td>Ferma la musica.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/music/status</code></td><td>Brano in corso e volume.</td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>File (SD)</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/fs/list?path=</code></td><td>Elenco SD.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/upload?path=</code></td><td>Carica un file (multipart).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/fs/download?path=</code></td><td>Scarica un file.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/delete</code></td><td>Elimina.<pre class="ex">{"path":"/x.txt"}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/mkdir</code></td><td>Crea cartella.<pre class="ex">{"path":"/y"}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/fs/rename</code></td><td>Rinomina/sposta.<pre class="ex">{"path":"/a","newPath":"/b"}</pre></td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>Viso</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/state</code></td><td>Espressione, attività, atto in scena, stato.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/exprs</code></td><td>Catalogo espressioni (~29 KB, chunked).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/graph</code></td><td>Rete dei passaggi tra espressioni.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/acts</code></td><td>Atti (animazioni) disponibili.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/live</code></td><td>Fotogramma sul vetro adesso.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/expr?name=</code></td><td>Chiede un'espressione.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/face/act?name=</code></td><td>Esegue un atto.</td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>Assistente e voce</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/assistant</code></td><td>Configurazione assistenti.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant</code></td><td>Salva chiave Gemini o profili (JSON).</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/verify</code></td><td>Verifica endpoint.<pre class="ex">{"url":"...","key":"..."}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/models</code></td><td>Elenca modelli.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/voicebox</code></td><td>Profili/modelli Voicebox.<pre class="ex">{"base":"...","what":"profiles"}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/start</code></td><td>Avvia Gemini.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/assistant/stop</code></td><td>Ferma Gemini.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/chat/status</code></td><td>Stato chat (occupato, risposta, errore).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/chat?text=</code></td><td>Manda un messaggio all'assistente attivo.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/voice/tts?text=</code></td><td>Genera e suona la voce (Voicebox).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/voice/stt</code></td><td>Registra 4 s e trascrive.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/voice/status</code></td><td>Stato voce (occupato, trascrizione).</td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>Rete</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/net</code></td><td>Stato rete Wi-Fi.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/scan</code></td><td>Avvia scansione.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/wifi/scan</code></td><td>Reti trovate.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/wifi/saved</code></td><td>Reti salvate.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/save</code></td><td>Salva rete.<pre class="ex">{"ssid":"X","pass":"Y"} → {"ok":true}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/connect</code></td><td>Salva e connette.<pre class="ex">{"ssid":"X","pass":"Y"}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/use?ssid=</code></td><td>Connette una rete salvata.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/wifi/forget?ssid=</code></td><td>Dimentica una rete.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/ble</code></td><td>Stato BLE, MAC, heap, dispositivi.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/ble/toggle</code></td><td>Attiva/disattiva BLE a runtime.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/ble/scan</code></td><td>Scansiona 5 s.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/ble/inspect</code></td><td>Servizi di un dispositivo.<pre class="ex">{"addr":"..."}</pre></td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>App sul vetro</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=open</code></td><td>Apre BLE Scanner sul vetro.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=scan</code></td><td>Scansione 5 s.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=on</code></td><td>Accende la radio.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=off</code></td><td>Spegne la radio.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/ble?cmd=inspect&addr=</code></td><td>Servizi di un dispositivo.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/app/&lt;id&gt;</code></td><td>Stato di una app.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/&lt;id&gt;?cmd=open</code></td><td>Apre la app.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/app/&lt;id&gt;?cmd=close</code></td><td>Chiude la app.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/input/tap?x=&y=</code></td><td>Tocco sul vetro (face unit).<pre class="ex">{"ok":true,"x":64,"y":0,"ms":0}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/input/button?btn=pwr&kind=short</code></td><td>Pulsante laterale.</td></tr>
+        </table></details>
+
+        <details class="api-grp"><summary>Stream e news</summary><table>
+          <tr><th>Metodo</th><th>Path</th><th>Descrizione</th></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/streams</code></td><td>Stream MJPEG salvati.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/streams/save</code></td><td>Salva uno stream.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/streams/delete</code></td><td>Elimina uno stream.<pre class="ex">{"index":0}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/play</code></td><td>Avvia stream sul vetro (?i=).</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/stream</code></td><td>Stato stream (fps, risoluzione, MB).</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/open</code></td><td>Apri URL.<pre class="ex">{"url":"..."}</pre></td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/close</code></td><td>Chiudi stream.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/stream/audio</code></td><td>Audio PCM da URL.<pre class="ex">{"url":"..."}</pre></td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/news</code></td><td>Titoli delle sorgenti.</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/news/sources</code></td><td>Sorgenti RSS/Atom.</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/news/sources</code></td><td>Salva sorgenti.<pre class="ex">{"feeds":[...]}</pre></td></tr>
+        </table></details>
       </section>
 
       <section id="flows">

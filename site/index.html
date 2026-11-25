@@ -29,8 +29,8 @@
         <span class="en">A small desktop companion on <b>ESP32-S3</b> with a round AMOLED touch screen: animated face, voice assistant, push-to-talk, music, streaming and a web UI served <b>by the robot itself</b>.</span>
       </p>
       <div class="cta">
-        <a class="btn primary" href="http://192.168.100.79/" target="_blank" rel="noopener"><span data-i18n="hero.cta.device">Apri il robot</span></a>
-        <a class="btn" href="tech.html"><span data-i18n="hero.cta.tech">Come funziona</span></a>
+        <a class="btn primary" href="tech.html"><span data-i18n="hero.cta.tech">Come funziona</span></a>
+        <a class="btn" href="#webpage"><span data-i18n="nav.web">Webpage</span></a>
         <a class="btn ghost" href="#emulator"><span data-i18n="hero.cta.emu">Emulatore</span></a>
       </div>
       <div class="badges">
@@ -51,11 +51,32 @@
     <a href="#emulator"><div class="k">03</div><div class="t" data-i18n="nav.emu">Emulatore</div><div class="d"><span class="it">Emulatore Windows (WIP).</span><span class="en">Windows emulator (WIP).</span></div></a>
   </section>
 
+  <section id="stats">
+    <h2 data-i18n="stats.title">Numeri del progetto</h2>
+    <p class="sub" data-i18n="stats.sub">Statistiche nerd del repository (contatori animati).</p>
+    <div class="stats">
+      <div class="stat"><b data-count="205">0</b><span>commit</span></div>
+      <div class="stat"><b data-count="266">0</b><span>file</span></div>
+      <div class="stat"><b data-count="46821" data-div="1000" data-suffix="k">0</b><span>linee di codice</span></div>
+      <div class="stat"><b data-count="178">0</b><span>file sorgente</span></div>
+      <div class="stat"><b data-count="29">0</b><span>file web</span></div>
+      <div class="stat"><b data-count="87" data-suffix="+">0</b><span>endpoint API</span></div>
+    </div>
+  </section>
+
+  <section id="project">
+    <h2 data-i18n="project.title">Il progetto</h2>
+    <div class="grid g2">
+      <div class="card"><p><span class="it"><b>Sparky-ESP32</b> è un desktop robot completo: firmware ESP32-S3 con viso AMOLED touch, assistente vocale (Gemini o server OpenAI-compatibile), notifiche interattive, musica da SD, streaming video/audio e una web UI servita dal robot. Nessun cloud richiesto.</span><span class="en"><b>Sparky-ESP32</b> is a complete desktop robot: ESP32-S3 firmware with an AMOLED touch face, voice assistant (Gemini or an OpenAI-compatible server), interactive notifications, music from SD, video/audio streaming and a web UI served by the robot. No cloud required.</span></p></div>
+      <div class="card"><p><span class="it">Architettura modulare (Brain, Face, Notifier, WebService, Net) con task separati per non bloccare il vetro. Codice in C++ con pagina web in JS/CSS; build verificata e testata sul dispositivo.</span><span class="en">Modular architecture (Brain, Face, Notifier, WebService, Net) with separate tasks so the glass never blocks. C++ code with a JS/CSS web page; build verified and tested on the device.</span></p></div>
+    </div>
+  </section>
+
   <section id="device">
     <h2 data-i18n="area.device">Device — il viso e le animazioni</h2>
     <p class="sub"><span class="it">Il robot sul vetro AMOLED 368×448. Frame catturati dall'emulatore; le app del dispositivo (assistente, galleria, scanner BLE) sono descritte nella pagina tecnica.</span><span class="en">The robot on the 368×448 AMOLED. Frames captured from the emulator; the device apps (assistant, gallery, BLE scanner) are described in the technical page.</span></p>
     <div class="gallery">
-      <figure class="shot"><img src="img/device-face.png" alt="face"><figcaption><b>Home</b> — <span class="it">viso a riposo.</span><span class="en">idle face.</span></figcaption></figure>
+      <figure class="shot"><img src="img/device-board.webp" alt="board"><figcaption><b>Schema / board</b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8.</span></figcaption></figure>
     </div>
   </section>
 
@@ -151,6 +172,26 @@ flowchart LR
 </div></footer>
 
 <script src="i18n.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const els = Array.from(document.querySelectorAll('[data-count]'));
+  const animate = (el) => {
+    const target = +el.dataset.count, div = +(el.dataset.div || 1), suf = el.dataset.suffix || '';
+    const t0 = performance.now(), dur = 1200;
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const cur = Math.round(target * (1 - Math.pow(1 - p, 3)));
+      el.textContent = (div > 1 ? (cur / div).toFixed(1) : cur) + suf;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const io = new IntersectionObserver((es) => {
+    es.forEach((e) => { if (e.isIntersecting) { animate(e.target); io.unobserve(e.target); } });
+  }, { threshold: 0.4 });
+  els.forEach((el) => io.observe(el));
+});
+</script>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
   mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'strict' });
