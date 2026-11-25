@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparky-ESP32 — Technical</title>
+<meta name="description" content="Come funziona Sparky-ESP32: architettura, loop, Brain, Face, Notifier, gestione assistenti, Wi-Fi/risparmio, API e flussi.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <nav class="nav wrap">
+    <span class="brand"><span class="dot"></span>Sparky-ESP32</span>
+    <a href="index.html" data-i18n="nav.device">Device</a>
+    <a href="index.html#webpage" data-i18n="nav.web">Webpage</a>
+    <a href="index.html#emulator" data-i18n="nav.emu">Emulatore</a>
+    <a href="tech.html" data-i18n="nav.tech">Tecnico</a>
+    <button class="lang-btn" id="langBtn">EN</button>
+  </nav>
+</header>
+
+<main class="wrap tech">
+  <section class="hero" style="grid-template-columns:1fr">
+    <div>
+      <h1 data-i18n="tech.title">Come funziona</h1>
+      <p class="lead" data-i18n="tech.sub">Architettura, logica, Brain, gestione assistenti e flussi.</p>
+    </div>
+  </section>
+
+  <div class="tech-layout">
+    <nav class="toc">
+      <a href="#arch">Architettura</a>
+      <a href="#loop">Loop &amp; timing</a>
+      <a href="#brain">Brain</a>
+      <a href="#face">Face &amp; atti</a>
+      <a href="#notifier">Notifier</a>
+      <a href="#assistants">Assistenti</a>
+      <a href="#power">Wi-Fi &amp; risparmio</a>
+      <a href="#api">API</a>
+      <a href="#flows">Flussi</a>
+    </nav>
+
+    <div>
+      <section id="arch">
+        <h2>Architettura</h2>
+        <p><span class="it">Tutto gira su un ESP32-S3. Il <b>firmware</b> è il prodotto; la <b>web UI</b> è un telecomando servito dal robot. I moduli principali comunicano tramite oggetti globali e code.</span><span class="en">Everything runs on an ESP32-S3. The <b>firmware</b> is the product; the <b>web UI</b> is a remote control served by the robot. Main modules communicate via global objects and queues.</span></p>
+        <div class="card"><pre class="mermaid">
+flowchart LR
+  SEN[Sensori: touch, IMU, mic] --> BR[Brain]
+  BR --> FA[Face: atti/viso]
+  BR --> NO[Notifier]
+  NO --> AU[Audio/TTS]
+  WEB[WebServer/API] <--> BR
+  WEB <--> NO
+  NO --> NV[(NVS/SD)]
+  CFG[Settings/Config] --> NV
+        </pre></div>
+      </section>
+
+      <section id="loop">
+        <h2>Loop &amp; timing</h2>
+        <p><span class="it">Il <code>loop()</code> esegue a ogni frame (15–30 fps): legge i sensori, aggiorna il Brain, disegna il viso, esegue il Notifier, gestisce la rete e il risparmio. I task pesanti (chat LLM, TTS, audio) girano in task separati per non bloccare il vetro.</span><span class="en"><code>loop()</code> runs every frame (15–30 fps): read sensors, update the Brain, draw the face, run the Notifier, handle network and power saving. Heavy tasks (LLM chat, TTS, audio) run in separate tasks so the glass never blocks.</span></p>
+      </section>
+
+      <section id="brain">
+        <h2>Brain</h2>
+        <p><span class="it">Il Brain decide <b>cosa fa</b> il robot: stati (AWAKE, IDLE, SLEEP…), <b>mood</b> che cambia con tempo/compagnia/stimoli, <b>autonomia</b> (esplora, guarda, si annoia) e la scelta dell'<b>atto</b> (animazione) da far eseguire al Face. Riceve i gesti (tap, stroking, swipe, hold) e li interpreta.</span><span class="en">The Brain decides <b>what</b> the robot does: states (AWAKE, IDLE, SLEEP…), <b>mood</b> that changes with time/company/stimuli, <b>autonomy</b> (explore, look, get bored) and the <b>act</b> (animation) the Face plays. It receives gestures (tap, stroking, swipe, hold) and interprets them.</span></p>
+        <div class="card"><pre class="mermaid">
+stateDiagram-v2
+  [*] --> AWAKE
+  AWAKE --> IDLE: no stimoli
+  IDLE --> AWAKE: tap/suono
+  IDLE --> SLEEP: timeout
+  SLEEP --> AWAKE: wake
+        </pre></div>
+      </section>
+
+      <section id="face">
+        <h2>Face &amp; atti</h2>
+        <p><span class="it">Il Face disegna sul display 368×448 con un canvas a punti (font 5×7). Gli <b>atti</b> sono animazioni (espressioni, reazioni) con durata; il <b>Say</b> mostra il fumetto con effetto macchina da scrivere e, se interattivo, i pulsanti ✓/✗.</span><span class="en">The Face draws on the 368×448 display with a dot canvas (5×7 font). <b>Acts</b> are animations (expressions, reactions) with a duration; <b>Say</b> shows the balloon with a typewriter effect and, if interactive, the ✓/✗ buttons.</span></p>
+      </section>
+
+      <section id="notifier">
+        <h2>Notifier</h2>
+        <p><span class="it">Il Notifier accoda messaggi (testo + TTS/audio) e li mostra sul vetro con il fumetto. Supporta <b>categorie</b> e <b>priorità</b>, un <b>anti-flood</b> per i messaggi di sistema, e messaggi <b>interattivi</b> sì/no: il balloon resta finché l'utente non tocca ✓/✗ (o scade), e la risposta è disponibile via API per far proseguire un'azione. Le <b>iterazioni proattive</b> inseriscono messaggi con frequenza e persona configurabili, senza interrompere.</span><span class="en">The Notifier queues messages (text + TTS/audio) and shows them on the glass with the balloon. It supports <b>categories</b> and <b>priority</b>, an <b>anti-flood</b> for system messages, and <b>interactive</b> yes/no messages: the balloon stays until the user taps ✓/✗ (or it expires), and the answer is available via API to continue an action. <b>Proactive iterations</b> enqueue messages with configurable frequency and persona, never interrupting.</span></p>
+        <div class="card"><pre class="mermaid">
+sequenceDiagram
+  participant U as Utente
+  participant R as Robot
+  participant N as Notifier
+  U->>N: POST /api/notify {text, interactive:true, tts:true}
+  N->>R: fumetto + voce (✓/✗)
+  U->>R: tap ✓/✗
+  R->>N: respond(true/false)
+  N-->>U: GET /api/notify -> response
+        </pre></div>
+      </section>
+
+      <section id="assistants">
+        <h2>Gestione assistenti</h2>
+        <p><span class="it">Due modalità <b>esclusive</b>: <b>Gemini</b> (integrato, basta la chiave) oppure <b>profili alternativi</b> (server OpenAI-compatibile). In modalità alternativi, ogni profilo ha <b>Attivo</b> e <b>priorità</b>: il robot prova il primo disponibile, poi il secondo, ecc.; se nessuno lo è → <b>fail</b>. La disponibilità è verificata con un <b>TCP connect rapido (300 ms) in cache 12 s</b>, eseguito nei task di chat/TTS per non rallentare il vetro.</span><span class="en">Two <b>exclusive</b> modes: <b>Gemini</b> (built-in, just the key) or <b>alternative profiles</b> (OpenAI-compatible server). In alternatives mode each profile has <b>Enabled</b> and <b>priority</b>: the robot tries the first available, then the second, and so on; if none is available → <b>fail</b>. Availability is checked with a <b>fast TCP connect (300 ms) cached 12 s</b>, run in the chat/TTS tasks so the glass is never slowed.</span></p>
+        <div class="card"><pre class="mermaid">
+flowchart TD
+  A[Modalità?] -->|Gemini| G[Usa Gemini]
+  A -->|Alternativi| L[Profili attivi per priorità]
+  L --> C{disponibile? probe 300ms cache 12s}
+  C -- sì --> U[Usa quel profilo]
+  C -- no --> L
+  C -- nessuno --> X[Fail]
+        </pre></div>
+      </section>
+
+      <section id="power">
+        <h2>Wi-Fi &amp; risparmio</h2>
+        <p><span class="it">A schermo spento, dopo un timeout configurabile, la radio Wi-Fi si spegne (risparmio). Al risveglio (tasto/tocco/movimento) la radio torna e il robot si <b>riconnette</b> automaticamente (scan/retry). Il <b>modem sleep</b> e la <b>CPU a 80 MHz</b> riducono i consumi. La logica evita di ri-spegnere la radio nel frame di risveglio.</span><span class="en">When the screen is off, after a configurable timeout the Wi-Fi radio turns off (saving). On wake (button/touch/motion) the radio returns and the robot <b>reconnects</b> automatically (scan/retry). <b>Modem sleep</b> and <b>80 MHz CPU</b> cut consumption. The logic avoids re-disabling the radio on the wake frame.</span></p>
+        <div class="card"><pre class="mermaid">
+flowchart TD
+  A[Schermo acceso] --> B{spento?}
+  B -- no --> A
+  B -- sì --> C{timeout?}
+  C -- no --> B
+  C -- sì --> D[radio off]
+  D --> E{risveglio}
+  E --> F[radio on + join]
+  F --> G[CONNECTED]
+        </pre></div>
+      </section>
+
+      <section id="api">
+        <h2>API</h2>
+        <p><span class="it">Interfaccia REST essenziale (JSON). Alcuni endpoint:</span><span class="en">Essential REST interface (JSON). Some endpoints:</span></p>
+        <table>
+          <tr><th>GET</th><th>POST</th><th>Descrizione</th></tr>
+          <tr><td><code>/api/info</code></td><td></td><td><span class="it">Stato dispositivo.</span><span class="en">Device status.</span></td></tr>
+          <tr><td><code>/api/version</code></td><td></td><td><span class="it">Versione firmware + build.</span><span class="en">Firmware version + build.</span></td></tr>
+          <tr><td><code>/api/assistant</code></td><td><code>/api/assistant</code></td><td><span class="it">Profili e modalità.</span><span class="en">Profiles and mode.</span></td></tr>
+          <tr><td><code>/api/chat/status</code></td><td></td><td><span class="it">Stato chat + profilo attivo.</span><span class="en">Chat status + active profile.</span></td></tr>
+          <tr><td><code>/api/notify</code></td><td><code>/api/notify</code></td><td><span class="it">Fumetto/notifica (anche interattiva).</span><span class="en">Balloon/notification (interactive too).</span></td></tr>
+          <tr><td></td><td><code>/api/notify/respond</code></td><td><span class="it">Risposta sì/no remota.</span><span class="en">Remote yes/no answer.</span></td></tr>
+          <tr><td><code>/api/settings</code></td><td><code>/api/settings</code></td><td><span class="it">Impostazioni (auto-save).</span><span class="en">Settings (auto-save).</span></td></tr>
+          <tr><td><code>/api/stream</code></td><td><code>/api/stream/*</code></td><td><span class="it">Streaming MJPEG/PCM.</span><span class="en">MJPEG/PCM streaming.</span></td></tr>
+        </table>
+      </section>
+
+      <section id="flows">
+        <h2>Flussi</h2>
+        <p><span class="it">Chat testuale, notifica interattiva e selezione profilo in sintesi.</span><span class="en">Text chat, interactive notification and profile selection at a glance.</span></p>
+        <div class="card"><pre class="mermaid">
+sequenceDiagram
+  participant U as Utente
+  participant W as Web
+  participant R as Robot
+  U->>W: invia testo
+  W->>R: POST /api/chat
+  R->>R: profilo attivo (priorità/disponibilità)
+  R-->>W: risposta
+  W-->>U: mostra
+        </pre></div>
+        <div class="card" style="margin-top:16px"><a class="btn" href="index.html">← <span data-i18n="nav.device">Device</span></a></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer><div class="row wrap">
+  <span>Sparky-ESP32 — <span data-i18n="footer.right">Sito di progetto</span>.</span>
+  <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span></span>
+</div></footer>
+
+<script src="i18n.js"></script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'strict' });
+  document.querySelectorAll('pre.mermaid').forEach((el) => { el.style.display = 'block'; });
+</script>
+</body>
+</html>

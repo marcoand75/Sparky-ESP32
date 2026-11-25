@@ -4,233 +4,153 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sparky-ESP32 — the desktop robot</title>
-<meta name="description" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED, assistente vocale, streaming e interfaccia web. Presentazione, screenshot, manuale e flussi.">
+<meta name="description" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <nav class="nav wrap">
-    <span class="brand">Sparky-ESP32</span>
-    <a href="#screenshots">Screenshot</a>
-    <a href="#features">Funzioni</a>
-    <a href="#manual">Manuale</a>
-    <a href="#flows">Flussi</a>
-    <a href="#repo">Repo</a>
+    <span class="brand"><span class="dot"></span>Sparky-ESP32</span>
+    <a href="#device" data-i18n="nav.device">Device</a>
+    <a href="#webpage" data-i18n="nav.web">Webpage</a>
+    <a href="#emulator" data-i18n="nav.emu">Emulatore</a>
+    <a href="tech.html" data-i18n="nav.tech">Tecnico</a>
+    <a href="#repo" data-i18n="nav.repo">Repo</a>
+    <button class="lang-btn" id="langBtn" aria-label="language">EN</button>
   </nav>
 </header>
 
 <main class="wrap">
-  <section class="hero" id="top">
-    <h1>Sparky<span class="accent">-ESP32</span></h1>
-    <p class="lead">Un piccolo compagno da scrivania su <b>ESP32-S3</b> con schermo AMOLED touch rotondo: un viso che cambia espressione, assistente vocale, push-to-talk, musica da SD, notizie RSS, scanner BLE e una completa interfaccia web servita <b>dal robot stesso</b>.</p>
-    <div class="badges">
-      <span class="badge"><b>MCU</b> ESP32-S3</span>
-      <span class="badge"><b>Display</b> AMOLED 1.8" touch</span>
-      <span class="badge"><b>Licenza</b> MIT</span>
-      <span class="badge"><b>Web</b> nessun cloud richiesto</span>
-      <span class="badge"><b>Repo</b> marcoand75/Sparky-ESP32</span>
+  <section class="hero">
+    <div>
+      <h1>Sparky<span class="accent">-ESP32</span></h1>
+      <p class="lead">
+        <span class="it">Un piccolo compagno da scrivania su <b>ESP32-S3</b> con AMOLED touch rotondo: viso animato, assistente vocale, push-to-talk, musica, streaming e una web UI servita <b>dal robot stesso</b>.</span>
+        <span class="en">A small desktop companion on <b>ESP32-S3</b> with a round AMOLED touch screen: animated face, voice assistant, push-to-talk, music, streaming and a web UI served <b>by the robot itself</b>.</span>
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="http://192.168.100.79/" target="_blank" rel="noopener"><span data-i18n="hero.cta.device">Apri il robot</span></a>
+        <a class="btn" href="tech.html"><span data-i18n="hero.cta.tech">Come funziona</span></a>
+        <a class="btn ghost" href="#emulator"><span data-i18n="hero.cta.emu">Emulatore</span></a>
+      </div>
+      <div class="badges">
+        <span class="badge"><b data-i18n="hero.badge.mcu">MCU</b> ESP32-S3</span>
+        <span class="badge"><b data-i18n="hero.badge.disp">Display</b> AMOLED 1.8"</span>
+        <span class="badge"><b data-i18n="hero.badge.lic">Licenza</b> MIT</span>
+        <span class="badge"><b data-i18n="hero.badge.cloud">Web</b> no cloud</span>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="device-frame"><img src="img/device-face.png" alt="Sparky face"></div>
     </div>
   </section>
 
-  <section id="screenshots">
-    <h2>Screenshot</h2>
-    <p class="sub">Il viso sul dispositivo (emulatore) e l'interfaccia web, per ogni tab e sottotab. Dati sensibili (IP, SSID, MAC) mascherati.</p>
+  <section class="snav">
+    <a href="#device"><div class="k">01</div><div class="t" data-i18n="nav.device">Device</div><div class="d"><span class="it">Il viso e le animazioni sul vetro.</span><span class="en">The face and animations on the glass.</span></div></a>
+    <a href="#webpage"><div class="k">02</div><div class="t" data-i18n="nav.web">Webpage</div><div class="d"><span class="it">Ogni tab e sottotab dell'interfaccia.</span><span class="en">Every tab and sub-tab of the interface.</span></div></a>
+    <a href="#emulator"><div class="k">03</div><div class="t" data-i18n="nav.emu">Emulatore</div><div class="d"><span class="it">Emulatore Windows (WIP).</span><span class="en">Windows emulator (WIP).</span></div></a>
+  </section>
 
-    <figure class="shot device-shot" style="max-width:640px">
-      <img src="img/device-face.png" alt="Il viso di Sparky sul display AMOLED (emulatore)">
-      <figcaption><b>Dispositivo</b> — il viso animato sul vetro AMOLED (frame dall'emulatore Windows).</figcaption>
-    </figure>
-
-    <div class="area">
-      <h3>Info &amp; Sistema</h3>
-      <div class="gallery">
-        <figure class="shot"><img src="img/web-info.png" alt="Info"><figcaption><b>Info</b> — stato, memoria, rete, pila, SD, firmware.</figcaption></figure>
-        <figure class="shot"><img src="img/web-statistiche.png" alt="Statistiche"><figcaption><b>Statistiche</b> — metriche e contatori.</figcaption></figure>
-        <figure class="shot"><img src="img/web-brain.png" alt="Brain"><figcaption><b>Brain</b> — viso, espressioni e attività.</figcaption></figure>
-        <figure class="shot"><img src="img/web-informazioni.png" alt="Informazioni"><figcaption><b>Informazioni</b> — progetto, sviluppatore, mini README, licenza.</figcaption></figure>
-        <figure class="shot"><img src="img/web-api.png" alt="API"><figcaption><b>API</b> — endpoint del robot con esempi e prova.</figcaption></figure>
-        <figure class="shot"><img src="img/web-file.png" alt="File"><figcaption><b>File</b> — file system del robot.</figcaption></figure>
-      </div>
+  <section id="device">
+    <h2 data-i18n="area.device">Device — il viso e le animazioni</h2>
+    <p class="sub"><span class="it">Il robot sul vetro AMOLED 368×448. Frame catturati dall'emulatore; le app del dispositivo (assistente, galleria, scanner BLE) sono descritte nella pagina tecnica.</span><span class="en">The robot on the 368×448 AMOLED. Frames captured from the emulator; the device apps (assistant, gallery, BLE scanner) are described in the technical page.</span></p>
+    <div class="gallery">
+      <figure class="shot"><img src="img/device-face.png" alt="face"><figcaption><b>Home</b> — <span class="it">viso a riposo.</span><span class="en">idle face.</span></figcaption></figure>
     </div>
+  </section>
 
-    <div class="area">
-      <h3>Impostazioni</h3>
-      <div class="gallery">
-        <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" alt="Interfaccia"><figcaption><b>Interfaccia</b> — lingua pagina.</figcaption></figure>
-        <figure class="shot"><img src="img/web-impostazioni-voce.png" alt="Voce"><figcaption><b>Voce</b> — voce, TTS, reazioni, autonomia.</figcaption></figure>
-        <figure class="shot"><img src="img/web-impostazioni-risparmio.png" alt="Risparmio"><figcaption><b>Risparmio</b> — riposo, schermo, eco, Wi-Fi off.</figcaption></figure>
-        <figure class="shot"><img src="img/web-impostazioni-notifiche.png" alt="Notifiche"><figcaption><b>Notifiche</b> — messaggi di sistema e voce.</figcaption></figure>
-        <figure class="shot"><img src="img/web-impostazioni-connettivita.png" alt="Connettività"><figcaption><b>Connettività</b> — Wi-Fi, BLE, rete.</figcaption></figure>
-      </div>
-    </div>
+  <section id="webpage">
+    <h2 data-i18n="area.web">Webpage — ogni tab e sottotab</h2>
+    <p class="sub" data-i18n="screenshots.sub">Tre aree: il dispositivo, l'interfaccia web e l'emulatore. Dati sensibili (IP, SSID, MAC) mascherati.</p>
 
-    <div class="area">
-      <h3>Conversazione</h3>
-      <div class="gallery">
-        <figure class="shot"><img src="img/web-conversazione-chat.png" alt="Chat"><figcaption><b>Chat</b> — conversazione, microfono, test voce.</figcaption></figure>
-        <figure class="shot"><img src="img/web-conversazione-assistente.png" alt="Assistente"><figcaption><b>Assistente</b> — Gemini o profili alternativi con priorità.</figcaption></figure>
-        <figure class="shot"><img src="img/web-conversazione-notifiche.png" alt="Notifiche"><figcaption><b>Notifiche</b> — fumetto, sì/no, iterazioni proattive.</figcaption></figure>
-      </div>
-    </div>
+    <div class="area"><h3>Info &amp; Sistema</h3><div class="gallery">
+      <figure class="shot"><img src="img/web-info.png" alt="Info"><figcaption><b>Info</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-statistiche.png" alt="Statistiche"><figcaption><b>Statistiche</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-brain.png" alt="Brain"><figcaption><b>Brain</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-informazioni.png" alt="Informazioni"><figcaption><b>Informazioni</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-api.png" alt="API"><figcaption><b>API</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-file.png" alt="File"><figcaption><b>File</b></figcaption></figure>
+    </div></div>
 
-    <div class="area">
-      <h3>Media &amp; Streaming</h3>
-      <div class="gallery">
-        <figure class="shot"><img src="img/web-media-mp3.png" alt="MP3"><figcaption><b>Media · MP3</b> — player e libreria.</figcaption></figure>
-        <figure class="shot"><img src="img/web-media-audio.png" alt="Audio"><figcaption><b>Media · Audio</b> — clip audio del robot.</figcaption></figure>
-        <figure class="shot"><img src="img/web-news.png" alt="News"><figcaption><b>News</b> — feed RSS.</figcaption></figure>
-        <figure class="shot"><img src="img/web-streaming-telecamere.png" alt="Telecamere"><figcaption><b>Streaming · Telecamere</b> — flussi salvati.</figcaption></figure>
-        <figure class="shot"><img src="img/web-streaming-video-live.png" alt="Video Live"><figcaption><b>Streaming · Video Live</b> — MJPEG + audio PCM.</figcaption></figure>
-        <figure class="shot"><img src="img/web-streaming-controllo.png" alt="Controllo"><figcaption><b>Streaming · Controllo</b> — controllo remoto del robot.</figcaption></figure>
+    <div class="area"><h3>Impostazioni</h3><div class="gallery">
+      <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" alt="Interfaccia"><figcaption><b>Interfaccia</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-voce.png" alt="Voce"><figcaption><b>Voce</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-risparmio.png" alt="Risparmio"><figcaption><b>Risparmio</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-notifiche.png" alt="Notifiche"><figcaption><b>Notifiche</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-connettivita.png" alt="Connettività"><figcaption><b>Connettività</b></figcaption></figure>
+    </div></div>
+
+    <div class="area"><h3>Conversazione</h3><div class="gallery">
+      <figure class="shot"><img src="img/web-conversazione-chat.png" alt="Chat"><figcaption><b>Chat</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-assistente.png" alt="Assistente"><figcaption><b>Assistente</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-notifiche.png" alt="Notifiche"><figcaption><b>Notifiche</b></figcaption></figure>
+    </div></div>
+
+    <div class="area"><h3>Media &amp; Streaming</h3><div class="gallery">
+      <figure class="shot"><img src="img/web-media-mp3.png" alt="MP3"><figcaption><b>Media · MP3</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-media-audio.png" alt="Audio"><figcaption><b>Media · Audio</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-news.png" alt="News"><figcaption><b>News</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-telecamere.png" alt="Telecamere"><figcaption><b>Streaming · Telecamere</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-video-live.png" alt="Video Live"><figcaption><b>Streaming · Video Live</b></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-controllo.png" alt="Controllo"><figcaption><b>Streaming · Controllo</b></figcaption></figure>
+    </div></div>
+  </section>
+
+  <section id="emulator">
+    <h2 data-i18n="emu.title">Emulatore (incompleto)</h2>
+    <div class="note warnbox" data-i18n="emu.note">L'emulatore Windows (robot_emu.exe) riproduce il viso e gli atti sul display 368×448. È ancora da completare (non tutte le app del dispositivo sono emulate).</div>
+    <div class="grid g2" style="margin-top:16px">
+      <figure class="shot"><img src="img/device-face.png" alt="emulator"><figcaption><b>robot_emu.exe</b> — <span class="it">viso 368×448.</span><span class="en">368×448 face.</span></figcaption></figure>
+      <div class="card">
+        <h3 data-i18n="emu.run">Avvia l'emulatore</h3>
+        <p><span class="it">Esegui <code>sparky-amoled/emulator/robot_emu.exe</code>. Comandi: <code>1-9</code> facce, <code>0</code> atti, <code>H</code> hola, <code>Y</code>/<code>U</code> sì/no, <code>A</code> auto, <code>V</code> talk. Click sullo schermo = tap.</span><span class="en">Run <code>sparky-amoled/emulator/robot_emu.exe</code>. Keys: <code>1-9</code> faces, <code>0</code> acts, <code>H</code> hola, <code>Y</code>/<code>U</code> yes/no, <code>A</code> auto, <code>V</code> talk. Click the screen = tap.</span></p>
       </div>
     </div>
   </section>
 
   <section id="features">
-    <h2>Funzioni</h2>
-    <p class="sub">Tutto gira sul dispositivo: il firmware è il prodotto, la pagina web è un telecomando.</p>
+    <h2 data-i18n="features.title">Funzioni</h2>
+    <p class="sub" data-i18n="features.sub">Tutto gira sul dispositivo: il firmware è il prodotto, la pagina web è un telecomando.</p>
     <div class="grid g3">
-      <div class="card"><h3>Viso animato</h3><p>Espressioni, mood e decine di animazioni (atti) sul display AMOLED touch.</p></div>
-      <div class="card"><h3>Assistente vocale</h3><p>Gemini integrato o profilo OpenAI-compatibile; più profili attivi con priorità e rilevazione rapida.</p></div>
-      <div class="card"><h3>Notifiche interattive</h3><p>Fumetto con testo e voce; domande sì/no con ✓/✗ selezionabili e risposta a un'azione.</p></div>
-      <div class="card"><h3>Iterazioni proattive</h3><p>Il robot parla da solo con frequenza e persona configurabili, senza interrompere.</p></div>
-      <div class="card"><h3>Musica &amp; clip</h3><p>Player MP3 da SD e clip audio caricate dal web.</p></div>
-      <div class="card"><h3>Streaming</h3><p>Telecamere salvate, video live MJPEG e audio PCM, controllo remoto.</p></div>
-      <div class="card"><h3>Risparmio energetico</h3><p>Riposo CPU, schermo spento, Wi-Fi off a schermo scuro con ricconnessione al risveglio.</p></div>
-      <div class="card"><h3>Web UI completa</h3><p>Tab per area, auto-save impostazioni, tema chiaro/scuro, i18n IT/EN.</p></div>
-      <div class="card"><h3>Nessun cloud</h3><p>L'assistente può usare un server locale OpenAI-compatibile o Gemini.</p></div>
-    </div>
-  </section>
-
-  <section id="manual">
-    <h2>Manuale d'uso</h2>
-    <p class="sub">Guida rapida al dispositivo e all'interfaccia web.</p>
-
-    <div class="grid g2">
-      <div class="card">
-        <h3>Dispositivo (vetro)</h3>
-        <ul class="clean">
-          <li><b>Tap</b> — avvia l'animazione successiva / sveglia.</li>
-          <li><b>Stroking</b> (scorrimento) — coccole: calma e rende felice.</li>
-          <li><b>Tieni premuto</b> — push-to-talk (registra la voce).</li>
-          <li><b>Swipe su/giù</b> — scorre i menu sul vetro.</li>
-          <li><b>Power</b> — riposo CPU, schermo spento, Wi-Fi off opzionale.</li>
-        </ul>
-      </div>
-      <div class="card">
-        <h3>Interfaccia web</h3>
-        <ul class="clean">
-          <li><b>Info / Statistiche / Brain</b> — stato e metriche.</li>
-          <li><b>Impostazioni</b> — Interfaccia, Voce, Risparmio, Notifiche, Connettività (auto-save).</li>
-          <li><b>Conversazione</b> — Chat, Assistente, Notifiche.</li>
-          <li><b>Media</b> — MP3, Audio. <b>Streaming</b> — Telecamere, Video Live, Controllo.</li>
-          <li><b>File / Informazioni / API</b> — file, progetto, endpoint.</li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:18px">
-      <h3>Flusso tipico</h3>
-      <p>Accendi → il viso si anima e (se configurato) si connette al Wi-Fi. Dal web scegli il profilo assistente (Gemini o alternativi), provi il fumetto/voce, e il robot risponde. Con <b>Risparmio</b> lo schermo si spegne e il Wi-Fi va in radio-off; al risveglio la radio torna e si riconnette automaticamente.</p>
+      <div class="card"><h3>Viso animato</h3><p><span class="it">Espressioni, mood e atti sul display AMOLED.</span><span class="en">Expressions, mood and acts on the AMOLED.</span></p></div>
+      <div class="card"><h3>Assistente</h3><p><span class="it">Gemini o profilo OpenAI-compatibile; più profili attivi con priorità.</span><span class="en">Gemini or an OpenAI-compatible profile; multiple active profiles with priority.</span></p></div>
+      <div class="card"><h3>Notifiche ✓/✗</h3><p><span class="it">Fumetto con testo e voce; domande sì/no con risposta.</span><span class="en">Balloon with text and voice; yes/no questions with an answer.</span></p></div>
+      <div class="card"><h3>Proattività</h3><p><span class="it">Il robot parla da solo, con frequenza e persona, senza interrompere.</span><span class="en">The robot speaks on its own, with frequency and persona, never interrupting.</span></p></div>
+      <div class="card"><h3>Media</h3><p><span class="it">MP3 da SD e clip audio dal web.</span><span class="en">MP3 from SD and audio clips from the web.</span></p></div>
+      <div class="card"><h3>Streaming</h3><p><span class="it">Telecamere, video live MJPEG, audio PCM, controllo remoto.</span><span class="en">Cameras, live MJPEG video, PCM audio, remote control.</span></p></div>
     </div>
   </section>
 
   <section id="flows">
-    <h2>Schemi e flussi funzionali</h2>
-    <p class="sub">Architettura, ciclo Wi-Fi/risparmio, selezione profili e notifica interattiva.</p>
-
-    <div class="card">
-      <h3>Architettura</h3>
-      <pre class="mermaid">
+    <h2 data-i18n="flows.title">Schemi e flussi</h2>
+    <p class="sub" data-i18n="tech.sub">Architettura, logica, Brain, gestione assistenti e flussi.</p>
+    <div class="card"><pre class="mermaid">
 flowchart LR
-  S[Sensori: touch, IMU, microfono] --> B[Brain: stati, mood, autonomia]
-  B --> F[Face: atti e viso AMOLED]
-  B --> N[Notifier: fumetto + TTS]
-  N --> P[Player audio]
-  W[WebServer / API] <--> B
+  S[Sensori] --> B[Brain]
+  B --> F[Face AMOLED]
+  B --> N[Notifier + TTS]
+  W[WebServer] <--> B
   W <--> N
-  W --> CFG[(NVS / SD: settings, profili)]
-  N --> CFG
-      </pre>
-    </div>
-
-    <div class="card" style="margin-top:18px">
-      <h3>Wi-Fi e risparmio (radio off/on)</h3>
-      <pre class="mermaid">
-flowchart TD
-  A[Schermo acceso] --> B{Schermo spento?}
-  B -- no --> A
-  B -- sì --> C{timeout Wi-Fi superato?}
-  C -- no --> B
-  C -- sì --> D[radio off: risparmio]
-  D --> E{Risveglio: tasto/tocco/movimento}
-  E --> F[radio on + join]
-  F --> G{appeso?}
-  G -- sì --> H[SCANNING/CONNECTING]
-  H --> I[CONNECTED]
-  G -- no --> J[retry ogni 60s]
-  J --> H
-      </pre>
-    </div>
-
-    <div class="card" style="margin-top:18px">
-      <h3>Selezione profilo assistente</h3>
-      <pre class="mermaid">
-flowchart TD
-  A[Modalità?] -->|Gemini| G[Usa Gemini]
-  A -->|Alternativi| L[Profili attivi per priorità]
-  L --> C{primo disponibile? probe 300ms cache 12s}
-  C -- sì --> U[Usa quel profilo]
-  C -- no, prossimo --> L
-  C -- nessuno --> X[Fail]
-      </pre>
-    </div>
-
-    <div class="card" style="margin-top:18px">
-      <h3>Notifica interattiva (sì/no)</h3>
-      <pre class="mermaid">
-sequenceDiagram
-  participant U as Utente
-  participant R as Robot
-  participant N as Notifier
-  U->>N: POST /api/notify {text, interactive:true, tts:true}
-  N->>R: mostra fumetto + voce (✓/✗)
-  alt tocca ✓
-    U->>R: tap su ✓
-    R->>N: respond(true)
-  else tocca ✗
-    U->>R: tap su ✗
-    R->>N: respond(false)
-  end
-  N-->>U: GET /api/notify -> response
-      </pre>
-    </div>
+  N --> CFG[(NVS/SD)]
+    </pre></div>
+    <div class="card" style="margin-top:16px"><a class="btn" href="tech.html" data-i18n="hero.cta.tech">Come funziona</a></div>
   </section>
 
   <section id="repo">
-    <h2>Repository &amp; licenza</h2>
+    <h2 data-i18n="repo.title">Repository &amp; licenza</h2>
     <div class="grid g2">
-      <div class="card">
-        <h3>Sparky-ESP32</h3>
-        <p>Desktop robot su ESP32-S3 con AMOLED touch. Firmware = prodotto, web = telecomando.</p>
-        <p style="margin-top:10px"><a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener">github.com/marcoand75/Sparky-ESP32</a></p>
-      </div>
-      <div class="card">
-        <h3>Licenza &amp; autore</h3>
-        <p><b>MIT License</b> — Copyright (c) 2026 marcoand75.</p>
-        <p style="margin-top:10px">Autore: <b>Marco Andreacchio</b> · marcoand75@gmail.com</p>
-      </div>
+      <div class="card"><h3>Sparky-ESP32</h3><p><a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener">github.com/marcoand75/Sparky-ESP32</a></p></div>
+      <div class="card"><h3>MIT License</h3><p>Copyright (c) 2026 marcoand75 · <span class="it">Autore: Marco Andreacchio.</span><span class="en">Author: Marco Andreacchio.</span></p></div>
     </div>
   </section>
 </main>
 
-<footer>
-  <div class="row wrap">
-    <span>Sparky-ESP32 — sito di progetto (GitHub Pages).</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
-  </div>
-</footer>
+<footer><div class="row wrap">
+  <span>Sparky-ESP32 — <span data-i18n="footer.right">Sito di progetto</span>.</span>
+  <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+</div></footer>
 
+<script src="i18n.js"></script>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
   mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'strict' });
