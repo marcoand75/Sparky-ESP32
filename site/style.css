@@ -1,0 +1,84 @@
+:root {
+  --bg: #0c0f15;
+  --bg-2: #121722;
+  --surface: #161c28;
+  --line: #232c3a;
+  --ink: #e7edf6;
+  --muted: #93a1b5;
+  --accent: #35e07a;
+  --accent-2: #4aa8ff;
+  --radius: 14px;
+  --max: 1120px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 80% -10%, #16233a 0%, var(--bg) 60%) fixed;
+  color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--accent-2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 0 20px; }
+
+header.top {
+  position: sticky; top: 0; z-index: 10;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.nav { display: flex; gap: 18px; align-items: center; height: 58px; flex-wrap: wrap; }
+.nav .brand { font-weight: 700; color: var(--ink); margin-right: auto; }
+.nav a { color: var(--muted); font-size: 14px; }
+.nav a:hover { color: var(--ink); text-decoration: none; }
+
+.hero { padding: 64px 0 28px; }
+.hero h1 { font-size: clamp(32px, 6vw, 56px); line-height: 1.05; margin: 0 0 12px; letter-spacing: -0.02em; }
+.hero h1 .accent { color: var(--accent); }
+.hero p.lead { font-size: clamp(16px, 2.2vw, 20px); color: var(--muted); max-width: 760px; margin: 0 0 22px; }
+.badges { display: flex; gap: 10px; flex-wrap: wrap; }
+.badge { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); }
+.badge b { color: var(--ink); }
+
+section { padding: 40px 0; }
+h2 { font-size: clamp(22px, 3.4vw, 30px); margin: 0 0 6px; letter-spacing: -0.01em; }
+.sub { color: var(--muted); margin: 0 0 22px; }
+
+.grid { display: grid; gap: 18px; }
+.g2 { grid-template-columns: repeat(2, 1fr); }
+.g3 { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 820px) { .g2, .g3 { grid-template-columns: 1fr; } }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+.card h3 { margin: 0 0 8px; font-size: 17px; }
+.card p { color: var(--muted); margin: 0; }
+
+.shot { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.shot img { display: block; width: 100%; height: auto; background: #000; }
+.shot figcaption { padding: 10px 14px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
+.shot figcaption b { color: var(--ink); }
+.device-shot img { object-fit: contain; background: #05070a; }
+
+.gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+@media (max-width: 820px) { .gallery { grid-template-columns: 1fr; } }
+.area { margin-top: 26px; }
+.area h3 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent-2); margin: 0 0 12px; }
+
+ul.clean { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+ul.clean li { margin: 4px 0; }
+ul.clean li b { color: var(--ink); }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+td code { background: var(--bg-2); padding: 1px 6px; border-radius: 6px; font-size: 12px; }
+
+.mermaid { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; overflow: auto; }
+pre.mermaid { display: none; }
+
+footer { border-top: 1px solid var(--line); padding: 26px 0 60px; color: var(--muted); font-size: 14px; }
+footer .row { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+
+.kbd { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; font-size: 12px; }
+.pill { display:inline-block; border:1px solid var(--line); background:var(--bg-2); border-radius:999px; padding:2px 10px; font-size:12px; color:var(--muted); }
