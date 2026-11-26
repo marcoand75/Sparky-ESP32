@@ -38,9 +38,9 @@ robot_emu.exe --script "1:shot=site/img/dev-launcher.png; 2:tap=184,224; 3:shot=
 
 | Reale | Mascherato |
 |-------|------------|
-| IP `192.168.100.x` | `192.168.x.x` |
-| SSID `MARCO` | `MyNetwork` |
-| MAC `AA:BB:…` | `AA:BB:CC:DD:EE:FF` |
+| Indirizzo IP locale | `192.168.x.x` |
+| SSID della rete domestica | `MyNetwork` |
+| MAC del dispositivo | `AA:BB:CC:DD:EE:FF` |
 
 Non pubblicare mai IP/SSID/MAC reali; non inserire l'IP del robot come link nel sito.
 

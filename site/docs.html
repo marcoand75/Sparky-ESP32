@@ -3,140 +3,471 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Documentazione e governance</title>
-<meta name="description" content="Procedura di aggiornamento, regole di governance, mascheramento dati sensibili, pubblicazione e checklist di revisione.">
+<title data-i18n-title="docs.title">Sparky-ESP32 — Documentazione firmware</title>
+<meta name="description" data-i18n-description="docs.meta" content="Sintesi bilingue della documentazione firmware: architettura, hardware, build, API HTTP, rete, standard di sviluppo, limiti noti e contraddizioni aperte.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main>
+<main id="main-content">
   <section class="hero wrap reveal">
     <div>
-      <h1>Documentazione<span class="accent">-governance</span></h1>
+      <h1><span class="it">Documentazione firmware</span><span class="en">Firmware documentation</span></h1>
       <p class="lead">
-        <span class="it">Tutto ciò che serve per tenere il sito aggiornato nel tempo, in modo sicuro e ripetibile.</span>
-        <span class="en">Everything needed to keep the site up to date over time, safely and repeatably.</span>
+        <span class="it">Sintesi bilingue dei 13 documenti in <code>docs/</code>: dieci guide correnti e tre handoff storici. Ogni cifra qui è stata confrontata con il codice del firmware, e le contraddizioni rimaste sono elencate in fondo.</span>
+        <span class="en">Bilingual synthesis of the 13 documents in <code>docs/</code>: ten current guides and three historical handoffs. Every figure here was checked against the firmware source, and the contradictions that remain are listed at the bottom.</span>
       </p>
+      <div class="badges">
+        <span class="badge">13 documenti / documents</span>
+        <span class="badge">56 espressioni / expressions</span>
+        <span class="badge">49 atti / acts</span>
+        <span class="badge">113 route</span>
+        <span class="badge">IT / EN</span>
+      </div>
       <div class="cta">
-        <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
-        <a class="btn ghost" href="#checklist">Checklist</a>
+        <a class="btn" href="tech.html"><span class="it">Architettura</span><span class="en">Architecture</span></a>
+        <a class="btn ghost" href="api.html"><span class="it">API HTTP</span><span class="en">HTTP API</span></a>
       </div>
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/web-file.png" alt="File manager" style="display:block;width:100%;border-radius:16px">
+        <img src="img/web-info.png" alt="Schermata Informazioni della web UI" style="display:block;width:100%;border-radius:16px">
       </div>
     </div>
   </section>
 
-  <div class="wrap">
-    <!-- Struttura -->
-    <div class="panel reveal">
-      <div class="panel-h"><span class="h-icon">📁</span><h2><span class="it">Struttura del sito</span><span class="en">Site structure</span></h2></div>
-      <div class="panel-b">
-<pre class="mono reveal">&lt;repo&gt;/
-├── SITE_GOVERNANCE.md     documento di governance (root repo)
-├── tools/
-│   ├── site_update.ps1    rigenera site/assets/stats.js
-│   └── device_capture.ps1 cattura app dal dispositivo via API
-└── site/                  (cartella statica da deployare)
-    ├── index.html         home (hero, statistiche, link rapidi)
-    ├── device.html        device: viso + tutte le app (dev-*.png)
-    ├── webpage.html       web UI: ogni tab/sottotab (web-*.png)
-    ├── api.html           riferimento API completo (9 gruppi)
-    ├── tech.html          tecnico: architettura, Brain, Face, flussi
-    ├── emulator.html      emulatore robot_emu.exe
-    ├── docs.html          questa pagina: procedure e governance
-    ├── assets/
-    │   ├── style.css      design system (variabili, componenti)
-    │   ├── i18n.js        dizionario IT/EN completo
-    │   ├── site.js        nav condivisa, i18n, contatori, tema
-    │   ├── stats.js       GENERATO — non modificare a mano
-    │   └── hero-face.js   animazione faccia canvas
-    └── img/
-        ├── device-face.png  viso statico (emulatore)
-        ├── device-board.webp   foto board
-        ├── dev-*.png          screenshot app (14 file)
-        └── web-*.png          screenshot web UI (20 file)</pre>
-      </div>
+  <!-- ===== SOURCES ===== -->
+  <section id="sources" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Le fonti</span><span class="en">The sources</span></h2></div>
+      <p class="section-lead"><span class="it">Dieci documenti descrivono il firmware attuale; tre handoff descrivono un passato superato il 20 novembre 2026 e non sono un contratto.</span><span class="en">Ten documents describe the current firmware; three handoffs describe a past superseded on 20 November 2026 and are not a contract.</span></p>
     </div>
-
-    <!-- Statistiche -->
-    <div class="panel reveal" style="margin-top:16px">
-      <div class="panel-h"><span class="h-icon">#️⃣</span><h2><span class="it">Statistiche (un comando)</span><span class="en">Statistics (one command)</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Rigenera <code>site/assets/stats.js</code> (commit, file, righe di codice src/web). Ogni pagina lo legge e aggiorna i contatori animati (<code>data-key</code>). Non modificare <code>stats.js</code> a mano.</span><span class="en">Regenerates <code>site/assets/stats.js</code> (commits, files, src/web lines). Every page reads it and updates the animated counters (<code>data-key</code>). Do not edit <code>stats.js</code> manually.</span></p>
-        <pre class="ex reveal">pwsh tools/site_update.ps1</pre>
-        <p class="small reveal">Campi: <code>commits</code>, <code>files</code>, <code>srcFiles</code>, <code>webFiles</code>, <code>loc</code>, <code>locSrc</code>, <code>locWeb</code>.</p>
-      </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th><span class="it">Documento</span><span class="en">Document</span></th><th><span class="it">Tema</span><span class="en">Topic</span></th><th><span class="it">Stato</span><span class="en">Status</span></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">README.md</td><td><span class="it">Indice, versione, artefatto di rilascio, stato OTA</span><span class="en">Index, version, release artifact, OTA status</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">1-Architettura.md</td><td><span class="it">Shell, ciclo di vita delle app, task, RAM, configurazione, alimentazione, notifiche, lingue</span><span class="en">Shell, app lifecycle, tasks, RAM, configuration, power, notifications, languages</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">2-Hardware.md</td><td><span class="it">Pannello, touch, audio, IMU, alimentazione, SD, comandi</span><span class="en">Panel, touch, audio, IMU, power, SD, controls</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">3-Compilazione-e-flash.md</td><td><span class="it">Toolchain, build, flash, primo avvio, diagnostica seriale, emulatore</span><span class="en">Toolchain, build, flash, first boot, serial diagnostics, emulator</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">4-Standard-di-sviluppo.md</td><td><span class="it">Convenzioni, disegno, input, limiti del server web, errori ricorrenti</span><span class="en">Conventions, drawing, input, web-server limits, recurring failures</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">5-API-HTTP.md</td><td><span class="it">Superficie HTTP completa, app, schermo, configurazione, media, voce, streaming, file, BLE, viso</span><span class="en">Complete HTTP surface, apps, screen, configuration, media, voice, streaming, files, BLE, face</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">6-Rete.md</td><td><span class="it">Stati di rete, ritenta, risparmio radio, trasporti, BLE, orologio NTP/RTC</span><span class="en">Network states, retry, radio power saving, transports, BLE, NTP/RTC clock</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">7-Testing.md</td><td><span class="it">Verifica sul dispositivo, riferimenti prestazionali, prove di tocco e app, criteri di accettazione</span><span class="en">Device verification, performance baselines, touch and app tests, acceptance criteria</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">8-Limiti-e-aperto.md</td><td><span class="it">Limiti strutturali, fattibilità OTA, esperimenti falliti, lavoro aperto</span><span class="en">Structural limits, OTA feasibility, failed experiments, open work</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">9-Lingua.md</td><td><span class="it">Lingua del vetro e della pagina, meccanismi di traduzione, copertura</span><span class="en">Glass and web language, translation mechanisms, coverage</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">handoffs/2026-11-12-i2c-boot-stability-mp3-ui</td><td><span class="it">Stabilità di avvio, MP3, reattività della UI, profilazione</span><span class="en">Boot stability, MP3, UI responsiveness, profiling</span></td><td><span class="pill">storico / historical</span></td></tr>
+          <tr><td class="mono">handoffs/2026-11-14-analisi-architetturale</td><td><span class="it">Diagnosi dell'architettura e piano di rifattorizzazione</span><span class="en">Architecture diagnosis and refactoring plan</span></td><td><span class="pill">storico / historical</span></td></tr>
+          <tr><td class="mono">handoffs/2026-11-14-verifica-visiva-ui-fix</td><td><span class="it">Difetti visivi della UI e correzioni, in tre passate</span><span class="en">UI visual defects and fixes, in three passes</span></td><td><span class="pill">storico / historical</span></td></tr>
+        </tbody>
+      </table>
     </div>
-
-    <!-- Screenshot device -->
-    <div class="panel reveal" style="margin-top:16px">
-      <div class="panel-h"><span class="h-icon">📱</span><h2><span class="it">Screenshot device</span><span class="en">Device screenshots</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Cattura ogni app dal dispositivo fisico con l'API HTTP: apri (<code>POST /api/app/&lt;id&gt;?action=open</code>), attendi ~1 s, scarica (<code>GET /api/screen.bmp</code>) e converti in PNG 368×448 in <code>site/img/dev-&lt;app&gt;.png</code>.</span><span class="en">Capture each app from the physical device via HTTP API: open (<code>POST /api/app/&lt;id&gt;?action=open</code>), wait ~1s, download (<code>GET /api/screen.bmp</code>) and convert to PNG 368×448 in <code>site/img/dev-&lt;app&gt;.png</code>.</span></p>
-        <pre class="ex reveal">pwsh tools/device_capture.ps1   # cattura tutte le app in una volta</pre>
-        <p class="small reveal"><span class="it">In alternativa, dall'emulatore: <code>robot_emu.exe --script "…:shot=…; …quit"</code>.</span><span class="en">Alternatively, from the emulator: <code>robot_emu.exe --script "…:shot=…; …quit"</code>.</span></p>
-      </div>
+    <div class="note reveal" style="margin-top:18px">
+      <strong><span class="it">Come leggere questa pagina:</span><span class="en">How to read this page:</span></strong>
+      <span class="it">è un riassunto, non una copia. Il contratto completo resta nei file in <code>docs/</code>; dove i documenti e il codice non concordano, vale il codice e la divergenza è segnalata in <a href="#contradictions">Contraddizioni</a>.</span>
+      <span class="en">this is a summary, not a copy. The complete contract stays in the files under <code>docs/</code>; where the documents and the code disagree, the code wins and the divergence is flagged in <a href="#contradictions">Contradictions</a>.</span>
     </div>
+  </section>
 
-    <!-- Mascheramento -->
-    <div class="panel reveal" style="margin-top:16px">
-      <div class="panel-h"><span class="h-icon">🔒</span><h2><span class="it">Mascheramento dati sensibili (obbligatorio)</span><span class="en">Sensitive data masking (required)</span></h2></div>
-      <div class="panel-b">
-        <table style="width:100%">
-          <tr><th style="width:40%">Reale</th><th>Mascherato</th><th>Note</th></tr>
-          <tr><td class="mono">IP 192.168.100.x</td><td class="mono">192.168.x.x</td><td class="small muted">Oscurare rettangolo valore a destra riga IP</td></tr>
-          <tr><td class="mono">SSID MARCO</td><td class="mono">MyNetwork</td><td class="small muted">Se visibile, oscurare area SSID</td></tr>
-          <tr><td class="mono">MAC AA:BB:CC:…</td><td class="mono">AA:BB:CC:DD:EE:FF</td><td class="small muted">Non presente sulle immagini pubblicate</td></tr>
-        </table>
-        <p class="small reveal" style="margin-top:10px"><span class="it">Non pubblicare mai IP, SSID o MAC reali nel sito. Verificare con OCR che nessuna immagine pubblicata contenga dati sensibili.</span><span class="en">Never publish real IP, SSID or MAC on the site. Verify with OCR that no published image contains sensitive data.</span></p>
-      </div>
+  <!-- ===== ARCHITECTURE ===== -->
+  <section id="architecture" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Architettura</span><span class="en">Architecture</span></h2></div>
+      <p class="section-lead"><span class="it">Una shell possiede il framebuffer e il ciclo; le app sono overlay, non processi. Solo una app è attiva alla volta.</span><span class="en">A shell owns the framebuffer and the loop; apps are overlays, not processes. Only one app is active at a time.</span></p>
     </div>
-
-    <!-- Pubblicazione -->
-    <div class="panel reveal" style="margin-top:16px">
-      <div class="panel-h"><span class="h-icon">🚀</span><h2><span class="it">Pubblicazione</span><span class="en">Publishing</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Repo privato, piano Free → GitHub Pages non disponibile (HTTP 422). L'utente ha scelto di <b>non pubblicare</b>: <b>non fare push senza esplicita autorizzazione "push"</b>. In alternativa deploy statico su Vercel/Netlify della sola cartella <code>site/</code> (nessun build).</span><span class="en">Private repo, Free plan → GitHub Pages unavailable (HTTP 422). User chose <b>not to publish</b>: <b>do not push without explicit "push" authorization</b>. Alternatively static deploy on Vercel/Netlify of the <code>site/</code> folder only (no build).</span></p>
-      </div>
-    </div>
-
-    <!-- Checklist -->
-    <div class="panel reveal" style="margin-top:16px" id="checklist">
-      <div class="panel-h"><span class="h-icon">✅</span><h2><span class="it">Checklist aggiornamento e revisione</span><span class="en">Update & review checklist</span></h2></div>
-      <div class="panel-b">
-        <ul class="clean">
-          <li><b>✅</b> <code>pwsh tools/site_update.ps1</code> → <code>site/assets/stats.js</code> aggiornato</li>
-          <li><b>✅</b> screenshot device nuovi in <code>site/img/dev-*.png</code></li>
-          <li><b>✅</b> screenshot web nuovi (mascherati) in <code>site/img/web-*.png</code></li>
-          <li><b>✅</b> mascheramento verificato su ogni immagine (nessun <code>192.168.100</code>, <code>MARCO</code>, MAC reale)</li>
-          <li><b>✅</b> nessun link all'IP del robot nel sito</li>
-          <li><b>✅</b> gallerie e testi IT/EN aggiornati e coerenti</li>
-          <li><b>✅</b> <code>api.html</code> e <code>tech.html</code> aggiornati se cambiati endpoint</li>
-          <li><b>✅</b> chiavi EN presenti in <code>assets/i18n.js</code></li>
-          <li><b>✅</b> nav aggiornata in <code>assets/site.js</code> se aggiunta nuova pagina</li>
-          <li><b>✅</b> link interni verificati (nessun 404)</li>
-          <li><b>✅</b> sito aperto in browser: nessuna console error, immagini caricate, toggle lingua funzionante</li>
-          <li><b>✅</b> commit locale (<b>no push</b> senza autorizzazione "push")</li>
+    <div class="callout-grid reveal">
+      <article class="callout">
+        <h3><span class="it">La shell e il registro</span><span class="en">The shell and the registry</span></h3>
+        <ul class="feature-list">
+          <li><span class="it"><code>main.cpp</code> possiede framebuffer, ciclo, input, launcher, HUD, badge e servizio voce.</span><span class="en"><code>main.cpp</code> owns the framebuffer, the loop, input, launcher, HUD, badge, and voice service.</span></li>
+          <li><span class="it">Ogni <code>App</code> dichiara <code>onOpen</code>, <code>onUpdate</code>, <code>onDraw</code>, <code>onKey</code>, <code>onClose</code>: ciò che <code>onOpen</code> acquista, <code>onClose</code> rilascia.</span><span class="en">Each <code>App</code> declares <code>onOpen</code>, <code>onUpdate</code>, <code>onDraw</code>, <code>onKey</code>, <code>onClose</code>: whatever <code>onOpen</code> acquires, <code>onClose</code> releases.</span></li>
+          <li><span class="it">13 app oltre al viso; <code>launcher</code> e <code>wifi</code> sono nascoste: 11 voci visibili.</span><span class="en">13 apps besides the face; <code>launcher</code> and <code>wifi</code> are hidden: 11 visible entries.</span></li>
+          <li><span class="it"><code>onKey</code> restituisce <code>true</code> solo se ha consumato l'evento; <code>frameMs</code> è un tetto, <code>0</code> significa più veloce possibile.</span><span class="en"><code>onKey</code> returns <code>true</code> only if it consumed the event; <code>frameMs</code> is an upper bound, <code>0</code> means as fast as possible.</span></li>
         </ul>
+      </article>
+      <article class="callout">
+        <h3><span class="it">L'ordine del frame</span><span class="en">The frame order</span></h3>
+        <ul class="feature-list">
+          <li><span class="it">Sensori → Brain → Face → app → touch → <code>pushFrame</code> → retroilluminazione → voce.</span><span class="en">Sensors → Brain → Face → app → touch → <code>pushFrame</code> → backlight → voice.</span></li>
+          <li><span class="it">Lo stack del loop Arduino è portato a 16 KB: i 8 KB di default facevano scattare il canary.</span><span class="en">The Arduino loop stack is raised to 16 KB: the default 8 KB triggered the stack canary.</span></li>
+          <li><span class="it">Il decoder MP3 è una risorsa del player: <code>mp3dec_t</code> statico, task creato alla prima riproduzione e cancellato alla fine.</span><span class="en">The MP3 decoder is a player resource: static <code>mp3dec_t</code>, task created on first play and deleted when playback ends.</span></li>
+          <li><span class="it"><code>eco</code> porta la cadenza da 30 a 15 fps; <code>wifiSleep</code> abilita il risparmio radio.</span><span class="en"><code>eco</code> moves the cadence from 30 to 15 fps; <code>wifiSleep</code> enables radio power saving.</span></li>
+        </ul>
+      </article>
+      <article class="callout">
+        <h3><span class="it">La memoria</span><span class="en">Memory</span></h3>
+        <ul class="feature-list">
+          <li><span class="it">PSRAM: framebuffer 322 KB, buffer del decoder 16 KB, MJPEG ~700 KB, thumbnail ~80 KB, ROM GBC 32 KB–8 MB, framebuffer e cart RAM del Game Boy ~78 KB.</span><span class="en">PSRAM: 322 KB framebuffer, 16 KB decoder buffers, ~700 KB MJPEG, ~80 KB thumbnails, 32 KB–8 MB GBC ROM, ~78 KB GBC framebuffer and cart RAM.</span></li>
+          <li><span class="it">Interno: Wi-Fi, lwIP, TLS e web ~40 KB: è il vincolo che rende una sola app alla volta.</span><span class="en">Internal: Wi-Fi, lwIP, TLS and web ~40 KB: the constraint that makes one app at a time necessary.</span></li>
+          <li><span class="it"><code>CONFIG_SPIRAM_USE_MALLOC=1</code> con <code>ALWAYSINTERNAL=4096</code>: i buffer grandi in PSRAM, le strutture piccole interne.</span><span class="en"><code>CONFIG_SPIRAM_USE_MALLOC=1</code> with <code>ALWAYSINTERNAL=4096</code>: large buffers in PSRAM, small structures internal.</span></li>
+          <li><span class="it">Il canvas usa tile da 24 px in una griglia 16×19; le righe sporche viaggiano come bande DMA contigue.</span><span class="en">The canvas uses 24 px tiles in a 16×19 grid; dirty rows travel as contiguous DMA bands.</span></li>
+        </ul>
+      </article>
+    </div>
+    <div class="prose-grid reveal" style="margin-top:22px">
+      <div class="prose">
+        <p><span class="it"><b>Configurazione canonica.</b> Quattro file JSON sulla SD: <code>/system.json</code>, <code>/wifi.json</code>, <code>/feeds.json</code>, <code>/streams.json</code>. Ognuno viene scritto come <code>&lt;file&gt;.tmp</code> e poi rinominato, con copia di riserva quando la rinomina FAT fallisce. La NVS contiene solo dati di migrazione e stato non coperto dalla SD.</span><span class="en"><b>Canonical configuration.</b> Four JSON files on the SD: <code>/system.json</code>, <code>/wifi.json</code>, <code>/feeds.json</code>, <code>/streams.json</code>. Each is written as <code>&lt;file&gt;.tmp</code> and then renamed, with a copy fallback when the FAT rename fails. NVS holds migration data and state not covered by the SD.</span></p>
+        <p><span class="it"><code>GET /api/config</code> esporta la configurazione; il vecchio <code>POST /api/config</code> monolitico risponde HTTP 410 e non va più usato.</span><span class="en"><code>GET /api/config</code> exports the configuration; the old monolithic <code>POST /api/config</code> answers HTTP 410 and must no longer be used.</span></p>
+        <p><span class="it"><b>Energia e risveglio.</b> Dopo <code>idleDim</code> minuti senza input la CPU scende a 80 MHz e la luminosità al 45% (mai sotto il 14%); dopo <code>idleOff</code> minuti il pannello va in display-off. <code>0</code> significa mai. Si sveglia con un tasto breve, con il movimento (<code>|g−1| > 0.6</code>) o con un tocco tenuto almeno 500 ms: in questo caso il rilascio viene consumato.</span><span class="en"><b>Power and wake.</b> After <code>idleDim</code> minutes without input the CPU drops to 80 MHz and brightness to 45% (never below 14%); after <code>idleOff</code> minutes the panel enters display-off. <code>0</code> means never. The device wakes on a short button press, on movement (<code>|g−1| > 0.6</code>), or on a touch held for at least 500 ms, in which case the release is consumed.</span></p>
+        <p><span class="it"><b>Notifiche e lingue.</b> Il <code>Notifier</code> è una coda fissa di 4 messaggi in PSRAM, 512 caratteri per messaggio, senza heap, con antiflood di 20 secondi per categoria. La lingua del vetro (<code>lang</code>) e quella della pagina (<code>webLang</code>) sono indipendenti: il vetro può essere in italiano mentre la pagina è in inglese.</span><span class="en"><b>Notifications and languages.</b> The <code>Notifier</code> is a fixed 4-message queue in PSRAM, 512 characters per message, with no heap and a 20-second anti-flood per category. The glass language (<code>lang</code>) and the page language (<code>webLang</code>) are independent: the glass can be Italian while the page is English.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Task</span><span class="en">Task</span></th><th><span class="it">Stack</span><span class="en">Stack</span></th></tr></thead>
+          <tbody>
+            <tr><td class="mono">loop</td><td class="mono">16 KB</td></tr>
+            <tr><td class="mono">player</td><td class="mono">4 KB</td></tr>
+            <tr><td class="mono">listener</td><td class="mono">6 KB</td></tr>
+            <tr><td class="mono">music</td><td class="mono">8 KB</td></tr>
+            <tr><td class="mono">news / camera</td><td class="mono">12 KB</td></tr>
+            <tr><td class="mono">voice / chat / gemini</td><td class="mono">24 KB</td></tr>
+            <tr><td class="mono">mp3conv</td><td class="mono">32 KB</td></tr>
+            <tr><td class="mono">ble scan / inspect</td><td class="mono">6 / 8 KB</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
+  </section>
 
-    <!-- Governance doc -->
-    <div class="note reveal" style="margin-top:16px">
-      <strong><span class="it">Documento di governance completo:</span><span class="en">Full governance document:</span></strong>
-      <a class="btn sm" href="../SITE_GOVERNANCE.md" target="_blank" rel="noopener">Apri SITE_GOVERNANCE.md ↗</a>
+  <!-- ===== HARDWARE ===== -->
+  <section id="hardware" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Hardware</span><span class="en">Hardware</span></h2></div>
+      <p class="section-lead"><span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8 V2, ESP32-S3-WROOM-1 N16R8: 16 MB di flash, 8 MB di PSRAM ottale. I pin sono definiti in <code>Config.h</code>.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8 V2, ESP32-S3-WROOM-1 N16R8: 16 MB flash, 8 MB octal PSRAM. The pins are defined in <code>Config.h</code>.</span></p>
     </div>
-  </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th><span class="it">Periferica</span><span class="en">Peripheral</span></th><th><span class="it">Dettagli</span><span class="en">Details</span></th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="it">Pannello</span><span class="en">Panel</span></td>
+            <td><span class="it">CO5300 AMOLED 368×448 px, 1.8", RGB565, QSPI a 4 linee a 80 MHz, <code>LCD_X_GAP=16</code> (il pin 0 delle 368 colonne è la colonna 16 della GRAM). CS 12, SCLK 11, SDIO0..3 4/5/6/7.</span><span class="en">CO5300 AMOLED 368×448 px, 1.8", RGB565, 4-line QSPI at 80 MHz, <code>LCD_X_GAP=16</code> (pin 0 of the 368 visible columns is GRAM column 16). CS 12, SCLK 11, SDIO0..3 4/5/6/7.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Touch</span><span class="en">Touch</span></td>
+            <td><span class="it">CST816S con fallback CST820, un solo punto capacitivo, I2C a 400 kHz all'indirizzo <code>0x15</code>, INT su GPIO 21. Il pan è un trascinamento, non un multitouch. Il chip si identifica al boot perché i due controller condividono l'indirizzo ma non i registri.</span><span class="en">CST816S with CST820 fallback, one capacitive point, 400 kHz I2C at address <code>0x15</code>, INT on GPIO 21. Panning is a drag, not multi-touch. The chip is identified at boot because the two controllers share the address but not the register map.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Audio</span><span class="en">Audio</span></td>
+            <td><span class="it">ES8311 all'indirizzo <code>0x18</code>, I2S MCLK 16, BCLK 9, WS 45, DOUT 8, DIN 10, amplificatore abilitato da GPIO 46. Ingresso microfonico mono single-ended dal canale RX: una sola capsula, non quattro canali TDM.</span><span class="en">ES8311 at address <code>0x18</code>, I2S MCLK 16, BCLK 9, WS 45, DOUT 8, DIN 10, amplifier enabled by GPIO 46. Microphone input is single-ended mono from the RX channel: one capsule, not four-channel TDM.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">IMU</span><span class="en">IMU</span></td>
+            <td><span class="it">QMI8658 all'indirizzo <code>0x6B</code> (o <code>0x6A</code>): serve per inclinazione e scuotimento.</span><span class="en">QMI8658 at address <code>0x6B</code> (or <code>0x6A</code>): used for tilt and shake.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Alimentazione e RTC</span><span class="en">Power and RTC</span></td>
+            <td><span class="it">AXP2101 all'indirizzo <code>0x34</code>, PCF85063A all'indirizzo <code>0x51</code>; campionamento a 1 Hz con ~100 ms di assestamento dell'ADC. PWR passa da TCA9554 EXIO4, attivo alto; lo spegnimento hardware richiede ~6 secondi di pressione.</span><span class="en">AXP2101 at address <code>0x34</code>, PCF85063A at address <code>0x51</code>; sampling at 1 Hz with ~100 ms of ADC settling. PWR goes through TCA9554 EXIO4, active high; hardware shutdown takes about 6 seconds of pressure.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">SD e comandi</span><span class="en">SD and controls</span></td>
+            <td><span class="it">SD a un bit: CLK 2, CMD 1, D0 3; LittleFS 6 MB e FAT su <code>/sparky</code>. BOOT è GPIO 0 attivo basso. I tre comandi sul vetro occupano x = 61 / 184 / 307 px a y = 417 px.</span><span class="en">One-bit SD: CLK 2, CMD 1, D0 3; 6 MB LittleFS and FAT at <code>/sparky</code>. BOOT is GPIO 0, active low. The three glass controls sit at x = 61 / 184 / 307 px, y = 417 px.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Coordinate</span><span class="en">Coordinates</span></td>
+            <td><span class="it">Sul vetro si ragiona in unità di faccia: 1 FU = 2.875 px, 128 FU di larghezza, origine del pixel a X = 0, Y = 129. I gesti sono in FU, mentre <code>Touch::hitButton</code> lavora in pixel.</span><span class="en">On the glass you think in face units: 1 FU = 2.875 px, 128 FU wide, pixel origin at X = 0, Y = 129. Gestures are in FU, while <code>Touch::hitButton</code> works in pixels.</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== BUILD ===== -->
+  <section id="build" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Build, flash e aggiornamenti</span><span class="en">Build, flash and updates</span></h2></div>
+      <p class="section-lead"><span class="it">PlatformIO con <code>espressif32@8.0.0</code> e Arduino 4.30312.261024. La compilazione va eseguita da dentro <code>sparky-amoled/</code>.</span><span class="en">PlatformIO with <code>espressif32@8.0.0</code> and Arduino 4.30312.261024. The build must run from inside <code>sparky-amoled/</code>.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <pre class="code"><code>pio run -e sparky_amoled
+pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
+        <p><span class="it">La seriale è USB CDC a 115200 baud. <code>extra_script.py</code> genera <code>src/BuildVersion.h</code> con l'hash Git e incina <code>src/web/assets/</code> in <code>src/web/WebAssets.h</code>: i file generati non vanno modificati a mano.</span><span class="en">The serial port is USB CDC at 115200 baud. <code>extra_script.py</code> generates <code>src/BuildVersion.h</code> with the Git hash and bakes <code>src/web/assets/</code> into <code>src/web/WebAssets.h</code>: generated files must not be edited by hand.</span></p>
+        <p><span class="it">Al primo avvio serve una SD FAT32: il firmware crea <code>/sparky</code> e le cartelle necessarie. I salvataggi del Game Boy stanno in LittleFS (<code>/sparky/gbc/&lt;titolo&gt;.sav</code>), con <code>/sparky/saves</code> come percorso legacy accettato.</span><span class="en">First boot needs a FAT32 SD card: the firmware creates <code>/sparky</code> and the needed folders. Game Boy saves live in LittleFS (<code>/sparky/gbc/&lt;title&gt;.sav</code>), with <code>/sparky/saves</code> accepted as the legacy path.</span></p>
+        <p><span class="it">L'emulatore desktop è una build separata sotto <code>emulator/</code> e compila gli alberi sorgente reali contro stub hardware: senza <code>make</code> e <code>g++</code> non è stato ancora prodotto un build completo.</span><span class="en">The desktop emulator is a separate build under <code>emulator/</code> and compiles the real source trees against hardware stubs: without <code>make</code> and <code>g++</code> no complete build has been produced yet.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Elemento</span><span class="en">Item</span></th><th><span class="it">Valore</span><span class="en">Value</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="it">Piattaforma</span><span class="en">Platform</span></td><td class="mono">espressif32@8.0.0</td></tr>
+            <tr><td><span class="it">Framework</span><span class="en">Framework</span></td><td class="mono">framework-arduinoespressif32@4.30312.261024</td></tr>
+            <tr><td><span class="it">Toolchain</span><span class="en">Toolchain</span></td><td class="mono">toolchain-xtensa-esp-elf@14.2.0+20260121</td></tr>
+            <tr><td><span class="it">Board</span><span class="en">Board</span></td><td class="mono">waveshare_esp32_s3_touch_amoled_18</td></tr>
+            <tr><td><span class="it">Librerie</span><span class="en">Libraries</span></td><td class="mono">ArduinoJson 7.4 · PNGdec 1.1.6 · JPEGDEC 1.8.4 · NimBLE 2.5.2 · WebSockets 2.7.3</td></tr>
+            <tr><td><span class="it">Flash / PSRAM</span><span class="en">Flash / PSRAM</span></td><td class="mono">16 MB / 8 MB OPI</td></tr>
+            <tr><td><span class="it">Partizioni</span><span class="en">Partitions</span></td><td><span class="it">un solo slot applicativo da 6 MB</span><span class="en">a single 6 MB application slot</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="note warn reveal" style="margin-top:18px">
+      <strong><span class="it">Nessun OTA.</span><span class="en">No OTA.</span></strong>
+      <span class="it">La tabella delle partizioni ha un solo slot <code>app0</code>: l'aggiornamento richiede una ripartizione con due slot da 3 MB e un firmware sotto i 3 MB (oggi è ~2.9 MB) oppure un modulo da 32 MB. <code>partitions_ota.csv</code> è solo un esempio. Sul campo le operazioni remote si limitano a <code>/api/reboot</code> e <code>/api/fs/upload</code>: per aggiornare il firmware serve ricompilare e riflashare via USB.</span>
+      <span class="en">The partition table has a single <code>app0</code> slot: updating requires repartitioning with two 3 MB slots and a firmware below 3 MB (today it is ~2.9 MB), or a 32 MB module. <code>partitions_ota.csv</code> is only an example. In the field, remote operations are limited to <code>/api/reboot</code> and <code>/api/fs/upload</code>: updating the firmware means recompiling and reflashing over USB.</span>
+    </div>
+  </section>
+
+  <!-- ===== API ===== -->
+  <section id="api" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">L'API HTTP</span><span class="en">The HTTP API</span></h2></div>
+      <p class="section-lead"><span class="it">113 route registrate. Le risposte sono JSON, con <code>Connection: close</code>, e il server accetta un solo client alla volta. Gli errori usano <code>{"ok":false,"error":"…"}</code>.</span><span class="en">113 registered routes. Responses are JSON, with <code>Connection: close</code>, and the server accepts one client at a time. Errors use <code>{"ok":false,"error":"…"}</code>.</span></p>
+    </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th><span class="it">Gruppo</span><span class="en">Group</span></th><th><span class="it">Route principali</span><span class="en">Main routes</span></th></tr></thead>
+        <tbody>
+          <tr><td><span class="it">Dispositivo</span><span class="en">Device</span></td><td class="mono">/api/info · /api/version · /api/serial · /api/pmu · /api/perf · /api/stats · /api/diag · /api/power · POST /api/reboot</td></tr>
+          <tr><td><span class="it">Rete</span><span class="en">Network</span></td><td class="mono">/api/net · /api/net/retry · /api/net/forget · /api/wifi/scan · /api/wifi/saved · /api/wifi/connect · /api/wifi/save · /api/wifi/forget · /api/wifi/use</td></tr>
+          <tr><td><span class="it">App</span><span class="en">Apps</span></td><td class="mono">GET /api/app · GET /api/apps · GET|POST /api/app/&lt;id&gt; — 13 id: launcher, music, gallery, gbc, news, stream, info, settings, assistant, diag, bruce, ble, wifi</td></tr>
+          <tr><td><span class="it">Schermo e input</span><span class="en">Screen and input</span></td><td class="mono">GET /api/screen.bmp (368×448, 494.646 B) · GET /api/screen.vlq?step=4 (92×112, ~31 KB) · POST /api/input/tap (coordinate in FU) · POST /api/input/button</td></tr>
+          <tr><td><span class="it">Configurazione</span><span class="en">Configuration</span></td><td class="mono">GET /api/config · POST /api/config (410, disabilitato) · GET|POST /api/settings · POST /api/levels</td></tr>
+          <tr><td><span class="it">Notifiche</span><span class="en">Notifications</span></td><td class="mono">GET|POST /api/notify · DELETE /api/notify · POST /api/notify/cancel · POST /api/notify/respond</td></tr>
+          <tr><td><span class="it">Media</span><span class="en">Media</span></td><td class="mono">/api/music/* · /api/audio/* · /api/photos · /api/photos/list · /api/photos/show</td></tr>
+          <tr><td><span class="it">Voce e assistente</span><span class="en">Voice and assistant</span></td><td class="mono">/api/assistant/* · /api/chat/* · /api/voice/tts · /api/voice/stt · /api/voice/status</td></tr>
+          <tr><td><span class="it">Streaming</span><span class="en">Streaming</span></td><td class="mono">GET /api/stream · POST /api/stream/play|open|close|audio · push su <code>:8080/mjpe</code> (multipart) e <code>:8080/pcm</code></td></tr>
+          <tr><td><span class="it">File e BLE</span><span class="en">Files and BLE</span></td><td class="mono">/api/fs/list|download|upload|delete|mkdir|rename · /api/ble · POST /api/ble/toggle · /api/ble/scan · /api/ble/inspect</td></tr>
+          <tr><td><span class="it">Viso</span><span class="en">Face</span></td><td class="mono">/api/face/exprs (56 espressioni) · /api/face/live · /api/face/state · /api/face/graph · /api/face/acts · /api/face/expr?name= · /api/face/act?name=</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="feature-list reveal" style="margin-top:18px">
+      <li><strong><span class="it">Un client alla volta</span><span class="en">One client at a time</span></strong><br><span class="it">in modalità web normale il server è sempre attivo; il polling parallelo di <code>/control</code> può far scadere le connessioni.</span><span class="en">in normal web mode the server is always active; parallel <code>/control</code> polling can expire connections.</span></li>
+      <li><strong><span class="it">I corpi POST sono lenti</span><span class="en">POST bodies are slow</span></strong><br><span class="it">un POST con corpo JSON aspetta circa 10 secondi: conviene la query string.</span><span class="en">a POST with a JSON body waits about 10 seconds: a query string is preferable.</span></li>
+      <li><strong><span class="it">Il volto non ha Content-Length</span><span class="en">The face has no Content-Length</span></strong><br><span class="it">il catalogo delle 56 espressioni è una risposta chunked serializzata una espressione alla volta; non assumere la lunghezza.</span><span class="en">the catalogue of 56 expressions is a chunked response serialised one expression at a time; do not assume the length.</span></li>
+    </ul>
+  </section>
+
+  <!-- ===== NETWORK ===== -->
+  <section id="network" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Rete, BLE e orologio</span><span class="en">Network, BLE and clock</span></h2></div>
+      <p class="section-lead"><span class="it"><code>Net</code> è una macchina a stati non bloccante: ogni passaggio è un tentativo, nessuno è definitivo.</span><span class="en"><code>Net</code> is a non-blocking state machine: every transition is an attempt, none is final.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <p><span class="it"><b>Stati.</b> <code>IDLE</code>, <code>SCANNING</code>, <code>CONNECTING</code>, <code>CONNECTED</code>, <code>FAILED</code>: dopo 8 tentativi falliti la radio resta accesa e un nuovo tentativo viene schedulato, quindi <code>FAILED</code> non è terminale.</span><span class="en"><b>States.</b> <code>IDLE</code>, <code>SCANNING</code>, <code>CONNECTING</code>, <code>CONNECTED</code>, <code>FAILED</code>: after 8 failed attempts the radio stays on and another attempt is scheduled, so <code>FAILED</code> is not terminal.</span></p>
+        <p><span class="it"><b>Ordine e ritenta.</b> Prima la rete <code>wifiLast</code>, poi le altre nell'ordine del file: 2 tentativi per rete con timeout di 8 secondi, lista che ricomincia indefinitamente. Il backoff è 1.5, 3, 6, 12, 30, 60, 120 e 300 secondi e riparte da 1.5 cambiando rete; <code>SETTLE_MS=1500</code> lascia assestare lo stack DHCP.</span><span class="en"><b>Order and retry.</b> The <code>wifiLast</code> network first, then the others in file order: 2 attempts per network with an 8-second timeout, the list wrapping indefinitely. The backoff is 1.5, 3, 6, 12, 30, 60, 120 and 300 seconds and restarts at 1.5 when switching network; <code>SETTLE_MS=1500</code> lets the DHCP stack settle.</span></p>
+        <p><span class="it"><b>Radio spenta.</b> Il timer parte dallo spegnimento dello schermo, non dall'avvio: la radio spenta restituisce ~24 KB di heap, ma il dispositivo non è raggiungibile e può essere riattivato solo dal vetro o dalla console seriale.</span><span class="en"><b>Radio off.</b> The timer starts from screen-off, not boot: turning the radio off returns ~24 KB of heap, but the device is unreachable and can only be brought back from the glass or the serial console.</span></p>
+        <p><span class="it"><b>BLE.</b> Disattivato per impostazione predefinita, GATT <code>0000FFE0</code>/<code>FFE1</code>. L'avvio a runtime richiede 90 KB liberi e un blocco contiguo di 32 KB; con <code>bleEnabled</code> attivo al boot il dispositivo parte in modalità BLE-only e il web resta disattivato.</span><span class="en"><b>BLE.</b> Off by default, GATT <code>0000FFE0</code>/<code>FFE1</code>. Runtime start needs 90 KB free and a contiguous 32 KB block; with <code>bleEnabled</code> set at boot the device starts in BLE-only mode and the web stays disabled.</span></p>
+        <p><span class="it"><b>Orologio.</b> Con la rete connessa il firmware imposta <code>TZ=CET-1CEST,M3.5.0,M10.5.0/3</code> e chiama SNTP su tre server; l'orologio viene copiato nel RTC solo quando l'anno è almeno 2024, e <code>configTime()</code> viene ritentato ogni 30 secondi finché il 1970 non sparisce.</span><span class="en"><b>Clock.</b> Once the network is up the firmware sets <code>TZ=CET-1CEST,M3.5.0,M10.5.0/3</code> and calls SNTP on three servers; the clock is copied to the RTC only when the year is at least 2024, and <code>configTime()</code> is retried every 30 seconds until 1970 disappears.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Punto</span><span class="en">Point</span></th><th><span class="it">Valore</span><span class="en">Value</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="it">Web e API</span><span class="en">Web and API</span></td><td class="mono">porta 80</td></tr>
+            <tr><td><span class="it">Push video</span><span class="en">Video push</span></td><td class="mono">:8080/mjpe</td></tr>
+            <tr><td><span class="it">Push audio</span><span class="en">Audio push</span></td><td class="mono">:8080/pcm <span class="it">(dibattito: vedi contraddizioni)</span><span class="en">(disputed: see contradictions)</span></td></tr>
+            <tr><td><span class="it">Streaming in pull</span><span class="en">Pull streaming</span></td><td class="mono">GET /api/stream</td></tr>
+            <tr><td><span class="it">Decodifica video</span><span class="en">Video decode</span></td><td class="mono">~30–40 ms a 368×448, tetto 10 fps</td></tr>
+            <tr><td><span class="it">Soglie BLE runtime</span><span class="en">Runtime BLE thresholds</span></td><td class="mono">90 KB liberi + 32 KB contigui</td></tr>
+            <tr><td><span class="it">Budget BLE</span><span class="en">BLE budget</span></td><td class="mono">63 + 46 + 21 = 131 KB su 127 KB interni</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== WORKFLOW ===== -->
+  <section id="workflow" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Sviluppo e verifica</span><span class="en">Development and verification</span></h2></div>
+      <p class="section-lead"><span class="it">Le convenzioni e i limiti del server web sono parte del contratto: violate, congelano il dispositivo o troncano le risposte.</span><span class="en">The conventions and the web-server limits are part of the contract: break them and the device freezes or truncates responses.</span></p>
+    </div>
+    <div class="callout-grid reveal">
+      <article class="callout">
+        <h3><span class="it">Convenzioni</span><span class="en">Conventions</span></h3>
+        <ul class="feature-list">
+          <li><span class="it">Una classe per file; classi in PascalCase, metodi camelCase, costanti UPPER_SNAKE, membri <code>snake_case_</code>.</span><span class="en">One class per file; classes in PascalCase, methods camelCase, constants UPPER_SNAKE, members <code>snake_case_</code>.</span></li>
+          <li><span class="it">Costanti di layout in <code>UiTheme.h</code>, pin in <code>Config.h</code>, tempi in costanti con nome.</span><span class="en">Layout constants in <code>UiTheme.h</code>, pins in <code>Config.h</code>, timings in named constants.</span></li>
+          <li><span class="it">Il font del vetro è ASCII 5×7: fuori da <code>0x20–0x7E</code> diventa <code>?</code>, e il troncamento usa <code>..</code>, mai <code>…</code>.</span><span class="en">The glass font is ASCII 5×7: outside <code>0x20–0x7E</code> it becomes <code>?</code>, and elision uses <code>..</code>, never <code>…</code>.</span></li>
+          <li><span class="it">Le allocazioni permanenti vanno misurate e riportate nella documentazione di architettura.</span><span class="en">Permanent allocations must be measured and listed in the architecture documentation.</span></li>
+        </ul>
+      </article>
+      <article class="callout">
+        <h3><span class="it">I limiti del server</span><span class="en">The server limits</span></h3>
+        <ul class="feature-list">
+          <li><span class="it"><code>client.write()</code> tronca i corpi oltre il buffer TCP di lwIP (~5 KB): usare <code>sendBody()</code> a chunk da 1 KB o <code>BodySink</code> da ~0.5 KB.</span><span class="en"><code>client.write()</code> truncates bodies beyond the lwIP TCP buffer (~5 KB): use <code>sendBody()</code> in 1 KB chunks or the ~0.5 KB <code>BodySink</code>.</span></li>
+          <li><span class="it">Un documento ArduinoJson grande non va bene: 56 espressioni in un colpo solo hanno portato la heap libera da 59 KB a 6 KB.</span><span class="en">One large ArduinoJson document does not work: 56 expressions at once took the free heap from 59 KB down to 6 KB.</span></li>
+          <li><span class="it"><code>portENTER_CRITICAL</code> non deve coprire I/O lento: solo copie brevi come le metriche.</span><span class="en"><code>portENTER_CRITICAL</code> must not cover slow I/O: only short copies such as metrics.</span></li>
+          <li><span class="it">La rinomina FAT può fallire: scrivere <code>&lt;file&gt;.tmp</code>, provare la rinomina, poi copiare sopra la destinazione.</span><span class="en">The FAT rename may fail: write <code>&lt;file&gt;.tmp</code>, try the rename, then copy over the destination.</span></li>
+        </ul>
+      </article>
+      <article class="callout">
+        <h3><span class="it">La sequenza di verifica</span><span class="en">The verification sequence</span></h3>
+        <ul class="feature-list">
+          <li><span class="it">Compilare, poi <code>boot_test.py 3 10</code>: si cerca <code>robot ready</code> e l'assenza di <code>panic|Guru|abort|assert</code>.</span><span class="en">Build, then <code>boot_test.py 3 10</code>: look for <code>robot ready</code> and no <code>panic|Guru|abort|assert</code>.</span></li>
+          <li><span class="it">Leggere <code>/api/perf</code>, <code>/api/app/&lt;id&gt;</code> e <code>/api/screen.bmp</code>; <code>api_sweep.py</code> deve finire con zero errori.</span><span class="en">Read <code>/api/perf</code>, <code>/api/app/&lt;id&gt;</code> and <code>/api/screen.bmp</code>; <code>api_sweep.py</code> must end with zero errors.</span></li>
+          <li><span class="it">Catturare con <code>tools/snap.ps1</code> o <code>tools/shot.py</code> e riportare le misure nel commit.</span><span class="en">Capture with <code>tools/snap.ps1</code> or <code>tools/shot.py</code> and record the measurements in the commit.</span></li>
+          <li><span class="it">Riferimenti: faccia 20–24 fps, launcher 24, galleria 30, player 22, player in riproduzione 13–15.</span><span class="en">Baselines: face 20–24 fps, launcher 24, gallery 30, player 22, player playing 13–15.</span></li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== LIMITS ===== -->
+  <section id="limits" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Limiti noti e lavoro aperto</span><span class="en">Known limits and open work</span></h2></div>
+      <p class="section-lead"><span class="it">I limiti non sono incidenti: sono il prezzo della memoria interna. Sono annotati con un identificatore per poterli seguire.</span><span class="en">The limits are not accidents: they are the price of internal memory. They carry an identifier so they can be tracked.</span></p>
+    </div>
+    <div class="grid g2 reveal">
+      <article class="card">
+        <h3><span class="it">P8 · Heap e TLS</span><span class="en">P8 · Heap and TLS</span></h3>
+        <p><span class="it">Ridurre i ~40 KB di Wi-Fi/lwIP per far convivere TLS e decoder: oggi il decoder residenti impedisce la coesistenza, e l'assistente lo libera interrupting la riproduzione.</span><span class="en">Shrink the ~40 KB of Wi-Fi/lwIP so TLS and the decoder can coexist: today the resident decoder prevents coexistence, and the assistant releases it, interrupting playback.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">P9 · Un solo mutex per la SD</span><span class="en">P9 · One mutex for the SD</span></h3>
+        <p><span class="it"><code>SD_MMC</code> è condiviso dalla task musicale, dal loop, dalla galleria e dalla scrittura della configurazione: solo quest'ultima ha un lock. Una invalidazione dell'handle della copertina può far restituire dimensione zero e fermare la riproduzione.</span><span class="en"><code>SD_MMC</code> is shared by the music task, the loop, the gallery, and the configuration writer: only the writer has a lock. A cover-handle invalidation can make the size read zero and stop playback.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">P6 · Build dell'emulatore</span><span class="en">P6 · Host emulator build</span></h3>
+        <p><span class="it">L'integrazione con gli alberi sorgente reali esiste, ma senza <code>make</code> e <code>g++</code> non è mai stata eseguita: l'emulatore non va considerato utilizzabile finché non compila.</span><span class="en">The integration with the real source trees exists, but without <code>make</code> and <code>g++</code> it has never been run: the emulator must not be considered usable until it builds.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">P10 e P11 · BLE</span><span class="en">P10 and P11 · BLE</span></h3>
+        <p><span class="it">La guardia di heap e il default disattivato esistono, ma il BLE a runtime e il BLE-only all'avvio restano due percorsi separati; resta da verificare a mano lo spegnimento della radio BLE dal vetro.</span><span class="en">The heap guard and the off-by-default behaviour exist, but runtime BLE and boot-time BLE-only remain separate paths; manually verifying BLE radio-off from the glass is still open.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">Streaming e assistente</span><span class="en">Streaming and assistant</span></h3>
+        <p><span class="it">Il parser accetta solo <code>multipart/x-mixed-replace</code>: il polling di una webcam che restituisce un singolo JPEG non è implementato. Il ciclo dell'assistente resta vicino ai 25 secondi e va rimisurato.</span><span class="en">The parser accepts only <code>multipart/x-mixed-replace</code>: polling a webcam that returns a single JPEG is not implemented. The assistant cycle stays around 25 seconds and needs to be remeasured.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">Notifiche e memoria</span><span class="en">Notifications and memory</span></h3>
+        <p><span class="it">La coda delle notifiche tiene 4 messaggi, 512 caratteri e WAV senza transcodifica; si perde al riavvio. Lo stack da 16 KB del loop costa 8 KB di heap: la heap libera passa da ~78 KB a ~70 KB.</span><span class="en">The notification queue holds 4 messages, 512 characters and WAVs with no transcoding; it is lost on reboot. The 16 KB loop stack costs 8 KB of heap: free heap drops from ~78 KB to ~70 KB.</span></p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== CONTRADICTIONS ===== -->
+  <section id="contradictions" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Contraddizioni e affermazioni obsolete</span><span class="en">Contradictions and stale statements</span></h2></div>
+      <p class="section-lead"><span class="it">Dove i documenti e il codice non concordano, il codice vince. Questo elenco è la parte che va aggiornata nei file di <code>docs/</code>.</span><span class="en">Where the documents and the code disagree, the code wins. This list is the part that needs updating in the files under <code>docs/</code>.</span></p>
+    </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th><span class="it">Tema</span><span class="en">Topic</span></th><th><span class="it">Nei documenti</span><span class="en">In the documents</span></th><th><span class="it">Verifica sul codice</span><span class="en">Check against the code</span></th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="it">Soglie di inclinazione</span><span class="en">Tilt thresholds</span></td>
+            <td><span class="it">8° e 18 dps</span><span class="en">8° and 18 dps</span></td>
+            <td><span class="it"><code>Config.h</code>: <code>TILT_DELTA_DEG 15</code> e <code>GYRO_SHAKE_THR 40</code>.</span><span class="en"><code>Config.h</code>: <code>TILT_DELTA_DEG 15</code> and <code>GYRO_SHAKE_THR 40</code>.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Tocco a schermo spento</span><span class="en">Touch on a dark screen</span></td>
+            <td><span class="it">«a schermo spento il tocco non sveglia»</span><span class="en">“on a dark screen the touch does not wake the device”</span></td>
+            <td><span class="it">Il tocco tenuto ≥500 ms sveglia e il rilascio viene consumato; sotto quella soglia non succede nulla.</span><span class="en">A touch held ≥500 ms wakes the device and its release is consumed; below that threshold nothing happens.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Microfoni</span><span class="en">Microphones</span></td>
+            <td><span class="it">Il prompt dell'assistente parla di «due microfoni»</span><span class="en">The assistant prompt mentions “two microphones”</span></td>
+            <td><span class="it">L'hardware ha una sola capsula mono: il prompt è un testo superato.</span><span class="en">The hardware has a single mono capsule: the prompt is stale text.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Parola di attivazione</span><span class="en">Wake word</span></td>
+            <td><span class="it">La wake word è descritta come disponibile</span><span class="en">The wake word is described as available</span></td>
+            <td><span class="it"><code>WAKE_WORD=1</code> ma <code>WAKE_WORD_MODEL=0</code>: senza il modello nella partizione <code>model</code> non può partire.</span><span class="en"><code>WAKE_WORD=1</code> but <code>WAKE_WORD_MODEL=0</code>: without the model in the <code>model</code> partition it cannot start.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Stack del loop</span><span class="en">Loop stack</span></td>
+            <td><span class="it">Nella cronologia: 64 KB, poi 16 KB</span><span class="en">In the history: 64 KB, then 16 KB</span></td>
+            <td><span class="it"><code>platformio.ini</code> dichiara 65536, ma <code>main.cpp</code> forza <code>getArduinoLoopTaskStackSize()</code> a 16384: il valore del file di configurazione è inerte.</span><span class="en"><code>platformio.ini</code> declares 65536, but <code>main.cpp</code> forces <code>getArduinoLoopTaskStackSize()</code> to 16384: the configuration value is inert.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Storage del web</span><span class="en">Web storage</span></td>
+            <td><span class="it">«LittleFS 6 MB per il web»</span><span class="en">“6 MB LittleFS for the web”</span></td>
+            <td><span class="it">La web UI è incassata in PROGMEM in <code>WebAssets.h</code>; su LittleFS finiscono i file caricati a runtime.</span><span class="en">The web UI is baked into PROGMEM in <code>WebAssets.h</code>; LittleFS holds the files uploaded at runtime.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Streaming a JPEG singolo</span><span class="en">Single-JPEG streaming</span></td>
+            <td><span class="it">L'architettura lo descrive come supportato</span><span class="en">The architecture document describes it as supported</span></td>
+            <td><span class="it">Il parser accetta solo multipart: il polling di una webcam a JPEG singolo non è implementato.</span><span class="en">The parser accepts multipart only: single-JPEG webcam polling is not implemented.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Stack del decoder</span><span class="en">Decoder stack</span></td>
+            <td><span class="it">22 KB nell'architettura, 8 KB negli altri documenti</span><span class="en">22 KB in the architecture document, 8 KB elsewhere</span></td>
+            <td><span class="it">Vige <code>MUSIC_STACK = 8192</code>: i 22 KB sono superati.</span><span class="en"><code>MUSIC_STACK = 8192</code> is in force: the 22 KB figure is stale.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Dimensione del font</span><span class="en">Font size</span></td>
+            <td><span class="it">5×5 nel documento sulla lingua, 5×7 altrove</span><span class="en">5×5 in the language document, 5×7 elsewhere</span></td>
+            <td><span class="it">Il font del vetro è 5×7, come nel disegno e nei palloncini di voce.</span><span class="en">The glass font is 5×7, as in the drawing and speech-balloon documentation.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Stati della rete</span><span class="en">Network states</span></td>
+            <td><span class="it">«4 stati» nel documento sui limiti</span><span class="en">“4 states” in the limits document</span></td>
+            <td><span class="it">Sono cinque: <code>IDLE</code>, <code>SCANNING</code>, <code>CONNECTING</code>, <code>CONNECTED</code>, <code>FAILED</code>.</span><span class="en">There are five: <code>IDLE</code>, <code>SCANNING</code>, <code>CONNECTING</code>, <code>CONNECTED</code>, <code>FAILED</code>.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Porta dell'audio push</span><span class="en">Audio push port</span></td>
+            <td><span class="it"><code>:8080/pcm</code> nell'API, <code>:8081</code> nella sezione porte</span><span class="en"><code>:8080/pcm</code> in the API, <code>:8081</code> in the ports section</span></td>
+            <td><span class="it">Da risolvere sul codice: le due assegnazioni non possono essere vere insieme.</span><span class="en">To be resolved in the code: the two assignments cannot both be true.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Route non documentate</span><span class="en">Undocumented routes</span></td>
+            <td><span class="it">Assenti dalla documentazione HTTP</span><span class="en">Missing from the HTTP documentation</span></td>
+            <td><span class="it"><code>/api/version</code> e <code>/api/notify/respond</code> sono registrate nel codice.</span><span class="en"><code>/api/version</code> and <code>/api/notify/respond</code> are registered in the code.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Strumenti citati</span><span class="en">Cited tools</span></td>
+            <td><span class="it">Rimandano a <code>tools/facecheck/</code></span><span class="en">They point to <code>tools/facecheck/</code></span></td>
+            <td><span class="it">Quel percorso non esiste nel repository: il riferimento va corretto o tolto.</span><span class="en">That path does not exist in the repository: the reference must be fixed or dropped.</span></td>
+          </tr>
+          <tr>
+            <td><span class="it">Metriche di build</span><span class="en">Build metrics</span></td>
+            <td><span class="it">Due coppie diverse per la build del 20 novembre 2026</span><span class="en">Two different pairs for the 20 November 2026 build</span></td>
+            <td><span class="it">Non sono la stessa istantanea: una delle due è da correggere.</span><span class="en">They are not the same snapshot: one of the two must be corrected.</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== HISTORY ===== -->
+  <section id="history" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">I tre handoff storici</span><span class="en">The three historical handoffs</span></h2></div>
+      <p class="section-lead"><span class="it">Documentano il percorso, non lo stato. Ognuno porta il timbro «superato» e un elenco di ciò che è cambiato.</span><span class="en">They document the journey, not the state. Each carries a “superseded” stamp and a list of what changed.</span></p>
+    </div>
+    <ul class="feature-list reveal">
+      <li><strong><span class="it">12 novembre · stabilità di avvio</span><span class="en">12 November · boot stability</span></strong><br><span class="it">Il panic <code>Interrupt wdt timeout on CPU1</code> veniva da un <code>return</code> dentro una sezione critica di <code>Metrics::record()</code>, non dall'I2C come si credeva: la correzione ha portato a 8 avvii puliti su 8. Il decoder è sceso da 70–100 ms a ~4 ms e il disegno da 33 ms a 0.4–1.4 ms.</span><span class="en">The <code>Interrupt wdt timeout on CPU1</code> panic came from a <code>return</code> inside a <code>Metrics::record()</code> critical section, not from I2C as believed: the fix produced 8 clean boots out of 8. The decoder fell from 70–100 ms to ~4 ms and drawing from 33 ms to 0.4–1.4 ms.</span></li>
+      <li><strong><span class="it">14 novembre · analisi architetturale</span><span class="en">14 November · architectural analysis</span></strong><br><span class="it">La diagnosi che ha diviso <code>main.cpp</code> e <code>WebService.cpp</code> e proposto il modello shell + overlay che il firmware usa oggi. I suoi valori (CST820 come target, stack da 64 KB, registro di 8 app, <code>/config.json</code> monolitico) sono superati.</span><span class="en">The diagnosis that split <code>main.cpp</code> and <code>WebService.cpp</code> and proposed the shell + overlay model the firmware uses today. Its values (CST820 as target, 64 KB stack, 8-app registry, monolithic <code>/config.json</code>) are superseded.</span></li>
+      <li><strong><span class="it">14 novembre · verifica visiva della UI</span><span class="en">14 November · UI visual verification</span></strong><br><span class="it">Il registro dei difetti visivi e delle correzioni: l'offset delle immagini, il passo della galleria, il piè di pagina a due colonne, <code>openApp()</code> idempotente, NTP e la pagina <code>/control</code>. Molte correzioni sono ancora nel codice; i conteggi di allora no.</span><span class="en">The log of visual defects and fixes: image offsets, gallery stride, the two-column footer, an idempotent <code>openApp()</code>, NTP, and the <code>/control</code> page. Many fixes are still in the code; the counts of that time are not.</span></li>
+    </ul>
+    <div class="note reveal" style="margin-top:18px">
+      <strong><span class="it">Cosa resta valido dei tre handoff:</span><span class="en">What remains valid in the three handoffs:</span></strong>
+      <span class="it">la causa radice del panic d'avvio, la lezione sulle sezioni critiche, il modello shell + overlay e la lista dei difetti visivi già corretti. Tutto il resto è stato superato il 20 novembre 2026.</span>
+      <span class="en">the root cause of the boot panic, the lesson about critical sections, the shell + overlay model, and the list of visual defects already fixed. Everything else was superseded on 20 November 2026.</span>
+    </div>
+  </section>
+
+  <!-- ===== FINAL ===== -->
+  <section class="wrap" style="margin-bottom:40px">
+    <div class="note ok reveal">
+      <strong><span class="it">Da dove proseguire:</span><span class="en">Where to continue from:</span></strong>
+      <span class="it">l'architettura e il flusso sono in</span>
+      <a class="btn sm" href="tech.html">tech.html</a>
+      <span class="it">e l'elenco delle route in</span>
+      <a class="btn sm" href="api.html">api.html</a>
+      <span class="it">; il testo completo è nella cartella <code>docs/</code> del repository.</span>
+      <span class="en">the architecture and the flow are in</span>
+      <a class="btn sm" href="tech.html">tech.html</a>
+      <span class="en">and the route list in</span>
+      <a class="btn sm" href="api.html">api.html</a>
+      <span class="en">; the complete text lives in the repository's <code>docs/</code> folder.</span>
+    </div>
+  </section>
 </main>
 
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">IT / EN</span> <span class="pill">docs/ · 13 file</span></span>
   </div>
 </footer>
 

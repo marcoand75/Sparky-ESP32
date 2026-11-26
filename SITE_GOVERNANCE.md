@@ -1,85 +1,122 @@
-# Sparky-ESP32 — Sito web: documento di governance
+# Sparky-ESP32 — Sito web: documento di governance / Website governance
 
-Questo documento **regola la gestione nel tempo** del sito statico di presentazione di Sparky-ESP32, ospitato in `site/`. È bilingue (IT/EN), professionale, completo e aggiornabile. Ogni modifica al sito deve rispettare queste regole.
+Questo documento **regola la gestione nel tempo** del sito statico di presentazione di Sparky-ESP32, ospitato in `site/`. Ogni modifica al sito deve rispettare queste regole.
 
----
-
-## 1. Obiettivo del sito
-
-Sito statico di presentazione (nessun build, nessun framework) che espone:
-- **Home** (`index.html`): presentazione, statistiche animate, link rapidi.
-- **Device** (`device.html`): viso, animazioni (atti) e tutte le app del menu, con schermate reali del display 368×448.
-- **Webpage** (`webpage.html`): ogni tab/sottotab dell'interfaccia web servita dal robot, con screenshot.
-- **API** (`api.html`): riferimento completo degli endpoint HTTP (9 gruppi, dalla web UI e da `docs/5-API-HTTP.md`).
-- **Tecnico** (`tech.html`): architettura, loop, Brain, Face, Notifier, assistenti, Wi-Fi/risparmio, flussi.
-- **Emulatore** (`emulator.html`): `robot_emu.exe`, come avviarlo e catturare schermate.
-- **Documentazione** (`docs.html`): procedura di aggiornamento e questa governance.
+This document **governs the long-term management** of the Sparky-ESP32 static presentation site hosted in `site/`. Every change to the site must follow these rules.
 
 ---
 
-## 2. Struttura dei file
+## 1. Obiettivo del sito / Site goal
+
+Sito statico di presentazione: nessun build, nessun framework, nessun server-side. Contiene sette pagine.
+
+Static presentation site: no build, no framework, no server-side rendering. It contains seven pages.
+
+| Pagina / Page | File | Contenuto / Content |
+|---|---|---|
+| Home | `index.html` | Presentazione, statistiche animate, architettura in sintesi, link rapidi. / Overview, animated statistics, architecture summary, quick links. |
+| Device | `device.html` | Hardware, display, 13 app del menu con schermate reali 368×448, procedure di cattura. / Hardware, display, the 13 menu apps with real 368×448 screenshots, capture procedure. |
+| Webpage | `webpage.html` | Le aree e le 11 schede della console web servita dal robot. / The areas and 11 tabs of the console served by the robot. |
+| Emulator | `emulator.html` | `robot_emu.exe`, comandi, tastiera, modalità script, limiti. / `robot_emu.exe`, commands, keyboard, script mode, limits. |
+| Tecnico / Technical | `tech.html` | Architettura, loop, Brain, Face engine, Notifier, app lifecycle, rete, alimentazione, limiti, 9 diagrammi Mermaid. / Architecture, loop, Brain, face engine, Notifier, app lifecycle, network, power, limits, 9 Mermaid diagrams. |
+| API | `api.html` | 113 route HTTP in 9 gruppi, convenzioni, codici di stato, esempi. / 113 HTTP routes in 9 groups, conventions, status codes, examples. |
+| Documentazione / Docs | `docs.html` | Procedura di aggiornamento, governance, mascheramento, checklist. / Update procedure, governance, masking, checklist. |
+
+---
+
+## 2. Struttura dei file / File structure
 
 ```
 site/
   index.html          home
-  device.html         device (viso + app)
+  device.html         device (hardware + app)
   webpage.html        web UI tabs
-  api.html            API reference
-  tech.html           technical deep dive
   emulator.html       emulator guide
+  tech.html           technical deep dive (Mermaid diagrams)
+  api.html            API reference
   docs.html           update procedure + governance summary
   assets/
-    style.css         design system (variabili CSS, componenti)
-    i18n.js           dizionario IT/EN (data-i18n + span it/en)
-    site.js           nav, i18n, contatori animati, tema, reveal
+    style.css         design system (CSS variables, components)
+    i18n.js           dizionario IT/EN (DICT) — dictionary IT/EN
+    site.js           nav, i18n, theme, counters, reveal, hero bootstrap, image lightbox
+    hero-face.js      renderer del viso su canvas / canvas face renderer
     stats.js          GENERATO da tools/site_update.ps1 (non modificare a mano)
   img/
     device-face.png, device-board.webp, board-details.webp
-    dev-*.png         screenshot device (14 app, catturate da dispositivo/emulatore)
-    web-*.png         screenshot web UI (tutti i tab/sottotab)
+    dev-*.png         13 screenshot device (368×448)
+    web-*.png         screenshot web UI
 tools/
   site_update.ps1     rigenera site/assets/stats.js
-  device_capture.ps1  cattura tutte le app dal dispositivo fisico via API
+  device_capture.ps1  cattura le app dal dispositivo fisico via API
+  emu_build.ps1       build dell'emulatore
 ```
 
-Regole:
-- **Non creare pagine HTML nuove senza aggiornare la nav** (`assets/site.js`, costante `NAV`) e il dizionario (`assets/i18n.js`).
+Regole / Rules:
+
+- **Non creare pagine HTML nuove senza aggiornare la navigazione** (`assets/site.js`, costante `NAV_ITEMS`) e il dizionario (`assets/i18n.js`).
+  **Do not add HTML pages without updating the navigation** (`assets/site.js`, `NAV_ITEMS`) and the dictionary (`assets/i18n.js`).
 - **Tutte le immagini nuove** vanno in `site/img/` con naming `dev-<app>.png` (device) o `web-<area>-<sottotab>.png` (web).
+  **All new images** belong in `site/img/` using `dev-<app>.png` (device) or `web-<area>-<subtab>.png` (web).
 - **`stats.js` non si modifica a mano**: viene rigenerato da `tools/site_update.ps1`.
+  **Never edit `stats.js` by hand**: it is regenerated by `tools/site_update.ps1`.
 - **Le pagine sono statiche**: nessun build, nessun server-side. Caricabili su GitHub Pages (repo pubblico/Pro), Vercel o Netlify.
+  **The pages are static**: no build, no server-side. Loadable from GitHub Pages (public repo or Pro), Vercel, or Netlify.
+- Il dizionario canonico è `site/assets/i18n.js`; `site/i18n.js` è un file legacy non caricato da nessuna pagina e può essere rimosso in un cleanup dedicato.
+  The canonical dictionary is `site/assets/i18n.js`; `site/i18n.js` is a legacy file loaded by no page and can be removed in a dedicated cleanup.
 
 ---
 
-## 3. Design system (riferimento)
+## 3. Design system / Design system
 
-Il sito usa un design system proprio in `assets/style.css`, ispirato alla web UI del robot (`sparky-amoled/src/web/assets/app.css`):
+Il sito usa un design system proprio in `assets/style.css`, ispirato alla web UI del robot (`sparky-amoled/src/web/assets/app.css`).
 
-- **Tema dark** con variabili CSS (`--bg`, `--surface`, `--line`, `--ink`, `--accent`…). Tema chiaro disponibile via `data-theme="light"`.
-- **Componente shell**: header sticky con nav rail, brand, toggle lingua/tema.
-- **Componenti**: `.panel`, `.card`, `.shot` (figura immagine), `.gallery` (griglia), `.stats` / `.stat` (contatori animati), `.kpis` / `.kpi`, `.chip`, `.pill`, `.badge`, `.method`, `pre.ex` (codice/esempio), `.note` (callout).
-- **Motion**: reveal alLO scroll (`.reveal`), hover sulle card/immagini. Rispetta `prefers-reduced-motion`.
-- **Tipografia**: una famiglia sans (`--font`) + monospace (`--mono`), `tabular-nums` per i numeri, line-length < 80 car.
-- **Bilinguismo**: `data-i18n="chiave"` sostituito via `assets/i18n.js`, oppure coppie `<span class="it">…</span><span class="en">…</span>` nascoste/mostrate da CSS in base a `html[lang]`.
+The site uses its own design system in `assets/style.css`, inspired by the robot's web UI (`sparky-amoled/src/web/assets/app.css`).
+
+- **Tema scuro e chiaro** tramite variabili CSS (`--bg`, `--surface`, `--line`, `--ink`, `--accent`, …). La scelta viene salvata in `localStorage` (`sparky_theme`) e annunciata con l'evento `sparky:themechange`.
+  **Dark and light themes** through CSS variables. The choice is stored in `localStorage` (`sparky_theme`) and announced with the `sparky:themechange` event.
+- **Componente shell**: header sticky con nav rail, brand, selettore lingua, toggle tema, menu mobile.
+  **Shell component**: sticky header with nav rail, brand, language selector, theme toggle, mobile menu.
+- **Componenti**: `.panel`, `.card`, `.shot`, `.gallery`, `.kpis`/`.kpi`, `.pill`, `.badge`, `.method`, `pre.ex`, `pre.code`, `.note`, `.callout-grid`, `.process`, `.timeline`, `.table-wrap`, `.mermaid-wrap`, `.lightbox`.
+  **Components**: as listed, with `.table-wrap` for horizontal scrolling and `.mermaid-wrap` for diagrams.
+- **Lightbox immagini**: le schermate delle gallerie e le immagini hero si aprono ingrandite in una finestra modale (`.lightbox`), con didascalia bilingue, navigazione da tastiera (←/→ per le immagini, Esc per chiudere), contatore e passaggio al 100% con un clic sull'immagine. Le immagini del dispositivo (368×448) sono ingrandite con rendering pixelato per restare nitide; le schermate web (1280×900) sono adattate al viewport e possono essere aperte al 100%. L'implementazione è in `assets/site.js` (`initLightbox`), le chiavi linguistiche in `assets/i18n.js` (`zoom.*`).
+  **Image lightbox**: gallery screenshots and hero images open enlarged in a modal window (`.lightbox`), with bilingual captions, keyboard navigation (←/→ between images, Esc to close), a counter, and a click-to-100% toggle. Device images (368×448) are enlarged with pixelated rendering to stay sharp; web screenshots (1280×900) fit the viewport and can be opened at 100%. Implemented in `assets/site.js` (`initLightbox`), with the language keys in `assets/i18n.js` (`zoom.*`).
+- **Motion**: reveal allo scroll (`.reveal`), hover su card e immagini, rispetto di `prefers-reduced-motion`.
+  **Motion**: scroll reveals, hover states, `prefers-reduced-motion` respected.
+- **Tipografia**: una famiglia sans (`--font`) più monospace (`--mono`), `tabular-nums` per i numeri.
+  **Typography**: one sans family plus monospace, `tabular-nums` for figures.
+- **Bilinguismo**: `data-i18n="chiave"` per i controlli globali, oppure coppie `<span class="it">…</span><span class="en">…</span>` per i contenuti, mostrate in base a `html[lang]`.
+  **Bilingual content**: `data-i18n="key"` for global controls, or `.it`/`.en` span pairs for content, switched by `html[lang]`.
+- **Hero del viso**: il canvas usa `data-hero-face` e `data-scale`; `assets/hero-face.js` gestisce espressioni, sguardo e blink. Nessuna istanza diretta per pagina: evita doppi cicli di rendering.
+  **Face hero**: the canvas uses `data-hero-face` and `data-scale`; `assets/hero-face.js` handles expressions, gaze, and blinking. No per-page instances: that would double the render loops.
 
 ---
 
-## 4. Procedura di aggiornamento (comando unico)
+## 4. Procedura di aggiornamento / Update procedure
 
 Le statistiche si rigenerano con un comando:
+
+Statistics are regenerated with one command:
 
 ```
 pwsh tools/site_update.ps1
 ```
 
-Riscrive `site/assets/stats.js` (commit, file, righe di codice `src/web`). Ogni pagina legge `stats.js` e aggiorna i contatori (`data-key`). Non modificare `stats.js` a mano.
+Riscrive `site/assets/stats.js` (commit, file, righe di codice, sorgenti C++, file web). Ogni pagina lo carica tramite `assets/site.js` con una query di cache-busting e aggiorna i contatori (`data-key`).
+
+It rewrites `site/assets/stats.js` (commits, files, lines of code, C++ sources, web files). Every page loads it through `assets/site.js` with a cache-busting query and updates the counters (`data-key`).
+
+Dopo aver modificato `assets/style.css`, `assets/site.js` o `assets/i18n.js`, ricarica la pagina con **Ctrl+Shift+R**: i browser e gli host statici possono servire gli asset dalla cache. I contatori delle statistiche sono invece ricaricati automaticamente con cache-busting.
+
+After editing `assets/style.css`, `assets/site.js`, or `assets/i18n.js`, reload with **Ctrl+Shift+R**: browsers and static hosts may serve cached assets. The statistics counters are reloaded automatically through cache-busting.
 
 ---
 
-## 5. Aggiungere uno screenshot / una schermata
+## 5. Aggiungere uno screenshot / Adding a screenshot
 
 ### 5.1 Device (app sul display 368×448)
 
 **Dal dispositivo fisico (consigliato — schermate vere):**
+
 1. Apri l'app: `POST http://<ip-robot>/api/app/<id>?action=open`.
 2. Attendi ~1 s.
 3. Scarica il frame: `GET http://<ip-robot>/api/screen.bmp` (RGB565, 368×448).
@@ -88,83 +125,113 @@ Riscrive `site/assets/stats.js` (commit, file, righe di codice `src/web`). Ogni 
 
 Script che cattura tutte le app: `pwsh tools/device_capture.ps1`.
 
-**Dall'emulatore (anteprima viso/atti, WIP per le app):**
+**Dall'emulatore (anteprima viso/atti):**
+
 ```
-robot_emu.exe --script "1:shot=site/img/dev-home.png; 2:tap=184,224; 3:shot=site/img/dev-act.png; 5:quit"
+robot_emu.exe --script "1:shot=site/img/dev-launcher.png; 2:tap=184,224; 3:shot=site/img/dev-music.png; 5:quit"
 ```
-Comandi: `expr`, `act`, `say`, `tap=x,y`, `stroke`, `hold`, `shot=<path>`, `quit`. I `tap` usano pixel 368×448.
+
+Comandi script: `expr`, `act`, `say`, `tap`, `hold`, `stroke`, `noise`, `voice`, `wake`, `hour`, `battery`, `charging`, `auto`, `states`, `info`, `shot`, `quit`.
 
 ### 5.2 Web (tab/sottotab)
 
 Apri la web UI nel browser, visita ogni tab/sottotab, salva lo screenshot in `site/img/web-<area>-<sottotab>.png`.
 
+Open the web UI in the browser, visit every tab/sub-tab, save the screenshot in `site/img/web-<area>-<subtab>.png`.
+
 ---
 
-## 6. Mascheramento dati sensibili (OBBLIGATORIO)
+## 6. Mascheramento dati sensibili (OBBLIGATORIO) / Sensitive-data masking (REQUIRED)
 
-Non pubblicare mai IP, SSID o MAC reali nel sito. Sostituire deterministiquement:
+Non pubblicare mai IP, SSID o MAC reali nel sito. Sostituire deterministicamente:
 
-| Reale | Mascherato |
-|-------|------------|
-| IP `192.168.100.x` | `192.168.x.x` |
-| SSID `MARCO` | `MyNetwork` |
-| MAC `AA:BB:…` | `AA:BB:CC:DD:EE:FF` |
+Never publish real IP, SSID, or MAC values on the site. Replace them deterministically:
 
-- Lo schermo **Info** del dispositivo mostra IP e SSID reali: oscurare l'area dei valori a destra delle righe `Wi-Fi` e `IP` prima di salvare (rettangolo pieno `#0B0F18`).
+| Reale / Real | Mascherato / Masked |
+|---|---|
+| Indirizzo IP locale / Local IP address | `192.168.x.x` |
+| SSID della rete domestica / Home-network SSID | `MyNetwork` |
+| MAC del dispositivo / Device MAC | `AA:BB:CC:DD:EE:FF` |
+
+- Lo schermo **Info** del dispositivo mostra IP e SSID reali: oscurare l'area dei valori a destra delle righe `Wi-Fi` e `IP` prima di salvare.
+  The device **Info** screen shows the real IP and SSID: mask the value area to the right of the `Wi-Fi` and `IP` rows before saving.
 - **Non inserire mai l'IP del robot come link nel sito.**
-- Verificare con OCR che nessuna immagine pubblicata contenga dati sensibili.
+  **Never insert the robot's IP as a link on the site.**
+- Verificare che nessuna immagine pubblicata contenga dati sensibili.
+  Verify that no published image contains sensitive data.
 
 ---
 
-## 7. Aggiungere un nuovo tab / sottotab / pagina
+## 7. Aggiungere un nuovo tab / sottotab / pagina / Adding a tab, sub-tab, or page
 
 1. Salva lo screenshot in `site/img/` (`dev-*.png` o `web-*.png`).
-2. Aggiungi `<figure class="shot"><img src="img/…"><figcaption>…</figcaption></figure>` nella galleria dell'area giusta (`device.html`, `webpage.html`).
-3. Se è una nuova **area**, aggiungi `<section>` con `<h2>` e `<div class="gallery">`.
-4. Se è una nuova **pagina**, crea il file HTML, aggiungila a `NAV` in `assets/site.js` e alle chiavi in `assets/i18n.js`.
-5. Testi bilingui: `<span class="it">…</span><span class="en">…</span>` oppure `data-i18n` (chiavi in `i18n.js`).
-6. Griglie reattive: usare `.g2`/`.g3`/`.g4`/`.g5` (diventano 1 colonna sotto i 900/600 px).
+2. Aggiungi `<figure class="shot">…</figure>` nella galleria dell'area giusta (`device.html`, `webpage.html`).
+3. Se è una nuova **area**, aggiungi `<section>` con `<h2>` e `.gallery`.
+4. Se è una nuova **pagina**, crea il file HTML, aggiungila a `NAV_ITEMS` in `assets/site.js` e le chiavi in `assets/i18n.js`.
+5. Testi bilingui: `<span class="it">…</span><span class="en">…</span>` oppure `data-i18n`.
+6. Griglie reattive: `.g2`/`.g3`/`.g4`/`.g5` (una colonna sotto 900/600 px).
+7. Se la pagina contiene Mermaid: usare solo sintassi supportata (niente `\n` nelle etichette, `<br/>` per le interruzioni, `|etichetta|` nelle flowchart, `:` solo negli state diagram) e verificare il rendering SVG.
 
 ---
 
-## 8. Aggiornare l'API
+## 8. Aggiornare l'API / Updating the API
 
-`api.html` riporta tutti gli endpoint (metodo, percorso, descrizione), fonte canonica `docs/5-API-HTTP.md` e `sparky-amoled/src/web/assets/tabs/api.js` (GROUPS). Quando si aggiungono endpoint, aggiornare `api.html` e, se utile, il riepilogo in `tech.html`.
+`api.html` riporta i route registrati nel firmware (`sparky-amoled/src/web/WebService.cpp`, 113 registrazioni) con metodo, percorso e descrizione bilingue. `docs/5-API-HTTP.md` e `sparky-amoled/src/web/assets/tabs/api.js` restano riferimenti secondari: in caso di divergenza, il router del firmware è la fonte canonica.
+
+`api.html` lists the routes registered by the firmware (`sparky-amoled/src/web/WebService.cpp`, 113 registrations) with method, path, and bilingual description. `docs/5-API-HTTP.md` and `sparky-amoled/src/web/assets/tabs/api.js` are secondary references: when they diverge, the firmware router is the canonical source.
 
 ---
 
-## 9. Pubblicazione
+## 9. Pubblicazione / Publishing
 
 - **GitHub Pages**: richiede repo pubblico o piano Pro (repo privato Free → HTTP 422). L'utente ha scelto di **non pubblicare**: **non fare push senza esplicita autorizzazione "push"**.
+  **GitHub Pages**: requires a public repository or a Pro plan (private Free repository → HTTP 422). The user chose **not to publish**: **never push without explicit "push" authorisation**.
 - **Vercel / Netlify**: deploy statico della sola cartella `site/` (nessun build).
+  **Vercel / Netlify**: static deploy of the `site/` folder alone, with no build step.
 
 ---
 
-## 10. Checklist di ogni aggiornamento / revisione
+## 10. Checklist di ogni aggiornamento / Update checklist
 
 Prima di ogni commit che tocca il sito:
 
-- [ ] `pwsh tools/site_update.ps1` → `site/assets/stats.js` aggiornato
-- [ ] Nuovi screenshot device in `site/img/dev-*.png`
-- [ ] Nuovi screenshot web (mascherati) in `site/img/web-*.png`
-- [ ] Mascheramento verificato su ogni immagine (nessun `192.168.100`, `MARCO`, MAC reale)
-- [ ] Nessun link all'IP del robot nel sito
-- [ ] Gallerie e testi IT/EN presenti e coerenti
-- [ ] `api.html` e `tech.html` aggiornati se sono cambiati endpoint
-- [ ] Chiavi EN presenti in `assets/i18n.js`
-- [ ] Nav aggiornata in `assets/site.js` se è stata aggiunta una pagina
-- [ ] Link interni verificati (`tech.html`, `docs.html`, `api.html`)
-- [ ] Sito aperto in browser: nessuna console error, immagini caricate, toggle lingua funzionante
-- [ ] Commit locale (no push senza autorizzazione "push")
+Before every commit that touches the site:
+
+- [ ] `pwsh tools/site_update.ps1` → `site/assets/stats.js` aggiornato / updated
+- [ ] Nuovi screenshot device in `site/img/dev-*.png` / New device screenshots
+- [ ] Nuovi screenshot web mascherati in `site/img/web-*.png` / New masked web screenshots
+- [ ] Mascheramento verificato su ogni immagine / Masking verified on every image
+- [ ] Nessun link all'IP del robot nel sito / No link to the robot IP
+- [ ] Gallerie e testi IT/EN presenti e coerenti / Bilingual copy complete and consistent
+- [ ] Chiavi EN presenti in `assets/i18n.js` / English keys present in `assets/i18n.js`
+- [ ] Nav aggiornata in `assets/site.js` se è stata aggiunta una pagina / Navigation updated when a page is added
+- [ ] `api.html` e `tech.html` aggiornati se sono cambiati endpoint / API pages updated when endpoints change
+- [ ] Mermaid renderizzato senza errori in `tech.html` / Mermaid renders without errors
+- [ ] Lightbox: il click su un'immagine apre la modale, didascalia IT/EN, navigazione ←/→, Esc e 100% funzionano / Lightbox: clicking an image opens the modal, IT/EN caption, ←/→ navigation, Esc and 100% toggle work
+- [ ] Link interni verificati (`tech.html`, `docs.html`, `api.html`) / Internal links verified
+- [ ] Sito aperto in browser: nessuna console error, immagini caricate, toggle lingua e tema funzionanti / Opened in the browser: no console errors, images loaded, language and theme toggles working
+- [ ] Menu mobile verificato a 360–390 px / Mobile menu verified at 360–390 px
+- [ ] Commit locale (no push senza autorizzazione "push") / Local commit, no push without authorisation
 
 ---
 
-## 11. Revisione periodica
+## 11. Revisione periodica / Periodic review
 
-Ogni volta che il firmware aggiunge funzionalità (nuova app, nuovo tab, nuovo endpoint), ripetere la procedura di questa sezione: cattura schermate, aggiorna le pagine interessate, rigenera le statistiche, verifica il mascheramento, commit.
+Ogni volta che il firmware aggiunge funzionalità (nuova app, nuovo tab, nuovo endpoint, nuove schermate), ripetere la procedura: cattura, aggiornamento delle pagine interessate, rigenerazione delle statistiche, verifica del mascheramento, commit.
+
+Whenever the firmware gains a feature (new app, new tab, new endpoint, new screens), repeat the procedure: capture, update the affected pages, regenerate statistics, verify masking, commit.
 
 ---
 
-## English summary
+## 12. Facts that must stay aligned / Fatti da mantenere allineati
 
-This document governs the long-term management of the Sparky-ESP32 static site in `site/`. Bilingual (IT/EN), no build. Regenerate stats with `pwsh tools/site_update.ps1` (writes `site/assets/stats.js`). Capture device app screenshots via the device HTTP API (`POST /api/app/<id>?action=open`, `GET /api/screen.bmp`) using `tools/device_capture.ps1`. Mask IP `192.168.100.x`→`192.168.x.x`, SSID `MARCO`→`MyNetwork`, MAC→`AA:BB:CC:DD:EE:FF` on every image; never link the robot IP. Update `api.html` when endpoints change. Publishing on hold (private Free repo → GitHub Pages 422; explicit "push" required). Follow the checklist above on every change.
+Quando il firmware cambia, these pages and numbers must be updated together:
+
+- **56 espressioni** in 7 gruppi emotivi e **49 atti** (Face).
+- **113 route HTTP** registrati in `WebService.cpp` (API).
+- **8 stati del Brain**: `SLEEPING`, `WAKING`, `AWAKE`, `REACTING`, `DOZING`, `SHOW`, `INFO`, `MANUAL`.
+- **13 app** registrate in `AppRegistry`.
+- **11 tab visibili** e **3 host** nella web UI.
+- **4 slot** del Notifier, WAV-only, interazione sì/no con attesa di 30 s.
+- Partizione `app0` da 6 MB in singolo slot: **nessun OTA**.
+- La parola di attivazione è **predisposta ma senza modello**: non promettere la wake word come funzionante.

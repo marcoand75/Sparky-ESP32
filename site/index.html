@@ -3,22 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — il robot da scrivania</title>
-<meta name="description" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED animato, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.">
+<title data-i18n-title="home.title">Sparky-ESP32 — il robot da scrivania</title>
+<meta name="description" data-i18n-description="home.meta" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED animato, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main>
+<main id="main-content">
 
   <!-- ===== HERO ===== -->
   <section class="hero wrap reveal">
     <div>
       <h1>Sparky<span class="accent">-ESP32</span></h1>
       <p class="lead">
-        <span class="it">Un piccolo compagno da scrivania su <b>ESP32-S3</b> con display AMOLED touch rotondo 368×448: viso animato, assistente vocale, push-to-talk, musica, streaming e una web UI servita <b>dal robot stesso</b>, senza cloud.</span>
-        <span class="en">A small desktop companion on <b>ESP32-S3</b> with a round 368×448 AMOLED touch screen: animated face, voice assistant, push-to-talk, music, streaming and a web UI served <b>by the robot itself</b>, no cloud.</span>
+        <span class="it">Un piccolo compagno da scrivania su <b>ESP32-S3</b> con display AMOLED touch rotondo 368×448: viso animato in tempo reale, assistente vocale, push-to-talk, musica, streaming e una web UI servita <b>dal robot stesso</b>, senza dipendenze da un server esterno.</span>
+        <span class="en">A small desktop companion built on <b>ESP32-S3</b> with a round 368×448 AMOLED touch display: a real-time animated face, voice assistant, push-to-talk, music, streaming and a web UI served <b>by the robot itself</b>, with no external server dependency.</span>
       </p>
       <div class="cta">
         <a class="btn primary" href="device.html"><span data-i18n="home.cta.device">Vai al Device</span></a>
@@ -27,105 +28,163 @@
         <a class="btn ghost" href="api.html">API</a>
       </div>
       <div class="badges">
-        <span class="badge"><b>MCU</b> ESP32-S3</span>
-        <span class="badge"><b>Display</b> AMOLED 1.8"</span>
+        <span class="badge"><b>MCU</b> ESP32-S3 N16R8</span>
+        <span class="badge"><b>Display</b> AMOLED 1.8″</span>
+        <span class="badge"><b>Web</b> server locale</span>
         <span class="badge"><b>Licenza</b> MIT</span>
-        <span class="badge"><b>Web</b> no cloud</span>
       </div>
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <canvas id="hero-canvas" width="200" height="244"></canvas>
+        <!-- The renderer preserves the firmware's 368 × 448 logical display. -->
+        <canvas id="hero-canvas" data-hero-face data-scale="0.9" role="img" aria-label="Animated Sparky robot face"></canvas>
       </div>
     </div>
   </section>
 
   <!-- ===== STATS ===== -->
   <section id="stats" class="wrap">
-    <div class="reveal">
-      <h2><span class="it">Numeri del progetto</span><span class="en">Project numbers</span></h2>
-      <p class="section-lead"><span class="it">Statistiche del repository (contatori animati).</span><span class="en">Repository stats (animated counters).</span></p>
+    <div class="section-head reveal">
+      <div>
+        <h2><span class="it">Numeri del progetto</span><span class="en">Project numbers</span></h2>
+      </div>
+      <p class="section-lead"><span class="it">Statistiche generate dal repository e aggiornate con un comando. I contatori partono quando l'area entra nel viewport.</span><span class="en">Repository statistics regenerated with one command. Counters start when the section enters the viewport.</span></p>
     </div>
     <div class="stats-row reveal" style="transition-delay:.1s">
-      <div class="stat"><b data-count="208" data-key="commits">0</b><span>commit</span></div>
-      <div class="stat"><b data-count="285" data-key="files">0</b><span>file</span></div>
-      <div class="stat"><b data-key="loc" data-div="1000" data-suffix="k">0</b><span>LOC</span></div>
-      <div class="stat"><b data-count="178" data-key="srcFiles">0</b><span>sorgente</span></div>
-      <div class="stat"><b data-count="29" data-key="webFiles">0</b><span>web</span></div>
-      <div class="stat"><b>~98</b><span>endpoint API</span></div>
+      <div class="stat"><b data-count="0" data-key="commits">0</b><span><span class="it">commit</span><span class="en">commits</span></span></div>
+      <div class="stat"><b data-count="0" data-key="files">0</b><span><span class="it">file totali</span><span class="en">total files</span></span></div>
+      <div class="stat"><b data-key="loc" data-div="1000" data-suffix="k">0</b><span><span class="it">righe di codice</span><span class="en">lines of code</span></span></div>
+      <div class="stat"><b data-count="0" data-key="srcFiles">0</b><span><span class="it">file sorgente C++</span><span class="en">C++ source files</span></span></div>
+      <div class="stat"><b data-count="0" data-key="webFiles">0</b><span><span class="it">file web JS/CSS</span><span class="en">web JS/CSS files</span></span></div>
+      <div class="stat"><b>113</b><span><span class="it">route HTTP registrate</span><span class="en">registered HTTP routes</span></span></div>
     </div>
   </section>
 
   <!-- ===== PROJECT ===== -->
   <section id="project" class="wrap">
-    <div class="reveal">
-      <h2><span class="it">Il progetto</span><span class="en">The project</span></h2>
-      <p class="section-lead"><span class="it">Cos'è Sparky-ESP32 e come è fatto.</span><span class="en">What Sparky-ESP32 is and how it's built.</span></p>
+    <div class="section-head reveal">
+      <div>
+        <h2><span class="it">Il progetto</span><span class="en">The project</span></h2>
+      </div>
+      <p class="section-lead"><span class="it">Sparky-ESP32 non è un pannello di controllo con uno schermo: è un piccolo sistema autonomo con un carattere visuale, una voce e una superficie di controllo web.</span><span class="en">Sparky-ESP32 is not a control panel with a screen: it is a compact autonomous system with a visual character, a voice, and a web control surface.</span></p>
     </div>
     <div class="grid g2 reveal-stagger" style="transition-delay:.05s">
-      <div class="card">
-        <h3>🤖 <span class="it">Cos'è</span><span class="en">What it is</span></h3>
-        <p><span class="it"><b>Sparky-ESP32</b> è un desktop robot completo: firmware ESP32-S3 con viso AMOLED touch, assistente vocale (Gemini o server OpenAI-compatibile), notifiche interattive, musica da SD, streaming video/audio e una web UI servita dal robot. Nessun cloud richiesto.</span><span class="en"><b>Sparky-ESP32</b> is a complete desktop robot: ESP32-S3 firmware with an AMOLED touch face, voice assistant (Gemini or an OpenAI-compatible server), interactive notifications, music from SD, video/audio streaming and a web UI served by the robot. No cloud required.</span></p>
+      <article class="card">
+        <h3><span class="it">Cosa fa</span><span class="en">What it does</span></h3>
+        <p><span class="it"><b>Sparky-ESP32</b> riunisce un viso AMOLED touch da 368×448, un assistente vocale, notifiche interattive, riproduzione MP3 dalla scheda SD, streaming MJPEG, scanner BLE e una web UI completa. Il server HTTP viene eseguito direttamente sul microcontrollore: dal browser si aprono app, si leggono statistiche, si caricano file e si modificano impostazioni senza passare per un servizio cloud.</span><span class="en"><b>Sparky-ESP32</b> combines a 368×448 AMOLED touch face, a voice assistant, interactive notifications, SD-card MP3 playback, MJPEG streaming, a BLE scanner, and a complete web UI. The HTTP server runs on the microcontroller itself: from a browser you can open apps, read statistics, upload files, and change settings without an intervening cloud service.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">Come è costruito</span><span class="en">How it is built</span></h3>
+        <p><span class="it">Il firmware separa <b>Brain</b>, <b>Face</b>, <b>Notifier</b>, <b>WebService</b> e <b>Net</b> in moduli con responsabilità distinte. Il Brain decide cosa mostrare e quando; Face disegna espressioni e atti; Notifier mantiene una coda di messaggi; WebService espone route JSON e asset; Net gestisce Wi-Fi e BLE. Le attività lente, come modello linguistico e sintesi vocale, vengono isolate in task dedicati.</span><span class="en">The firmware separates <b>Brain</b>, <b>Face</b>, <b>Notifier</b>, <b>WebService</b>, and <b>Net</b> into modules with distinct responsibilities. Brain decides what to display and when; Face renders expressions and acts; Notifier maintains a message queue; WebService exposes JSON routes and assets; Net handles Wi-Fi and BLE. Slow work, such as language-model and speech-synthesis calls, is isolated in dedicated tasks.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">Il viso</span><span class="en">The face</span></h3>
+        <p><span class="it">Il display non mostra soltanto icone: definisce l'umore del robot. Sono presenti <b>56 espressioni</b> e <b>49 atti</b>, con transizioni calcolate sul grafo delle espressioni e animazioni temporizzate che terminano tornando alla faccia di base. La resa usa il sistema di coordinate del firmware, incluso il font bitmap e la conversione dalle unità faccia ai pixel AMOLED.</span><span class="en">The display does more than show icons: it defines the robot's mood. The firmware includes <b>56 expressions</b> and <b>49 acts</b>, with transitions calculated on the expression graph and timed animations that return to the base face. Rendering keeps the firmware's coordinate system, including its bitmap font and conversion from face units to AMOLED pixels.</span></p>
+      </article>
+      <article class="card">
+        <h3><span class="it">La superficie web</span><span class="en">The web surface</span></h3>
+        <p><span class="it">La web UI è pensata per la rete locale. Si divide in aree Dispositivo, Robot, Media e Sistema; i pannelli di stato si aggiornano periodicamente, mentre le azioni modificano il dispositivo e restituiscono JSON. Il server web viene avviato quando la connessione Wi-Fi è disponibile e non in modalità esclusivamente BLE.</span><span class="en">The web UI is designed for the local network. It is divided into Device, Robot, Media, and System areas; status panels refresh periodically, while actions change the device and return JSON. The web server starts when Wi-Fi connectivity is available and the robot is not in BLE-only mode.</span></p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== ARCHITECTURE ===== -->
+  <section id="architecture" class="wrap">
+    <div class="section-head reveal">
+      <div>
+        <h2><span class="it">Una piattaforma, cinque responsabilità</span><span class="en">One platform, five responsibilities</span></h2>
       </div>
-      <div class="card">
-        <h3>⚙️ <span class="it">Architettura</span><span class="en">Architecture</span></h3>
-        <p><span class="it">Modulare (Brain, Face, Notifier, WebService, Net) con task separati per non bloccare il vetro. Codice in C++ con pagina web in JS/CSS; build verificata e testata sul dispositivo.</span><span class="en">Modular architecture (Brain, Face, Notifier, WebService, Net) with separate tasks so the glass never blocks. C++ code with a JS/CSS web page; build verified and tested on the device.</span></p>
+      <p class="section-lead"><span class="it">L'architettura è pensata per mantenere separate percezione, decisione, rendering, comunicazione e connettività.</span><span class="en">The architecture keeps perception, decision-making, rendering, communication, and connectivity separate.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <p><span class="it">Il <b>Brain</b> osserva l'attività del dispositivo e il tempo trascorso senza interazione. Può entrare in <i>awake</i>, <i>reacting</i>, <i>dozing</i> oppure <i>sleeping</i>; quando il robot è annoiato, solo o lontano dal computer può cambiare espressione, eseguire un atto, mostrare informazioni o entrare in uno stato di attesa. Il passaggio notturno e le condizioni termiche modificano ulteriormente questo comportamento.</span><span class="en">The <b>Brain</b> observes device activity and the time elapsed without interaction. It can enter <i>awake</i>, <i>reacting</i>, <i>dozing</i>, or <i>sleeping</i>; when the robot is bored, alone, or away from the computer it may change expression, perform an act, show information, or enter a waiting state. Night hours and thermal conditions further influence this behavior.</span></p>
+        <p><span class="it">Il <b>Notifier</b> possiede quattro slot, conserva fino a 512 caratteri per messaggio e organizza le richieste per priorità. Un messaggio può includere una risposta sì/no, un suono WAV o una sintesi vocale. Le richieste interattive possono restare in attesa per trenta secondi e il sistema limita il flood applicando una finestra di protezione per categoria.</span><span class="en">The <b>Notifier</b> owns four slots, retains up to 512 characters per message, and orders requests by priority. A message can include a yes/no response, a WAV sound, or speech synthesis. Interactive requests can remain pending for thirty seconds, and the system limits flooding with a per-category protection window.</span></p>
+        <p><span class="it"><b>Net</b> gestisce scansione, connessione e riconnessione Wi-Fi con un timeout di otto secondi e un backoff progressivo. Il server <b>WebService</b> registra oltre cento route e serve asset, pagine e risposte JSON. <b>Face</b> rimane il solo modulo che disegna sul vetro, così le decisioni del Brain possono cambiare espressione senza confondere il confine con la presentazione.</span><span class="en"><b>Net</b> handles Wi-Fi scanning, connection, and reconnection with an eight-second timeout and progressive backoff. The <b>WebService</b> registers more than one hundred routes and serves assets, pages, and JSON responses. <b>Face</b> remains the only module that draws on the glass, keeping the boundary between Brain decisions and presentation clear.</span></p>
       </div>
-      <div class="card">
-        <h3>🎭 <span class="it">Viso &amp; animazioni</span><span class="en">Face &amp; animations</span></h3>
-        <p><span class="it">Il viso è disegnato pixel-per-pixel sul display 368×448: espressioni cicliche (neutral, happy, curious, sleepy, surprised, love), mood che evolve nel tempo, e atti animati attivabili manualmente o automaticamente.</span><span class="en">The face is drawn pixel-by-pixel on the 368×448 display: cyclic expressions (neutral, happy, curious, sleepy, surprised, love), evolving mood, and acts that can be triggered manually or automatically.</span></p>
+      <ul class="feature-list">
+        <li><strong><span class="it">Display e input</span><span class="en">Display and input</span></strong><br><span class="it">AMOLED 368×448, touch CST816S, IMU QMI8658.</span><span class="en">368×448 AMOLED, CST816S touch, QMI8658 IMU.</span></li>
+        <li><strong><span class="it">Memoria</span><span class="en">Memory</span></strong><br><span class="it">16 MB flash e 8 MB PSRAM OPI.</span><span class="en">16 MB flash and 8 MB OPI PSRAM.</span></li>
+        <li><strong><span class="it">Audio</span><span class="en">Audio</span></strong><br><span class="it">Codec ES8311, microfono mono 16 kHz.</span><span class="en">ES8311 codec, single 16 kHz microphone.</span></li>
+        <li><strong><span class="it">Espansione</span><span class="en">Expansion</span></strong><br><span class="it">Scheda microSD in bus 1-bit.</span><span class="en">microSD card on a 1-bit bus.</span></li>
+        <li><strong><span class="it">Accessibilità</span><span class="en">Accessibility</span></strong><br><span class="it">Notifiche vocali, TTS e risposte fisiche.</span><span class="en">Voice notifications, TTS, and physical responses.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== EXPERIENCE ===== -->
+  <section id="experience" class="wrap">
+    <div class="section-head reveal">
+      <div>
+        <h2><span class="it">Dal vetro alla rete</span><span class="en">From the glass to the network</span></h2>
       </div>
-      <div class="card">
-        <h3>🔌 <span class="it">Web UI integrata</span><span class="en">Built-in web UI</span></h3>
-        <p><span class="it">Tutto il controllo via browser: statistiche in tempo reale, gestione API, chat con l'assistente, player MP3, file manager della SD, configurazione Wi-Fi/BLE, streaming live e molto altro.</span><span class="en">Full control via browser: real-time stats, API management, chat with the assistant, MP3 player, SD file manager, Wi-Fi/BLE configuration, live streaming and much more.</span></p>
+      <p class="section-lead"><span class="it">Ogni superficie è una vista diversa della stessa esperienza: il volto, la voce, la shell locale e le API.</span><span class="en">Each surface is a different view of the same experience: the face, the voice, the local shell, and the APIs.</span></p>
+    </div>
+    <div class="process reveal">
+      <div class="process-step">
+        <div><h3><span class="it">Il robot è autonomo</span><span class="en">The robot is autonomous</span></h3><p><span class="it">All'avvio rileva display, touch, IMU, alimentazione e connettività, quindi il Brain sceglie un'espressione coerente con l'ambiente. Anche senza browser il dispositivo continua a comunicare attraverso il viso, gli atti e le notifiche.</span><span class="en">At startup it detects the display, touch, IMU, power, and connectivity, then Brain selects an expression appropriate to the environment. Even without a browser the device continues communicating through its face, acts, and notifications.</span></p></div>
+      </div>
+      <div class="process-step">
+        <div><h3><span class="it">La voce diventa conversazione</span><span class="en">Voice becomes conversation</span></h3><p><span class="it">Il task audio raccoglie il microfono, trasmette l'audio al provider configurato e riproduce la risposta. Il modello può usare strumenti esposti dal robot, così una richiesta non si limita a generare testo: può anche interrogare il dispositivo e trasformare il risultato in azione o notifica.</span><span class="en">The audio task captures the microphone, sends audio to the configured provider, and plays the reply. The model can call tools exposed by the robot, so a request does more than generate text: it can query the device and turn the result into an action or notification.</span></p></div>
+      </div>
+      <div class="process-step">
+        <div><h3><span class="it">Il browser diventa console</span><span class="en">The browser becomes a console</span></h3><p><span class="it">La web UI raggruppa stato, media, file e configurazione. Le richieste sono JSON e coprono informazioni, potenza, volume, luminosità, Wi-Fi, BLE, notifiche, assistente, file e stream. È la stessa superficie usata per la diagnostica e per le automazioni locali.</span><span class="en">The web UI groups status, media, files, and configuration. Requests use JSON and cover information, power, volume, brightness, Wi-Fi, BLE, notifications, assistant, files, and streams. It is the same surface used for diagnostics and local automation.</span></p></div>
+      </div>
+      <div class="process-step">
+        <div><h3><span class="it">Le API consentono l'automazione</span><span class="en">APIs enable automation</span></h3><p><span class="it">Ogni funzione esposta può essere usata da uno script locale. Le route permettono di aprire un'app, cambiare il volto, inviare una notifica, gestire playlist, leggere metriche e controllare la connettività senza dipendere dall'aspetto della UI.</span><span class="en">Every exposed function can be used by a local script. The routes allow an application to be opened, the face changed, a notification sent, playlists managed, metrics read, and connectivity controlled without depending on the UI's appearance.</span></p></div>
       </div>
     </div>
   </section>
 
   <!-- ===== QUICK LINKS ===== -->
   <section id="quick" class="wrap">
-    <div class="reveal">
-      <h2>Esplora il sito</h2>
-      <p class="section-lead"><span class="it">Scegli l'area da approfondire.</span><span class="en">Choose the area to explore.</span></p>
+    <div class="section-head reveal">
+      <div><h2><span class="it">Esplora il sito</span><span class="en">Explore the site</span></h2></div>
+      <p class="section-lead"><span class="it">Sette pagine, un percorso completo dal dispositivo fisico fino ai contratti HTTP.</span><span class="en">Seven pages provide a complete path from the physical device to the HTTP contracts.</span></p>
     </div>
     <div class="grid g4 reveal-stagger" style="transition-delay:.05s">
-      <a class="card" href="device.html" style="text-decoration:none;color:inherit">
-        <h3>📱 Device</h3>
-        <p class="small"><span class="it">Viso, animazioni (atti) e tutte le app del menu, con schermate reali del display 368×448.</span><span class="en">Face, animations (acts) and all menu apps, with real screenshots of the 368×448 display.</span></p>
-        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      <a class="card" href="device.html">
+        <h3>Device</h3>
+        <p class="small"><span class="it">Hardware, display, viso e tutte le 13 app con screenshot reali 368×448.</span><span class="en">Hardware, display, face, and all 13 apps with real 368×448 screenshots.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Apri</span><span class="en">Open</span></span>
       </a>
-      <a class="card" href="webpage.html" style="text-decoration:none;color:inherit">
-        <h3>🌐 Webpage</h3>
-        <p class="small"><span class="it">Ogni tab e sottotab dell'interfaccia web servita dal robot, con screenshot e descrizione.</span><span class="en">Every tab and sub-tab of the web UI served by the robot, with screenshots and descriptions.</span></p>
-        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      <a class="card" href="webpage.html">
+        <h3>Webpage</h3>
+        <p class="small"><span class="it">Tutti i tab e sottotab della console web, organizzati per area funzionale.</span><span class="en">Every tab and sub-tab of the web console, organized by functional area.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Apri</span><span class="en">Open</span></span>
       </a>
-      <a class="card" href="tech.html" style="text-decoration:none;color:inherit">
-        <h3>🧠 Tecnico</h3>
-        <p class="small"><span class="it">Architettura, loop, Brain, Face, Notifier, assistenti, Wi-Fi/risparmio e flussi.</span><span class="en">Architecture, loop, Brain, Face, Notifier, assistants, Wi-Fi/power saving and flows.</span></p>
-        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      <a class="card" href="tech.html">
+        <h3><span class="it">Tecnico</span><span class="en">Technical</span></h3>
+        <p class="small"><span class="it">Architettura, Brain, Face, Notifier, rete, assistenti e flussi con grafici interattivi.</span><span class="en">Architecture, Brain, Face, Notifier, networking, assistants, and flows with interactive diagrams.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Apri</span><span class="en">Open</span></span>
       </a>
-      <a class="card" href="api.html" style="text-decoration:none;color:inherit">
-        <h3>🔌 API</h3>
-        <p class="small"><span class="it">Tutti gli endpoint HTTP del robot, raggruppati per area, con esempi.</span><span class="en">All HTTP endpoints of the robot, grouped by area, with examples.</span></p>
-        <span class="btn sm" style="margin-top:12px"><span class="it">Vai →</span><span class="en">Go →</span></span>
+      <a class="card" href="api.html">
+        <h3>API</h3>
+        <p class="small"><span class="it">Riferimento completo dei route HTTP, con metodo, percorso e comportamento.</span><span class="en">Complete HTTP route reference with method, path, and behaviour.</span></p>
+        <span class="btn sm" style="margin-top:12px"><span class="it">Apri</span><span class="en">Open</span></span>
       </a>
     </div>
   </section>
 
-  <!-- ===== EMOJ / FEATURES TEASER ===== -->
+  <!-- ===== FEATURES ===== -->
   <section id="features" class="wrap">
     <div class="panel reveal">
-      <div class="panel-h"><span class="h-icon">✨</span><h2><span class="it">Funzionalità principali</span><span class="en">Key features</span></h2></div>
+      <div class="panel-h"><h2><span class="it">Funzionalità principali</span><span class="en">Key capabilities</span></h2></div>
       <div class="panel-b">
         <div class="kpis reveal-stagger">
           <div class="kpi accent"><span>Display</span><b>368 × 448</b></div>
           <div class="kpi ok"><span>MCU</span><b>ESP32-S3</b></div>
-          <div class="kpi"><span>Assistente</span><b>Gemini + AI</b></div>
-          <div class="kpi warn"><span>Audio</span><b>MP3 + TTS</b></div>
-          <div class="kpi accent"><span>Rete</span><b>Wi-Fi + BLE</b></div>
-          <div class="kpi ok"><span>Streaming</span><b>MJPEG + PCM</b></div>
-          <div class="kpi"><span>Emulatore</span><b>robot_emu.exe</b></div>
-          <div class="kpi accent"><span>Licenza</span><b>MIT</b></div>
+          <div class="kpi"><span><span class="it">Espressioni</span><span class="en">Expressions</span></span><b>56</b></div>
+          <div class="kpi warn"><span><span class="it">Atti</span><span class="en">Acts</span></span><b>49</b></div>
+          <div class="kpi accent"><span><span class="it">Rete</span><span class="en">Network</span></span><b>Wi-Fi + BLE</b></div>
+          <div class="kpi ok"><span><span class="it">Streaming</span><span class="en">Streaming</span></span><b>MJPEG + PCM</b></div>
+          <div class="kpi"><span><span class="it">Emulatore</span><span class="en">Emulator</span></span><b>robot_emu.exe</b></div>
+          <div class="kpi accent"><span><span class="it">Licenza</span><span class="en">License</span></span><b>MIT</b></div>
+        </div>
+        <div class="note ok" style="margin-top:18px">
+          <strong><span class="it">Privacy e perimetro:</span><span class="en">Privacy and scope:</span></strong>
+          <span class="it">La shell web e i dati di diagnostica restano sul robot e sulla rete locale. L'assistente vocale, se abilitato, può however utilizzare Gemini o un server OpenAI-compatibile configurato dall'utente. Nel sito non viene pubblicato l'indirizzo IP del dispositivo e gli screenshot applicano regole deterministiche di mascheramento.</span>
+          <span class="en">The web shell and diagnostic data remain on the robot and the local network. The voice assistant, when enabled, may use Gemini or a user-configured OpenAI-compatible server. The site never publishes the device IP, and screenshots follow deterministic masking rules.</span>
         </div>
       </div>
     </div>
@@ -139,7 +198,7 @@
     <span>
       <span class="pill">MIT</span>
       <span class="pill">ESP32-S3</span>
-      <span class="pill">no cloud</span>
+      <span class="pill">no cloud UI</span>
       <span class="pill">AMOLED 368×448</span>
     </span>
   </div>
@@ -148,10 +207,5 @@
 <script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
-<script type="module">
-  import { HeroFace } from './assets/hero-face.js';
-  const c = document.getElementById('hero-canvas');
-  if (c) { new HeroFace(c, { scale: 0.54 }).start(); }
-</script>
 </body>
 </html>

@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Device</title>
-<meta name="description" content="Tutte le schermate del dispositivo: viso, animazioni (atti) e ogni app del menu, catturate dal display 368×448. Dati sensibili mascherati.">
+<title data-i18n-title="device.title">Sparky-ESP32 — Device</title>
+<meta name="description" data-i18n-description="device.meta" content="Tutte le schermate del dispositivo: viso animato, atti e ogni app del menu catturate dal display AMOLED 368×448. Dati sensibili mascherati.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main>
+<main id="main-content">
   <section class="hero wrap reveal">
     <div>
       <h1>Device<span class="accent">-schermate</span></h1>
       <p class="lead">
-        <span class="it">Display AMOLED 368×448. Schermate reali catturate dal dispositivo e dall'emulatore (che esegue il firmware). IP, SSID e MAC sono mascherati.</span>
-        <span class="en">368×448 AMOLED display. Real screenshots captured from the device and the emulator (which runs the firmware). IP, SSID and MAC are masked.</span>
+        <span class="it">Il fisico del robot è un display AMOLED rotondo da 1,8 pollici, 368×448 pixel, con touch capacitivo e IMU. Le schermate di questa pagina non sono ricostruzioni: provengono dal dispositivo fisico o dall'emulatore che esegue il firmware reale.</span>
+        <span class="en">The robot's physical interface is a round 1.8-inch AMOLED display with 368×448 pixels, capacitive touch, and an IMU. The screens on this page are not reconstructions: they come from the physical device or from the emulator running the real firmware.</span>
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
@@ -25,53 +26,125 @@
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/device-face.png" alt="Sparky face" style="display:block;width:100%;border-radius:16px">
+        <canvas id="device-canvas" data-hero-face data-scale="0.9" role="img" aria-label="Animated Sparky robot face"></canvas>
       </div>
     </div>
   </section>
 
-  <!-- ===== APPS ===== -->
+  <!-- ===== HARDWARE ===== -->
+  <section class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Hardware & display</span><span class="en">Hardware & display</span></h2></div>
+      <p class="section-lead"><span class="it">La base è una Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 con modulo N16R8: 16 MB di flash e 8 MB di PSRAM OPI, necessari per il framebuffer, le configurazioni e i buffer audio.</span><span class="en">The base is a Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 with an N16R8 module: 16 MB of flash and 8 MB of OPI PSRAM, needed for the framebuffer, configuration, and audio buffers.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <p><span class="it">Il pannello CO5300 usa un'interfaccia QSPI a quattro linee, RGB565 a 80 MHz e un offset orizzontale di 16 pixel. Il touch CST816S condivide il bus I²C con IMU QMI8658, alimentatore AXP2101 e orologio PCF85063A. L'audio usa il codec ES8311, un solo canale microfonico mono a 16 kHz e un amplificatore controllato dal GPIO 46. La scheda microSD è collegata in modalità 1-bit.</span><span class="en">The CO5300 panel uses a four-line QSPI interface, RGB565 at 80 MHz, and a 16-pixel horizontal offset. The CST816S touch controller shares the I²C bus with the QMI8658 IMU, AXP2101 power manager, and PCF85063A RTC. Audio uses the ES8311 codec, one mono 16 kHz microphone channel, and an amplifier controlled by GPIO 46. The microSD card is connected in 1-bit mode.</span></p>
+        <p><span class="it">Il viso è la shell persistente del sistema. Disegna il framebuffer, legge il touch, mostra HUD e notifiche, gestisce l'input e ospia il launcher. Le app non possiedono il display: ricevono eventi, aggiornano il proprio stato e chiedono al face engine di disegnare. In ogni momento può essere attiva una sola app, mentre espressioni e atti restano disponibili come livello sovrapposto.</span><span class="en">The face is the system's persistent shell. It draws the framebuffer, reads touch input, shows HUDs and notifications, handles input, and hosts the launcher. Applications do not own the display: they receive events, update their state, and ask the face engine to draw. Only one application is active at a time, while expressions and acts remain available as an overlay.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Componente</span><span class="en">Component</span></th><th><span class="it">Specifica</span><span class="en">Specification</span></th></tr></thead>
+          <tbody>
+            <tr><td>MCU</td><td>ESP32-S3 dual-core, 240 MHz</td></tr>
+            <tr><td><span class="it">Memoria</span><span class="en">Memory</span></td><td>16 MB flash · 8 MB OPI PSRAM</td></tr>
+            <tr><td>Display</td><td>CO5300 AMOLED, 368×448, RGB565</td></tr>
+            <tr><td>Touch</td><td>CST816S, singolo punto, I²C 400 kHz</td></tr>
+            <tr><td>Audio</td><td>ES8311 I²S, mono 16 kHz</td></tr>
+            <tr><td><span class="it">Sensore</span><span class="en">Sensor</span></td><td>QMI8658 IMU a 6 assi</td></tr>
+            <tr><td><span class="it">Alimentazione</span><span class="en">Power</span></td><td>AXP2101 PMU + batteria LiPo</td></tr>
+            <tr><td><span class="it">Archiviazione</span><span class="en">Storage</span></td><td>microSD 1-bit</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== APPS GALLERY ===== -->
   <section id="apps" class="wrap">
-    <div class="reveal">
-      <h2><span class="it">App del dispositivo</span><span class="en">Device apps</span></h2>
-      <p class="section-lead"><span class="it">Il menu del robot contiene le app seguenti. Ciascuna è apribile dalla web UI (<code>POST /api/app/&lt;id&gt;?cmd=open</code>) e ha una schermata dedicata sul vetro.</span><span class="en">The robot menu contains the following apps. Each can be opened from the web UI (<code>POST /api/app/&lt;id&gt;?cmd=open</code>) and has a dedicated screen on the glass.</span></p>
+    <div class="section-head reveal">
+      <div><h2><span class="it">Le 13 app del dispositivo</span><span class="en">The device's 13 apps</span></h2></div>
+      <p class="section-lead"><span class="it">Il launcher è il punto di ingresso del vetro. Ogni app possiede una schermata dedicata e può essere aperta anche dall'esterno con <code>POST /api/app/<id>?action=open</code>. Le app BLE e Wi-Fi restano accessibili via API anche se sono nascoste nel launcher.</span><span class="en">The launcher is the on-glass entry point. Every app has a dedicated screen and can also be opened externally with <code>POST /api/app/<id>?action=open</code>. The BLE and Wi-Fi apps remain available through the API even though they are hidden from the launcher.</span></p>
     </div>
     <div class="gallery g4 reveal-stagger" style="transition-delay:.05s">
-      <figure class="shot reveal"><img src="img/dev-launcher.png" alt="Launcher"><figcaption><b>Launcher</b> — <span class="it">menu app; tap apre, swipe scorre.</span><span class="en">app menu; tap to open, swipe to scroll.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-music.png" alt="Musica"><figcaption><b>Musica</b> — <span class="it">player MP3 da SD.</span><span class="en">MP3 player from SD.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-gallery.png" alt="Galleria"><figcaption><b>Galleria</b> — <span class="it">foto da SD con anteprima.</span><span class="en">photos from SD with preview.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-gbc.png" alt="Game Boy"><figcaption><b>Game Boy</b> — <span class="it">emulatore GB/GBC integrato.</span><span class="en">integrated GB/GBC emulator.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-news.png" alt="News"><figcaption><b>News</b> — <span class="it">lettore feed notizie.</span><span class="en">news feed reader.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-stream.png" alt="Streaming"><figcaption><b>Streaming</b> — <span class="it">telecamere e video live.</span><span class="en">cameras and live video.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-info.png" alt="Info"><figcaption><b>Info</b> — <span class="it">sistema, rete, batteria, uptime (IP/SSID/MAC mascherati).</span><span class="en">system, network, battery, uptime (IP/SSID/MAC masked).</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-settings.png" alt="Impostazioni"><figcaption><b>Impostazioni</b> — <span class="it">volume, luminosità, suoni, PTT.</span><span class="en">volume, brightness, sounds, PTT.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-assistant.png" alt="Assistente"><figcaption><b>Assistente AI</b> — <span class="it">stato, voce, API, modello attivo.</span><span class="en">status, voice, API, active model.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-diag.png" alt="Diagnostica"><figcaption><b>Diagnostica</b> — <span class="it">verifica globale: display, tocco, microfono, codec.</span><span class="en">global check: display, touch, mic, codec.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-bruce.png" alt="Strumenti di rete"><figcaption><b>Strumenti di rete</b> — <span class="it">BLE scanner e tool di rete.</span><span class="en">BLE scanner and network tools.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-ble.png" alt="BLE"><figcaption><b>BLE Scanner</b> — <span class="it">scansione dispositivi BLE e servizi.</span><span class="en">BLE devices scan and services.</span></figcaption></figure>
-      <figure class="shot reveal"><img src="img/dev-wifi.png" alt="Wi-Fi"><figcaption><b>Wi-Fi</b> — <span class="it">reti, scansione, connessione (SSID mascherato).</span><span class="en">networks, scan, connect (SSID masked).</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-launcher.png" alt="Launcher del dispositivo"><figcaption><b>Launcher</b> — <span class="it">menu principale; il tap apre un'app, lo swipe scorre le voci.</span><span class="en">main menu; tap to open an app, swipe to scroll items.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-music.png" alt="Player musicale"><figcaption><b>Musica</b> — <span class="it">player MP3 dalla scheda SD con playlist, trasporti e volume.</span><span class="en">SD-card MP3 player with playlist, transport controls, and volume.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-gallery.png" alt="Galleria fotografica"><figcaption><b>Galleria</b> — <span class="it">immagini archiviate sulla scheda SD con anteprima e navigazione.</span><span class="en">images stored on the SD card with preview and navigation.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-gbc.png" alt="Emulatore Game Boy"><figcaption><b>Game Boy</b> — <span class="it">emulatore GB/GBC con ROM residenti sulla scheda SD.</span><span class="en">GB/GBC emulator with ROMs stored on the SD card.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-news.png" alt="Lettore di notizie"><figcaption><b>News</b> — <span class="it">lettore RSS/Atom con titoli, fonti e selezione dei feed.</span><span class="en">RSS/Atom reader with headlines, sources, and feed selection.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-stream.png" alt="Streaming video"><figcaption><b>Streaming</b> — <span class="it"> telecamere MJPEG e video dal vivo sul display.</span><span class="en">MJPEG cameras and live video on the display.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-info.png" alt="Informazioni di sistema"><figcaption><b>Info</b> — <span class="it">stato del sistema, rete, batteria, uptime e sensori; IP mascherato.</span><span class="en">system status, network, battery, uptime, and sensors; IP masked.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-settings.png" alt="Impostazioni del dispositivo"><figcaption><b>Impostazioni</b> — <span class="it">volume, luminosità, suoni, push-to-talk e risparmio energetico.</span><span class="en">volume, brightness, sounds, push-to-talk, and power saving.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-assistant.png" alt="Assistente AI"><figcaption><b>Assistente AI</b> — <span class="it">stato della sessione, profilo attivo e configurazione della voce.</span><span class="en">session status, active profile, and voice configuration.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-diag.png" alt="Diagnostica globale"><figcaption><b>Diagnostica</b> — <span class="it">verifica coordinata di display, touch, microfono e codec audio.</span><span class="en">coordinated check of display, touch, microphone, and audio codec.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-bruce.png" alt="Strumenti di rete"><figcaption><b>Strumenti di rete</b> — <span class="it">utility per scansione, diagnostica e gestione delle reti locali.</span><span class="en">utilities for scanning, diagnostics, and local-network management.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-ble.png" alt="Scanner BLE"><figcaption><b>BLE Scanner</b> — <span class="it">scansione dei dispositivi BLE vicini e dei servizi GATT.</span><span class="en">scan of nearby BLE devices and their GATT services.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-wifi.png" alt="Configurazione Wi-Fi"><figcaption><b>Wi-Fi</b> — <span class="it">reti disponibili, connessione e profili salvati; SSID mascherato.</span><span class="en">available networks, connection, and saved profiles; SSID masked.</span></figcaption></figure>
     </div>
     <div class="note warn reveal" style="margin-top:20px">
-      <strong><span class="it">Nota:</span><span class="en">Note:</span></strong>
-      <span class="it">Le app <b>BLE Scanner</b> e <b>Wi-Fi</b> sono nascoste dal launcher ma apribili via API. <b>Info</b> mostra IP e SSID reali sul dispositivo: i valori sono stati oscurati nelle immagini pubblicate.</span>
-      <span class="en">The <b>BLE Scanner</b> and <b>Wi-Fi</b> apps are hidden from the launcher but openable via API. <b>Info</b> shows real IP and SSID on the device: values are masked in the published images.</span>
+      <strong><span class="it">Mascheramento dei dati sensibili:</span><span class="en">Sensitive-data masking:</span></strong>
+      <span class="it">Le schermate reali possono mostrare indirizzo IP, SSID e identificatori di rete. Prima della pubblicazione questi valori vengono resi illeggibili. Nel sito non viene inserito alcun link all'indirizzo del robot e non viene pubblicato l'IP reale in formato navigabile.</span>
+      <span class="en">Real screens may show an IP address, SSID, and network identifiers. These values are made unreadable before publication. The site never links to the robot address and never publishes the real IP in clickable form.</span>
+    </div>
+  </section>
+
+  <!-- ===== INTERACTION ===== -->
+  <section id="interaction" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Come si usa il vetro</span><span class="en">How the glass is used</span></h2></div>
+      <p class="section-lead"><span class="it">Il comportamento combina input fisici, reazioni autonome e controllo remoto.</span><span class="en">The experience combines physical input, autonomous reactions, and remote control.</span></p>
+    </div>
+    <div class="callout-grid reveal">
+      <article class="callout">
+        <h3><span class="it">Touch e IMU</span><span class="en">Touch and IMU</span></h3>
+        <p><span class="it">Il tocco muove lo sguardo, le carezze cambiano il mood e il movimento del sensore può generare reazioni di sorpresa, confusione o vertigine. A display spento, una pressione prolungata di circa 500 ms riattiva il pannello.</span><span class="en">Touch moves the gaze, petting changes mood, and IMU movement can trigger surprise, confusion, or dizziness reactions. With the display off, a hold of about 500 ms wakes the panel.</span></p>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Autonomia</span><span class="en">Autonomy</span></h3>
+        <p><span class="it">Il Brain considera tempo, rumore, temperatura, socialità e noia. In assenza di attività può alternare espressioni, mostrare informazioni, eseguire atti o addormentarsi; di notte e dopo un periodo da solo preferisce il riposo.</span><span class="en">Brain considers time, noise, temperature, social interaction, and boredom. When left alone it may alternate expressions, show information, perform acts, or fall asleep; at night and after a long solitary period it prefers rest.</span></p>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Controllo remoto</span><span class="en">Remote control</span></h3>
+        <p><span class="it">Le API possono aprire un'app, inviare input, cambiare espressione, leggere il framebuffer BMP e riprodurre audio. Il sito documenta questi comandi senza includere l'indirizzo del dispositivo.</span><span class="en">The APIs can open an app, inject input, change expression, read the BMP framebuffer, and play audio. This site documents those commands without including the device address.</span></p>
+      </article>
     </div>
   </section>
 
   <!-- ===== FACE & ANIMATIONS ===== -->
-  <section id="face" class="wrap">
+  <section id="face-section" class="wrap">
     <div class="panel reveal">
-      <div class="panel-h"><span class="h-icon">🎭</span><h2><span class="it">Viso e animazioni</span><span class="en">Face and animations</span></h2></div>
+      <div class="panel-h"><h2><span class="it">Viso, espressioni e atti</span><span class="en">Face, expressions, and acts</span></h2></div>
       <div class="panel-b">
-        <p class="small" style="color:var(--muted);margin-bottom:16px">
-          <span class="it">Il viso animato sul display AMOLED, con espressioni cicliche e atti. Catturato dall'emulatore che esegue il firmware.</span>
-          <span class="en">The animated face on the AMOLED display, with cyclic expressions and acts. Captured from the emulator running the firmware.</span>
-        </p>
-        <div class="grid g2">
-          <figure class="shot reveal"><img src="img/device-face.png" alt="viso"><figcaption><b>robot_emu.exe</b> — <span class="it">viso animato 368×448 dall'emulatore del firmware.</span><span class="en">animated face 368×448 from the firmware emulator.</span></figcaption></figure>
-          <figure class="shot reveal"><img src="img/device-board.webp" alt="board"><figcaption><b>Schema / board</b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8 con pinout completo.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8 with full pinout.</span></figcaption></figure>
+        <div class="prose-grid">
+          <div class="prose">
+            <p><span class="it">Il catalogo comprende <b>56 espressioni</b> distribuite in sette gruppi emotivi e <b>49 atti</b> a durata definita. Le espressioni sono nodi di un grafo: la transizione tra due stati può seguire il percorso più breve, animando le tabelle di rendering dello schermo. Gli atti sono invece funzioni temporizzate che partono da una faccia di base e terminano tornando al mood corrente.</span><span class="en">The catalogue contains <b>56 expressions</b> grouped into seven mood families and <b>49 acts</b> with defined durations. Expressions are nodes in a graph: a transition may follow the shortest path, animating the screen's rendering tables. Acts are timed functions that start from a base face and finish by returning to the current mood.</span></p>
+            <p><span class="it">Il rendering usa un framebuffer in PSRAM e aggiorna il pannello a fasce di righe dirty. Il risultato è un comportamento adatto a un AMOLED: gli elementi realmente illuminati consumano energia, mentre il nero resta praticamente spento. La sincronizzazione audio/video usa un canale half-duplex: il microfono viene sospeso mentre l'altoparlante riproduce.</span><span class="en">Rendering uses a PSRAM framebuffer and pushes the panel in dirty-row bands. The result suits an AMOLED: genuinely lit pixels consume power, while black remains effectively off. Audio/video synchronisation is half-duplex: the microphone is suspended while the speaker plays.</span></p>
+          </div>
+          <ul class="feature-list">
+            <li><strong><span class="it">56 espressioni</span><span class="en">56 expressions</span></strong><br><span class="it">calma, gioia, tristezza, ira, sorpresa, sonno e stati corporei.</span><span class="en">calm, happy, sad, angry, surprised, sleep, and body states.</span></li>
+            <li><strong><span class="it">49 atti</span><span class="en">49 acts</span></strong><br><span class="it">Say, Listen, Wait, gesture e animazioni brevi.</span><span class="en">Say, Listen, Wait, gestures, and short animations.</span></li>
+            <li><strong><span class="it">Grafo delle espressioni</span><span class="en">Expression graph</span></strong><br><span class="it">transizioni con durata ed easing definiti.</span><span class="en">transitions with defined duration and easing.</span></li>
+            <li><strong><span class="it">Sguardo reattivo</span><span class="en">Reactive gaze</span></strong><br><span class="it">segue il tocco e la direzione del suono.</span><span class="en">follows touch and sound direction.</span></li>
+          </ul>
+        </div>
+        <div class="grid g2" style="margin-top:18px">
+          <figure class="shot"><img src="img/device-board.webp" alt="Schema della board ESP32-S3"><figcaption><b><span class="it">Schema board</span><span class="en">Board layout</span></b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8 con connettori e componenti principali.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8 with connectors and primary components.</span></figcaption></figure>
+          <figure class="shot"><img src="img/board-details.webp" alt="Dettaglio del pinout"><figcaption><b><span class="it">Dettagli pinout</span><span class="en">Pinout details</span></b> — <span class="it">mappatura GPIO per display, touch, IMU, audio, alimentazione e pulsanti.</span><span class="en">GPIO mapping for display, touch, IMU, audio, power, and buttons.</span></figcaption></figure>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- ===== CAPTURE ===== -->
+  <section id="capture" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Come vengono prodotte le schermate</span><span class="en">How the screenshots are produced</span></h2></div>
+      <p class="section-lead"><span class="it">La procedura è automatizzata e riproducibile, con un passaggio obbligatorio di revisione.</span><span class="en">The procedure is automated and repeatable, with a mandatory review step.</span></p>
+    </div>
+    <div class="process reveal">
+      <div class="process-step"><div><h3><span class="it">Apertura dell'app</span><span class="en">Open the app</span></h3><p><span class="it">Lo script invia <code>POST /api/app/<id>?action=open</code> al dispositivo e attende che il framebuffer si aggiorni.</span><span class="en">The script sends <code>POST /api/app/<id>?action=open</code> to the device and waits for the framebuffer to update.</span></p></div></div>
+      <div class="process-step"><div><h3><span class="it">Acquisizione del frame</span><span class="en">Capture the frame</span></h3><p><span class="it"><code>GET /api/screen.bmp</code> restituisce il framebuffer RGB565 alla risoluzione 368×448.</span><span class="en"><code>GET /api/screen.bmp</code> returns the 368×448 RGB565 framebuffer.</span></p></div></div>
+      <div class="process-step"><div><h3><span class="it">Conversione e revisione</span><span class="en">Convert and review</span></h3><p><span class="it">Il BMP viene convertito in PNG, quindi IP, SSID e MAC vengono verificati e mascherati prima della revisione.</span><span class="en">The BMP is converted to PNG, then IP, SSID, and MAC values are checked and masked before review.</span></p></div></div>
     </div>
   </section>
 </main>
@@ -79,7 +152,7 @@
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
   </div>
 </footer>
 

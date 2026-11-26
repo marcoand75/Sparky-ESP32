@@ -3,174 +3,437 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Tecnico</title>
-<meta name="description" content="Architettura, loop, Brain, Face, Notifier, gestione assistenti, Wi-Fi/risparmio, API e flussi del robot Sparky-ESP32.">
+<title data-i18n-title="tech.title">Sparky-ESP32 — Architettura</title>
+<meta name="description" data-i18n-description="tech.meta" content="Architettura interna, loop principale, Brain, Face engine, Notifier, app lifecycle, rete, alimentazione e limiti noti del firmware Sparky-ESP32.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main>
+<main id="main-content">
   <section class="hero wrap reveal">
     <div>
       <h1><span class="it">Come funziona</span><span class="en">How it works</span></h1>
       <p class="lead">
-        <span class="it">Architettura modulare, logica del Brain, rendering del viso, sistema di notifiche interattive e gestione degli assistenti intelligenti.</span>
-        <span class="en">Modular architecture, Brain logic, face rendering, interactive notification system and intelligent assistant management.</span>
+        <span class="it">Il firmware gira interamente su ESP32-S3. Questa pagina segue il percorso reale dei dati: sensori, Brain, Face engine, Notifier, apps, rete, voce e alimentazione.</span>
+        <span class="en">The firmware runs entirely on the ESP32-S3. This page follows the real path of the data: sensors, Brain, face engine, Notifier, apps, network, voice, and power.</span>
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
-        <a class="btn ghost" href="device.html"><span data-i18n="nav.device">Device</span></a>
+        <a class="btn ghost" href="api.html"><span class="it">API</span><span class="en">API</span></a>
       </div>
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/web-brain.png" alt="Brain tab" style="display:block;width:100%;border-radius:16px">
+        <img src="img/web-brain.png" alt="Schermata Brain della web UI" style="display:block;width:100%;border-radius:16px">
       </div>
     </div>
   </section>
 
-  <!-- Architettura -->
-  <div class="wrap">
-    <div class="panel reveal" id="arch">
-      <div class="panel-h"><span class="h-icon">🏗️</span><h2><span class="it">Architettura</span><span class="en">Architecture</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Tutto gira su un <b>ESP32-S3</b>. Il <b>firmware</b> è il prodotto; la <b>web UI</b> è un telecomando servito dal robot. I moduli principali comunicano tramite oggetti globali e code.</span><span class="en">Everything runs on an <b>ESP32-S3</b>. The <b>firmware</b> is the product; the <b>web UI</b> is a remote control served by the robot. Main modules communicate via global objects and queues.</span></p>
-        <div class="mermaid-wrap"><pre class="mermaid">flowchart LR
-  SEN[Sensori: touch, IMU, mic] --> BR[Brain]
-  BR --> FA[Face: atti/viso]
-  BR --> NO[Notifier]
-  NO --> AU[Audio/TTS]
-  WEB[WebServer/API] &lt;--&gt; BR
-  WEB &lt;--&gt; NO
-  NO --&gt; NV[(NVS/SD)]
-  CFG[Settings/Config] --&gt; NV</pre></div>
-        <figure class="shot" style="margin-top:14px"><img src="img/board-details.webp" alt="pinout"><figcaption><b>Hardware</b> — <span class="it">pinout e dettagli della board ESP32-S3-Touch-AMOLED-1.8.</span><span class="en">pinout and details of the ESP32-S3-Touch-AMOLED-1.8 board.</span></figcaption></figure>
+  <!-- ===== ARCHITECTURE ===== -->
+  <section id="arch" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Architettura dei sottosistemi</span><span class="en">Subsystem architecture</span></h2></div>
+      <p class="section-lead"><span class="it">Il viso è la shell: possiede framebuffer, input, launcher, HUD e servizio voce. Le app sono ospiti e in ogni momento può essercene una sola attiva.</span><span class="en">The face is the shell: it owns the framebuffer, input, launcher, HUD, and voice service. Apps are guests and only one can be active at a time.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">flowchart TB
+  subgraph INPUT["Input layer"]
+    TOUCH["Touch CST816S"]
+    IMU["IMU QMI8658"]
+    MIC["Microphone ES8311"]
+    BUTTON["Side buttons"]
+  end
+
+  subgraph CORE["Core"]
+    BRAIN["Brain<br/>states, mood, autonomy"]
+    FACE["Face engine<br/>expressions, acts, framebuffer"]
+    NOTIFIER["Notifier<br/>queue, priority, interaction"]
+  end
+
+  subgraph APPS["Apps"]
+    REG["AppRegistry<br/>13 apps"]
+    ACTIVE["Active app<br/>onOpen, onUpdate, onDraw, onKey, onClose"]
+  end
+
+  subgraph PLATFORM["Platform"]
+    NET["Net<br/>Wi-Fi and BLE"]
+    WEB["WebService<br/>113 routes, web UI"]
+    VOICE["Talk and GeminiLive<br/>voice session"]
+  end
+
+  TOUCH --> BRAIN
+  IMU --> BRAIN
+  MIC --> VOICE
+  BUTTON --> BRAIN
+  BRAIN --> FACE
+  BRAIN --> NOTIFIER
+  REG --> ACTIVE
+  ACTIVE --> FACE
+  ACTIVE --> NOTIFIER
+  NET --> BRAIN
+  WEB --> ACTIVE
+  WEB --> NOTIFIER
+  VOICE --> NOTIFIER
+  VOICE --> FACE</pre>
+    </div>
+    <div class="callout-grid reveal" style="margin-top:18px">
+      <article class="callout">
+        <h3><span class="it">Un solo app attiva</span><span class="en">One active app</span></h3>
+        <p><span class="it">Il registro contiene 13 app. L'<code>AppRegistry</code> ne mantiene una sola in primo piano; aprire un'altra app chiude la precedente attraverso <code>onClose</code>. Espressioni e atti restano disponibili come livello sovrapposto.</span><span class="en">The registry holds 13 apps. The <code>AppRegistry</code> keeps a single one in front; opening another closes the previous one through <code>onClose</code>. Expressions and acts remain available as an overlay.</span></p>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Framebuffer in PSRAM</span><span class="en">Framebuffer in PSRAM</span></h3>
+        <p><span class="it">Il canvas occupa circa 322 KB e viene inviato al pannello a fasce di righe dirty da 24 px, senza diff XOR. È la scelta che rende sostenibile il refresh del display OLED.</span><span class="en">The canvas takes about 322 KB and is pushed to the panel in dirty bands of 24 px, without XOR diffing. That choice keeps the OLED refresh sustainable.</span></p>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Configurazione su SD</span><span class="en">Configuration on SD</span></h3>
+        <p><span class="it">Quattro file JSON — <code>system</code>, <code>wifi</code>, <code>feeds</code>, <code>streams</code> — costituiscono la configurazione corrente. NVS conserva solo lo stato di migrazione.</span><span class="en">Four JSON files — <code>system</code>, <code>wifi</code>, <code>feeds</code>, <code>streams</code> — make up the current configuration. NVS keeps only migration state.</span></p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== LOOP ===== -->
+  <section id="loop" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Il loop principale</span><span class="en">The main loop</span></h2></div>
+      <p class="section-lead"><span class="it">L'ordine dei passaggi è fissato nel sorgente: ogni frame legge la rete, aggiorna le app, disegna il viso e valuta l'autonomia.</span><span class="en">The order of the steps is fixed in the source: every frame reads the network, updates the apps, draws the face, and evaluates autonomy.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">flowchart TB
+  READ["Read sensors<br/>and network"]
+  DECIDE["Brain decides<br/>state and mood"]
+  QUEUE["Notifier queue<br/>and playback"]
+  APPDRAW["Active app<br/>updates and draws"]
+  DRAW["Face draws<br/>the framebuffer"]
+  VOICE["Talk and voice<br/>session update"]
+  READ --> DECIDE --> QUEUE --> APPDRAW --> DRAW --> VOICE --> READ</pre>
+    </div>
+    <div class="table-wrap reveal" style="margin-top:18px">
+      <table>
+        <thead><tr><th><span class="it">Passo</span><span class="en">Step</span></th><th><span class="it">Cosa accade</span><span class="en">What happens</span></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">01</td><td><span class="it"><code>Net::poll</code> — stato della connessione e coda delle reti da provare.</span><span class="en"><code>Net::poll</code> — connection state and the queue of networks to try.</span></td></tr>
+          <tr><td class="mono">02</td><td><span class="it"><code>Ble::poll</code> — radio BLE, quando è attiva.</span><span class="en"><code>Ble::poll</code> — BLE radio, when enabled.</span></td></tr>
+          <tr><td class="mono">03</td><td><span class="it">Avvio del server web, una sola volta, appena la rete è connessa.</span><span class="en">Web server start, once, as soon as the network is connected.</span></td></tr>
+          <tr><td class="mono">04</td><td><span class="it">Riproduzione audio: musica, clip WAV e stream.</span><span class="en">Audio playback: music, WAV clips, and streams.</span></td></tr>
+          <tr><td class="mono">05</td><td><span class="it">Coda del Notifier: messaggio corrente e coda in attesa.</span><span class="en">Notifier queue: current message and pending queue.</span></td></tr>
+          <tr><td class="mono">06</td><td><span class="it">App attiva: <code>onUpdate</code> e <code>onDraw</code>.</span><span class="en">Active app: <code>onUpdate</code> and <code>onDraw</code>.</span></td></tr>
+          <tr><td class="mono">07</td><td><span class="it">Face engine e Brain: espressione, atto, mood e decisione di stato.</span><span class="en">Face engine and Brain: expression, act, mood, and state decision.</span></td></tr>
+          <tr><td class="mono">08</td><td><span class="it">Push dello stato verso la web UI e i task in ascolto.</span><span class="en">Push of the state to the web UI and to listening tasks.</span></td></tr>
+          <tr><td class="mono">09</td><td><span class="it"><code>Talk::update</code>: sessione vocale, push-to-talk e sintesi.</span><span class="en"><code>Talk::update</code>: voice session, push-to-talk, and synthesis.</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="rows reveal" style="margin-top:18px">
+      <div class="row"><span class="r-label"><b><span class="it">Stack del task loop</span><span class="en">Loop task stack</span></b> <small><span class="it">Override di <code>getArduinoLoopTaskStackSize()</code>; la voce in <code>platformio.ini</code> è inerte.</span><span class="en">Override of <code>getArduinoLoopTaskStackSize()</code>; the <code>platformio.ini</code> entry is inert.</span></small></span><span class="r-value mono">16 KB</span></div>
+      <div class="row"><span class="r-label"><b><span class="it">Framebuffer</span><span class="en">Framebuffer</span></b> <small><span class="it">Allocato in PSRAM, tile da 24 px, push a righe dirty.</span><span class="en">Allocated in PSRAM, 24 px tiles, pushed in dirty rows.</span></small></span><span class="r-value mono">322 KB</span></div>
+      <div class="row"><span class="r-label"><b><span class="it">Polling del server web</span><span class="en">Web server poll</span></b> <small><span class="it">Non blocca il loop oltre la soglia.</span><span class="en">Does not block the loop beyond the threshold.</span></small></span><span class="r-value mono">≥ 10 ms</span></div>
+      <div class="row"><span class="r-label"><b><span class="it">Task del Notifier</span><span class="en">Notifier task</span></b> <small><span class="it">Attivato da task notification, non da polling.</span><span class="en">Woken by task notification, not by polling.</span></small></span><span class="r-value mono">8 KB</span></div>
+      <div class="row"><span class="r-label"><b><span class="it">Task di trasporto voce</span><span class="en">Voice transport task</span></b> <small><span class="it">Creato su richiesta e liberato quando inattivo.</span><span class="en">Created on demand and released when idle.</span></small></span><span class="r-value mono">24 KB</span></div>
+    </div>
+  </section>
+
+  <!-- ===== BRAIN ===== -->
+  <section id="brain" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Brain: stati, sentimenti e temporizzazioni</span><span class="en">Brain: states, feelings, and timings</span></h2></div>
+      <p class="section-lead"><span class="it">Ogni cambio di stato passa da <code>enter()</code>, così le regole di transizione restano centralizzate e verificabili.</span><span class="en">Every state change goes through <code>enter()</code>, so transition rules stay centralised and verifiable.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">stateDiagram-v2
+  direction LR
+  [*] --> sleeping
+  sleeping --> waking : wake button, motion, held touch
+  waking --> awake : sensors ready
+  awake --> reacting : touch, noise, wake word, tilt
+  reacting --> awake : reaction done
+  awake --> dozing : idle timeout, boredom, night, alone
+  dozing --> awake : stimulus
+  dozing --> sleeping : yawn
+  awake --> show : info requested
+  show --> awake : done
+  awake --> info : status requested
+  info --> awake : done
+  awake --> manual : external command
+  manual --> awake : released</pre>
+    </div>
+    <div class="prose-grid reveal" style="margin-top:18px">
+      <div class="prose">
+        <p><span class="it">Gli otto stati sono <code>SLEEPING</code>, <code>WAKING</code>, <code>AWAKE</code>, <code>REACTING</code>, <code>DOZING</code>, <code>SHOW</code>, <code>INFO</code> e <code>MANUAL</code>. Due sentimenti lenti regolano il carattere: <code>social</code> cresce con il tocco e le carezze e decresce lentamente, <code>annoy</code> cresce con il rumore e decresce più in fretta. Il mood applica isteresi: la rabbia richiede un livello elevato di fastidio, la tristezza arriva dopo un lungo periodo da soli, la felicità richiede socialità consolidata.</span><span class="en">The eight states are <code>SLEEPING</code>, <code>WAKING</code>, <code>AWAKE</code>, <code>REACTING</code>, <code>DOZING</code>, <code>SHOW</code>, <code>INFO</code>, and <code>MANUAL</code>. Two slow feelings shape the character: <code>social</code> grows with taps and petting and decays slowly, <code>annoy</code> grows with noise and decays faster. Mood applies hysteresis: anger needs a high annoyance level, sadness arrives after a long solitary period, happiness needs established sociality.</span></p>
+        <p><span class="it">Gli eventi del sensore entrano nel Brain come stimoli: il rumore produce una scala sorpresa–ira, la parola di attivazione rende il robot attento, l'inclinazione e la scossa dell'IMU generano confusione o vertigine, il tocco fa seguire il dito con gli occhi e la carezza produce amore; quattro carezze consecutive attivano l'atto Heartbeat.</span><span class="en">Sensor events enter the Brain as stimuli: noise produces a surprise-to-anger ladder, the wake word makes the robot attentive, IMU tilt and shake generate confusion or dizziness, touch makes the eyes follow the finger and petting produces love; four consecutive strokes trigger the Heartbeat act.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Regola</span><span class="en">Rule</span></th><th><span class="it">Valore</span><span class="en">Value</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="it">Buio e immobilità</span><span class="en">Dark and still</span></td><td class="mono">8 s → dozing</td></tr>
+            <tr><td><span class="it">Pausa di attività</span><span class="en">Idle</span></td><td class="mono">5–13 s · 35 % atto</td></tr>
+            <tr><td><span class="it">Nessuna interazione</span><span class="en">No interaction</span></td><td class="mono">2 min → noia</td></tr>
+            <tr><td><span class="it">Solo da lungo</span><span class="en">Long solitude</span></td><td class="mono">10 min → triste</td></tr>
+            <tr><td><span class="it">Notte</span><span class="en">Night</span></td><td class="mono">23:00–07:00 + 3 min</td></tr>
+            <tr><td><span class="it">Temperatura</span><span class="en">Temperature</span></td><td class="mono">ogni 45 s · ≥31 °C / ≤12 °C</td></tr>
+            <tr><td><span class="it">Pausa diurna</span><span class="en">Daytime nap</span></td><td class="mono">45 min da solo</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
-  </div>
-
-  <!-- Loop -->
-  <div class="wrap">
-    <div class="panel reveal" id="loop">
-      <div class="panel-h"><span class="h-icon">⏱️</span><h2><span class="it">Loop &amp; timing</span><span class="en">Loop &amp; timing</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Il <code>loop()</code> esegue a ogni frame (15–30 fps): legge i sensori, aggiorna il Brain, disegna il viso, esegue il Notifier, gestisce la rete e il risparmio. I task pesanti (chat LLM, TTS, audio) girano in task separati per non bloccare il vetro.</span><span class="en"><code>loop()</code> runs every frame (15–30 fps): read sensors, update the Brain, draw the face, run the Notifier, handle network and power saving. Heavy tasks (LLM chat, TTS, audio) run in separate tasks so the glass never blocks.</span></p>
-      </div>
+    <div class="note reveal" style="margin-top:18px">
+      <strong><span class="it">Ora di sistema:</span><span class="en">System time:</span></strong>
+      <span class="it">Una volta connesso, il robot sincronizza l'ora con SNTP usando il fuso <code>CET-1CEST</code> e la copia una sola volta nel RTC PCF85063A. Da quel momento l'orologio resta valido anche senza rete.</span>
+      <span class="en">Once connected, the robot syncs the time over SNTP using the <code>CET-1CEST</code> zone and copies it once into the PCF85063A RTC. From then on the clock stays valid even without a network.</span>
     </div>
-  </div>
+  </section>
 
-  <!-- Brain -->
-  <div class="wrap">
-    <div class="panel reveal" id="brain">
-      <div class="panel-h"><span class="h-icon">🧠</span><h2><span class="it">Brain</span><span class="en">Brain</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Il Brain decide <b>cosa fa</b> il robot: stati (AWAKE, IDLE, SLEEP…), <b>mood</b> che cambia con tempo/compagnia/stimoli, <b>autonomia</b> (esplora, guarda, si annoia) e la scelta dell'<b>atto</b> (animazione) da far eseguire al Face. Riceve i gesti (tap, stroking, swipe, hold) e li interpreta.</span><span class="en">The Brain decides <b>what</b> the robot does: states (AWAKE, IDLE, SLEEP…), <b>mood</b> that changes with time/company/stimuli, <b>autonomy</b> (explore, look, get bored) and the <b>act</b> (animation) the Face plays. It receives gestures (tap, stroking, swipe, hold) and interprets them.</span></p>
-        <div class="mermaid-wrap"><pre class="mermaid">stateDiagram-v2
-  [*] --&gt; AWAKE
-  AWAKE --&gt; IDLE: no stimoli
-  IDLE --&gt; AWAKE: tap/suono
-  IDLE --&gt; SLEEP: timeout
-  SLEEP --&gt; AWAKE: wake</pre></div>
-      </div>
+  <!-- ===== FACE ===== -->
+  <section id="face" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Face engine: espressioni, atti, transizioni</span><span class="en">Face engine: expressions, acts, transitions</span></h2></div>
+      <p class="section-lead"><span class="it">Le espressioni sono nodi di un grafo; gli atti sono funzioni a tempo che partono da una faccia di base.</span><span class="en">Expressions are nodes in a graph; acts are timed functions that start from a base face.</span></p>
     </div>
-  </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">flowchart TB
+  CUR["Current expression"]
+  TARGET["Target expression"]
+  GRAPH["ExpressionGraph<br/>shortest path"]
+  PLAN["Transition plan<br/>duration and easing"]
+  RENDER["FaceEngine render<br/>face units and framebuffer"]
+  BASE["Base face"]
+  ACT["Act timeline<br/>Say, Listen, Wait, gestures"]
+  RETURN["Return to base face"]
 
-  <!-- Face -->
-  <div class="wrap">
-    <div class="panel reveal" id="face">
-      <div class="panel-h"><span class="h-icon">😊</span><h2><span class="it">Face &amp; atti</span><span class="en">Face &amp; acts</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Il Face disegna sul display 368×448 con un canvas a punti (font 5×7). Gli <b>atti</b> sono animazioni (espressioni, reazioni) con durata; il <b>Say</b> mostra il fumetto con effetto macchina da scrivere e, se interattivo, i pulsanti ✓/✗.</span><span class="en">The Face draws on the 368×448 display with a dot canvas (5×7 font). <b>Acts</b> are animations (expressions, reactions) with a duration; <b>Say</b> shows the balloon with a typewriter effect and, if interactive, the ✓/✗ buttons.</span></p>
-        <div class="grid g2" style="margin-top:10px">
-          <div class="card"><h3>Espressioni</h3><p class="small">Catalogo occhi, bocca, colori, wobble, blink. Selezionate da mood e contesto.</p></div>
-          <div class="card"><h3>Atti</h3><p class="small">Animazioni con durata: espressioni e reazioni sul vetro.</p></div>
-        </div>
-      </div>
+  CUR --> GRAPH
+  TARGET --> GRAPH
+  GRAPH --> PLAN --> RENDER
+  BASE --> ACT --> RETURN --> RENDER</pre>
     </div>
-  </div>
+    <div class="callout-grid reveal" style="margin-top:18px">
+      <article class="callout">
+        <h3><span class="it">56 espressioni</span><span class="en">56 expressions</span></h3>
+        <p><span class="it">Sette gruppi emotivi: calma 14, gioia 15, tristezza 8, ira 6, paura e sorpresa 7, sonno 4, stati corporei 2.</span><span class="en">Seven mood families: calm 14, happy 15, sad 8, angry 6, fear and surprise 7, sleep 4, body states 2.</span></p>
+      </article>
+      <article class="callout">
+        <h3><span class="it">49 atti</span><span class="en">49 acts</span></h3>
+        <p><span class="it">Ogni atto ha una durata e una maschera di mood. <code>Say</code> dura 3,4 s, <code>Listen</code> e <code>Wait</code> durano 60 s. Il fumetto accetta fino a 512 caratteri, 24 per riga e 24 righe.</span><span class="en">Every act has a duration and a mood mask. <code>Say</code> lasts 3.4 s, <code>Listen</code> and <code>Wait</code> last 60 s. The balloon accepts up to 512 characters, 24 per line and 24 lines.</span></p>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Occhi e voce</span><span class="en">Eyes and voice</span></h3>
+        <p><span class="it">Lo sguardo segue il tocco e la direzione del suono. Il microfono è half-duplex: viene sospeso mentre l'altoparlante riproduce, per evitare il feedback.</span><span class="en">The gaze follows touch and sound direction. The microphone is half-duplex: it is suspended while the speaker plays, to avoid feedback.</span></p>
+      </article>
+    </div>
+  </section>
 
-  <!-- Notifier -->
-  <div class="wrap">
-    <div class="panel reveal" id="notifier">
-      <div class="panel-h"><span class="h-icon">💬</span><h2><span class="it">Notifier</span><span class="en">Notifier</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Il Notifier accoda messaggi (testo + TTS/audio) e li mostra sul vetro con il fumetto. Supporta <b>categorie</b> e <b>priorità</b>, un <b>anti-flood</b> per i messaggi di sistema, e messaggi <b>interattivi</b> sì/no: il balloon resta finché l'utente non tocca ✓/✗ (o scade), e la risposta è disponibile via API per far proseguire un'azione. Le <b>iterazioni proattive</b> inseriscono messaggi con frequenza e persona configurabili, senza interrompere.</span><span class="en">The Notifier queues messages (text + TTS/audio) and shows them on the glass with the balloon. It supports <b>categories</b> and <b>priority</b>, an <b>anti-flood</b> for system messages, and <b>interactive</b> yes/no messages: the balloon stays until the user taps ✓/✗ (or it expires), and the answer is available via API to continue an action. <b>Proactive iterations</b> enqueue messages with configurable frequency and persona, never interrupting.</span></p>
-        <div class="mermaid-wrap"><pre class="mermaid">sequenceDiagram
-  participant U as Utente
-  participant R as Robot
+  <!-- ===== NOTIFIER ===== -->
+  <section id="notifier" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Notifier: coda, priorità, interazione</span><span class="en">Notifier: queue, priority, interaction</span></h2></div>
+      <p class="section-lead"><span class="it">Quattro slot in PSRAM, messaggi con priorità e audio WAV; le notifiche interattive restano in attesa di una risposta.</span><span class="en">Four slots in PSRAM, messages with priority and WAV audio; interactive notifications wait for an answer.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">sequenceDiagram
+  participant C as Client
+  participant W as WebService
   participant N as Notifier
-  U--&gt;N: POST /api/notify {text, interactive:true, tts:true}
-  N--&gt;R: fumetto + voce (✓/✗)
-  U--&gt;R: tap ✓/✗
-  R--&gt;N: respond(true/false)
-  N--&gt;U: GET /api/notify → response</pre></div>
+  participant F as Face
+  participant U as User
+
+  C->>W: POST /api/notify with priority and interactive
+  W->>N: enqueue into slot
+  N->>F: show balloon and play WAV or TTS
+  F->>U: display message and optional voice
+  U->>F: tap yes or no
+  F->>N: respond true or false
+  N-->>W: state with response
+  W-->>C: GET /api/notify returns response</pre>
+    </div>
+    <div class="prose-grid reveal" style="margin-top:18px">
+      <div class="prose">
+        <p><span class="it">I quattro slot vivono in PSRAM con fallback su heap. Il testo è limitato a 512 caratteri, il nome del file a 48, l'URL a 96 e il base64 a 2048. L'audio deve essere WAV: non esiste transcodifica al volo, e un formato diverso viene rifiutato esplicitamente. Un messaggio ad alta prioritetà salta in cima alla coda pendente.</span><span class="en">The four slots live in PSRAM with a heap fallback. Text is limited to 512 characters, file names to 48, URLs to 96, and base64 to 2048. Audio must be WAV: there is no on-the-fly transcoding, and a different format is explicitly refused. A high-priority message jumps to the head of the pending queue.</span></p>
+        <p><span class="it">Un messaggio interattivo mostra i due simboli di scelta e attende trenta secondi: senza risposta si ritira come «nessuna risposta». I messaggi di sistema sono filtrati per categoria con un anti-flood di venti secondi; quelli dell'utente non subiscono lo stesso filtro.</span><span class="en">An interactive message shows the two choice symbols and waits thirty seconds: without an answer it retires as “no answer”. System messages are filtered by category with a twenty-second anti-flood; user messages do not go through the same filter.</span></p>
+      </div>
+      <ul class="feature-list">
+        <li><strong><span class="it">Slot</span><span class="en">Slots</span></strong><br><span class="it">4 in PSRAM, con fallback su heap.</span><span class="en">4 in PSRAM, with a heap fallback.</span></li>
+        <li><strong><span class="it">Task</span><span class="en">Task</span></strong><br><span class="it">8 KB, svegliato da task notification.</span><span class="en">8 KB, woken by task notification.</span></li>
+        <li><strong><span class="it">Interazione</span><span class="en">Interaction</span></strong><br><span class="it">sì/no con attesa di 30 s.</span><span class="en">yes/no with a 30 s hold.</span></li>
+        <li><strong><span class="it">Anti-flood</span><span class="en">Anti-flood</span></strong><br><span class="it">20 s per categoria di sistema.</span><span class="en">20 s per system category.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== APPS ===== -->
+  <section id="apps" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Ciclo di vita delle app</span><span class="en">Application lifecycle</span></h2></div>
+      <p class="section-lead"><span class="it">Il launcher non possiede il display: possiede la scelta dell'app. Ogni app riceve eventi e restituisce solo il proprio stato.</span><span class="en">The launcher does not own the display: it owns the choice of app. Each app receives events and only returns its own state.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">flowchart LR
+  IDLE["No active app"]
+  OPEN["open"]
+  RUN["onUpdate and onDraw"]
+  KEY["onKey"]
+  CLOSE["onClose"]
+  BACK["Launcher"]
+
+  IDLE --> OPEN --> RUN
+  RUN --> KEY --> RUN
+  RUN --> CLOSE --> BACK
+  BACK --> OPEN</pre>
+    </div>
+    <div class="note reveal" style="margin-top:18px">
+      <strong><span class="it">Controllo remoto coerente:</span><span class="en">Consistent remote control:</span></strong>
+      <span class="it">Quando un comando arriva per un'app che non è in primo piano, l'API la apre prima di inoltrare l'input: in questo modo il web non può lasciare il vetro su una schermata che il vetro stesso non potrebbe raggiungere.</span>
+      <span class="en">When a command arrives for an app that is not in front, the API opens it before forwarding the input: this way the web cannot leave the glass on a screen the glass itself could not reach.</span>
+    </div>
+  </section>
+
+  <!-- ===== NETWORK ===== -->
+  <section id="network" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Rete: connessione, retry, servizio web</span><span class="en">Network: connection, retry, web service</span></h2></div>
+      <p class="section-lead"><span class="it">La connessione non è mai terminale: dopo un fallimento il badge mostra l'errore ma il retry continua ogni cinque minuti.</span><span class="en">The connection is never terminal: after a failure the badge shows the error but the retry keeps going every five minutes.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">stateDiagram-v2
+  direction LR
+  [*] --> idle
+  idle --> scanning : scan for saved networks
+  scanning --> connecting : best network chosen
+  connecting --> connected : joined
+  connecting --> failed : join timeout
+  failed --> connecting : retry with backoff
+  connected --> idle : link lost
+  connected --> connected : keepalive</pre>
+    </div>
+    <div class="prose-grid reveal" style="margin-top:18px">
+      <div class="prose">
+        <p><span class="it">Il timeout di connessione è di otto secondi e il backoff separa i tentativi di 1,5, 3, 6, 12, 30, 60, 120 e 300 secondi. Con più di una rete salvata, due join falliti passano alla successiva e il ciclo si chiude. Dopo otto tentativi lo stato visualizzato diventa «failed», ma il tentativo periodico continua: il robot non resta mai escluso dalla rete in modo definitivo.</span><span class="en">The join timeout is eight seconds and the backoff spaces attempts by 1.5, 3, 6, 12, 30, 60, 120, and 300 seconds. With more than one saved network, two failed joins move to the next and the cycle wraps. After eight attempts the displayed state becomes “failed”, but the periodic attempt continues: the robot is never permanently excluded from the network.</span></p>
+        <p><span class="it">Il server web viene avviato solo quando la rete è connessa e il robot non è in modalità BLE-only. Le richieste JSON sono servite una alla volta e la connessione viene chiusa alla fine di ogni risposta.</span><span class="en">The web server starts only when the network is connected and the robot is not in BLE-only mode. JSON requests are served one at a time and the connection is closed at the end of each response.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Parametro</span><span class="en">Parameter</span></th><th><span class="it">Valore</span><span class="en">Value</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="it">Timeout di join</span><span class="en">Join timeout</span></td><td class="mono">8 s</td></tr>
+            <tr><td><span class="it">Backoff</span><span class="en">Backoff</span></td><td class="mono">1.5 → 300 s</td></tr>
+            <tr><td><span class="it">Tentativi prima del badge</span><span class="en">Attempts before the badge</span></td><td class="mono">8</td></tr>
+            <tr><td><span class="it">Retry periodico</span><span class="en">Periodic retry</span></td><td class="mono">5 min</td></tr>
+            <tr><td><span class="it">Client simultanei</span><span class="en">Simultaneous clients</span></td><td class="mono">1</td></tr>
+            <tr><td><span class="it">Keep-alive</span><span class="en">Keep-alive</span></td><td class="mono">Connection close</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- Assistants -->
-  <div class="wrap">
-    <div class="panel reveal" id="assistants">
-      <div class="panel-h"><span class="h-icon">🤖</span><h2><span class="it">Gestione assistenti</span><span class="en">Assistant management</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Due modalità <b>esclusive</b>: <b>Gemini</b> (integrato, basta la chiave) oppure <b>profili alternativi</b> (server OpenAI-compatibile). In modalità alternativi, ogni profilo ha <b>Attivo</b> e <b>priorità</b>: il robot prova il primo disponibile, poi il secondo, ecc.; se nessuno lo è → <b>fail</b>. La disponibilità è verificata con un <b>TCP connect rapido (300 ms) in cache 12 s</b>, eseguito nei task di chat/TTS per non rallentare il vetro.</span><span class="en">Two <b>exclusive</b> modes: <b>Gemini</b> (built-in, just the key) or <b>alternative profiles</b> (OpenAI-compatible server). In alternatives mode each profile has <b>Enabled</b> and <b>priority</b>: the robot tries the first available, then the second, and so on; if none is available → <b>fail</b>. Availability is checked with a <b>fast TCP connect (300 ms) cached 12 s</b>, run in the chat/TTS tasks so the glass is never slowed.</span></p>
-        <div class="mermaid-wrap"><pre class="mermaid">flowchart TD
-  A[Modalità?] --Gemini--> G[Usa Gemini]
-  A --Alternativi--> L[Profili attivi per priorità]
-  L --> C{disponibile? probe 300ms cache 12s}
-  C --sì--> U[Usa quel profilo]
-  C --no--> L
-  C --nessuno--> X[Fail]</pre></div>
+  <!-- ===== POWER ===== -->
+  <section id="power" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Display e risparmio energetico</span><span class="en">Display and power saving</span></h2></div>
+      <p class="section-lead"><span class="it">Tre livelli di display, tre vie di risveglio. La radio Wi-Fi può essere spenta con il display, ma mai durante una conversazione o una riproduzione.</span><span class="en">Three display levels, three wake paths. The Wi-Fi radio may be switched off with the display, but never during a conversation or a playback.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">flowchart TB
+  ON["ON<br/>full brightness"]
+  DIM["DIM<br/>80 MHz CPU, brightness 0.45"]
+  OFF["OFF<br/>display off and sleep in"]
+  WAKE["Wake path<br/>side button, IMU motion, 500 ms held touch"]
+  HOLD["Short tap<br/>no effect"]
+  KEEP["Radio policy<br/>off with the screen, never during conversation"]
+
+  ON -->|idle timeout| DIM
+  DIM -->|longer timeout| OFF
+  OFF -->|wake event| WAKE
+  WAKE --> ON
+  HOLD -->|no change| OFF
+  ON --> KEEP
+  KEEP --> ON</pre>
+    </div>
+    <div class="note reveal" style="margin-top:18px">
+      <strong><span class="it">Precisazione sul tocco:</span><span class="en">Touch clarification:</span></strong>
+      <span class="it">Con il display spento, una pressione breve non riaccende nulla: serve una pressione prolungata di circa 500 ms, che viene assorbita per evitare un doppio evento al risveglio. Questo comportamento è verificato nella matrice di test del firmware.</span>
+      <span class="en">With the display off, a short press wakes nothing: a hold of about 500 ms is required, and that hold is swallowed to avoid a double event after waking. This behaviour is verified in the firmware test matrix.</span>
+    </div>
+  </section>
+
+  <!-- ===== VOICE ===== -->
+  <section id="voice" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Voce e assistenti</span><span class="en">Voice and assistants</span></h2></div>
+      <p class="section-lead"><span class="it">Due percorsi distinti: la sessione vocale live e la catena REST per il push-to-talk.</span><span class="en">Two distinct paths: the live voice session and the REST chain used by push-to-talk.</span></p>
+    </div>
+    <div class="mermaid-wrap reveal">
+<pre class="mermaid">flowchart TB
+  INPUT["Microphone 16 kHz mono"]
+  LIVE["Live session<br/>Gemini over WSS"]
+  REST["Push to talk<br/>REST chain STT, LLM, TTS"]
+  TOOLS["Face tools<br/>set_face, play_act, look, show_text"]
+  OUT["Speech 24 kHz<br/>plus face reaction"]
+
+  INPUT --> LIVE --> TOOLS --> OUT
+  INPUT --> REST --> OUT</pre>
+    </div>
+    <div class="prose-grid reveal" style="margin-top:18px">
+      <div class="prose">
+        <p><span class="it">La sessione live trasmette audio PCM a 16 kHz e riceve la risposta a 24 kHz su una WebSocket sicura; il trasporto usa un task da 24 KB creato su richiesta e liberato quando la sessione si chiude. Il prompt di sistema chiede risposte in inglese e mette a disposizione quattro strumenti per pilotare il viso. Il push-to-talk non usa la sessione live: chiama un'unica rotta REST che esegue sintesi vocale, modello linguistico e sintesi in sequenza; un tocco durante la riproduzione interrompe audio e fumetto.</span><span class="en">The live session sends 16 kHz PCM audio and receives the reply at 24 kHz over a secure WebSocket; the transport uses a 24 KB task created on demand and released when the session closes. The system prompt asks for English replies and exposes four tools to drive the face. Push-to-talk does not use the live session: it calls a single REST route that runs speech recognition, language model, and speech synthesis in sequence; a tap during playback cancels the audio and the balloon.</span></p>
+        <p><span class="it">La chat testuale <code>/api/chat</code> gira in un task dedicato e risponde in italiano: la differenza di lingua è voluta nel codice e va tenuta presente quando si confrontano le due interfacce.</span><span class="en">The text chat <code>/api/chat</code> runs in its own task and answers in Italian: the language difference is intentional in the code and must be kept in mind when comparing the two interfaces.</span></p>
+      </div>
+      <div class="note warn">
+        <strong><span class="it">Stato verificato:</span><span class="en">Verified status:</span></strong>
+        <span class="it">I modelli Gemini registrati nel firmware hanno restituito codice 403 durante le verifiche: l'ostacolo è la chiave o l'account, non il firmware. Per questo il sito non promette una voce live funzionante e la parola di attivazione è descritta come predisposta ma senza modello installato.</span>
+        <span class="en">The Gemini models recorded in the firmware returned 403 during verification: the obstacle is the key or the account, not the firmware. This is why the site does not promise a working live voice, and why the wake word is described as prepared but without a flashed model.</span>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- Power -->
-  <div class="wrap">
-    <div class="panel reveal" id="power">
-      <div class="panel-h"><span class="h-icon">🔋</span><h2><span class="it">Wi-Fi &amp; risparmio</span><span class="en">Wi-Fi &amp; power saving</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">A schermo spento, dopo un timeout configurabile, la radio Wi-Fi si spegne (risparmio). Al risveglio (tasto/tocco/movimento) la radio torna e il robot si <b>riconnette</b> automaticamente (scan/retry). Il <b>modem sleep</b> e la <b>CPU a 80 MHz</b> riducono i consumi. La logica evita di ri-spegnere la radio nel frame di risveglio.</span><span class="en">When the screen is off, after a configurable timeout the Wi-Fi radio turns off (saving). On wake (button/touch/motion) the radio returns and the robot <b>reconnects</b> automatically (scan/retry). <b>Modem sleep</b> and <b>80 MHz CPU</b> cut consumption. The logic avoids re-disabling the radio on the wake frame.</span></p>
-        <div class="mermaid-wrap"><pre class="mermaid">flowchart TD
-  A[Schermo acceso] --spento?--> B{timeout?}
-  B --no--> A
-  B --sì--> D[radio off]
-  D --risveglio--> F[radio on + join]
-  F --> G[CONNECTED]</pre></div>
-      </div>
+  <!-- ===== BUILD ===== -->
+  <section id="build" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Build, memoria e aggiornamenti</span><span class="en">Build, memory, and updates</span></h2></div>
+      <p class="section-lead"><span class="it">La configurazione di build è parte dell'architettura: determina quanto spazio resta e quali funzioni sono disponibili.</span><span class="en">The build configuration is part of the architecture: it determines how much space is left and which features are available.</span></p>
     </div>
-  </div>
-
-  <!-- Flows -->
-  <div class="wrap">
-    <div class="panel reveal" id="flows">
-      <div class="panel-h"><span class="h-icon">🔄</span><h2><span class="it">Flussi</span><span class="en">Flows</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Chat testuale, notifica interattiva e selezione profilo in sintesi.</span><span class="en">Text chat, interactive notification and profile selection at a glance.</span></p>
-        <div class="mermaid-wrap"><pre class="mermaid">sequenceDiagram
-  participant U as Utente
-  participant W as Web
-  participant R as Robot
-  U--&gt;W: invia testo
-  W--&gt;R: POST /api/chat
-  R--&gt;R: profilo attivo (priorità/disponibilità)
-  R--&gt;W: risposta
-  W--&gt;U: mostra</pre></div>
-      </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th><span class="it">Voce</span><span class="en">Item</span></th><th><span class="it">Valore</span><span class="en">Value</span></th><th><span class="it">Nota</span><span class="en">Note</span></th></tr></thead>
+        <tbody>
+          <tr><td><span class="it">Ambiente</span><span class="en">Environment</span></td><td class="mono">sparky_amoled</td><td><span class="it">Board <code>waveshare_esp32_s3_touch_amoled_18</code>.</span><span class="en">Board <code>waveshare_esp32_s3_touch_amoled_18</code>.</span></td></tr>
+          <tr><td><span class="it">Piattaforma</span><span class="en">Platform</span></td><td class="mono">espressif32@8.0.0</td><td><span class="it">Arduino framework 4.30312.261024, Xtensa 14.2.0.</span><span class="en">Arduino framework 4.30312.261024, Xtensa 14.2.0.</span></td></tr>
+          <tr><td><span class="it">Partizioni</span><span class="en">Partitions</span></td><td class="mono">app0 6 MB · single slot</td><td><span class="it">Nessun OTA possibile con questo layout.</span><span class="en">No OTA is possible with this layout.</span></td></tr>
+          <tr><td><span class="it">RAM</span><span class="en">RAM</span></td><td class="mono">47.2 % · 154 736 B</td><td><span class="it">Rilevazione del 20 novembre 2026.</span><span class="en">Reading from 20 November 2026.</span></td></tr>
+          <tr><td><span class="it">Flash</span><span class="en">Flash</span></td><td class="mono">42.7 % · 2 688 458 B</td><td><span class="it">Su una partizione applicativa di 6 291 456 B.</span><span class="en">On a 6 291 456 B application partition.</span></td></tr>
+          <tr><td><span class="it">Funzioni attive</span><span class="en">Enabled features</span></td><td class="mono">MUSIC, GALLERY, NEWS, STREAM, GAMEBOY</td><td><span class="it">Oltre a BRUCE_APPS e al flag WAKE_WORD, predisposto ma senza modello.</span><span class="en">Plus BRUCE_APPS and the WAKE_WORD flag, prepared but without a model.</span></td></tr>
+        </tbody>
+      </table>
     </div>
-  </div>
+  </section>
 
-  <div class="wrap" style="margin-bottom:40px">
-    <a class="btn" href="index.html"><span data-i18n="nav.device">← Device</span></a>
-    <a class="btn ghost" href="api.html">API completa →</a>
-  </div>
+  <!-- ===== LIMITS ===== -->
+  <section id="limits" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Limiti noti</span><span class="en">Known limits</span></h2></div>
+      <p class="section-lead"><span class="it">Vincoli reali della board, documentati per non confondere le aspettative con le capacità effettive.</span><span class="en">Real board constraints, documented so expectations are not confused with actual capability.</span></p>
+    </div>
+    <ul class="feature-list reveal">
+      <li><strong><span class="it">Memoria contigua</span><span class="en">Contiguous memory</span></strong><br><span class="it">TLS richiede circa 30 KB contigui; il download delle news circa 30 KB; la radio BLE richiede 90 KB liberi e 32 KB contigui. In modalità BLE-only lo spazio interno non basta e il web non è disponibile.</span><span class="en">TLS needs about 30 KB contiguous; news fetching about 30 KB; the BLE radio needs 90 KB free and 32 KB contiguous. In BLE-only mode internal memory is not enough and the web is unavailable.</span></li>
+      <li><strong><span class="it">Aggiornamenti OTA</span><span class="en">OTA updates</span></strong><br><span class="it">La partizione <code>app0</code> è unica: l'aggiornamento richiede un flash fisico con il cavo, non un aggiornamento wireless.</span><span class="en">The <code>app0</code> partition is unique: updating requires a physical cable flash, not a wireless update.</span></li>
+      <li><strong><span class="it">Accesso alla SD</span><span class="en">SD access</span></strong><br><span class="it">Non esiste un mutex unico sulla scheda: le operazioni concorrenti su file possono entrare in conflitto.</span><span class="en">There is no single SD mutex: concurrent file operations can conflict.</span></li>
+      <li><strong><span class="it">Streaming</span><span class="en">Streaming</span></strong><br><span class="it">Il flusso accetta solo MJPEG multipart: uno snapshot JPEG singolo non produce fotogrammi.</span><span class="en">The stream accepts multipart MJPEG only: a single JPEG snapshot yields no frames.</span></li>
+      <li><strong><span class="it">Parola di attivazione</span><span class="en">Wake word</span></strong><br><span class="it">Il flag di compilazione è attivo ma il modello non è installato: la funzione rifiuta l'avvio.</span><span class="en">The compile flag is active but the model is not installed: the feature refuses to start.</span></li>
+      <li><strong><span class="it">Emulatore</span><span class="en">Emulator</span></strong><br><span class="it">Non è stata verificata una build host completa: fino a quel momento resta una piattaforma di sviluppo del viso e del Brain.</span><span class="en">No complete host build has been verified: until then it remains a development platform for the face and the Brain.</span></li>
+    </ul>
+  </section>
+
+  <section class="wrap" style="margin-bottom:40px">
+    <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
+    <a class="btn ghost" href="api.html"><span class="it">API completa</span><span class="en">Complete API</span></a>
+  </section>
 </main>
 
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">113 route</span></span>
   </div>
 </footer>
 
@@ -179,8 +442,43 @@
 <script src="assets/site.js" type="module"></script>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
-  mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'strict' });
-  document.querySelectorAll('pre.mermaid').forEach((el) => { el.style.display = 'block'; });
+
+  const blocks = Array.from(document.querySelectorAll('pre.mermaid'));
+  blocks.forEach((block) => {
+    block.dataset.source = block.textContent.trim();
+  });
+
+  async function renderDiagrams() {
+    const theme = document.documentElement.dataset.theme === 'light' ? 'default' : 'dark';
+    mermaid.initialize({
+      startOnLoad: false,
+      theme,
+      securityLevel: 'strict',
+      fontFamily: 'Inter, system-ui, sans-serif',
+      flowchart: { curve: 'basis', htmlLabels: true },
+      sequence: { useMaxWidth: true },
+    });
+
+    for (const block of blocks) {
+      block.removeAttribute('data-processed');
+      block.innerHTML = block.dataset.source;
+    }
+
+    try {
+      await mermaid.run({ nodes: blocks });
+    } catch (error) {
+      console.error('mermaid render failed', error);
+      for (const block of blocks) {
+        if (!block.querySelector('svg')) {
+          block.classList.add('mermaid-error');
+          block.textContent = block.dataset.source;
+        }
+      }
+    }
+  }
+
+  await renderDiagrams();
+  document.addEventListener('sparky:themechange', renderDiagrams);
 </script>
 </body>
 </html>

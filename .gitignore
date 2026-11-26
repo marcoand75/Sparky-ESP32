@@ -63,6 +63,9 @@ Thumbs.db
 # screenshot e analisi del framebuffer (generati)
 tools/out/
 
+# screenshot di revisione del sito (artefatti locali della revisione)
+site-review/
+
 # --- Emulator desktop (build artifacts) ---
 *.o
 sparky-amoled/emulator/robot_emu.exe

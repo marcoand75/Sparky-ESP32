@@ -3,100 +3,133 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Webpage</title>
-<meta name="description" content="Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.">
+<title data-i18n-title="webpage.title">Sparky-ESP32 — Webpage</title>
+<meta name="description" data-i18n-description="webpage.meta" content="Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main>
+<main id="main-content">
   <section class="hero wrap reveal">
     <div>
       <h1>Webpage<span class="accent">-UI</span></h1>
       <p class="lead">
-        <span class="it">Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.</span>
-        <span class="en">Every tab and sub-tab of the web UI served by the robot, with real screenshots and function description.</span>
+        <span class="it">La console web è servita direttamente dal robot. Racchiude monitoraggio, configurazione, media, file e controllo remoto in un'unica interfaccia pensata per la rete locale.</span>
+        <span class="en">The web console is served directly by the robot. It combines monitoring, configuration, media, files, and remote control in one interface designed for the local network.</span>
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
-        <a class="btn ghost" href="api.html">API completa</a>
+        <a class="btn ghost" href="api.html"><span class="it">API completa</span><span class="en">Complete API</span></a>
       </div>
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/web-info.png" alt="web UI" style="display:block;width:100%;border-radius:16px">
+        <img src="img/web-info.png" alt="Schermata Info della web UI">
       </div>
     </div>
   </section>
 
-  <p class="section-lead wrap reveal"><span class="it">L'interfaccia web è organizzata per aree: <b>Dispositivo</b>, <b>Robot</b>, <b>Media</b> e <b>Sistema</b>. I dati sensibili (IP, SSID, MAC) sono mascherati in ogni screenshot.</span><span class="en">The web UI is organized by areas: <b>Device</b>, <b>Robot</b>, <b>Media</b> and <b>System</b>. Sensitive data (IP, SSID, MAC) is masked in every screenshot.</span></p>
+  <!-- ===== OVERVIEW ===== -->
+  <section class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Una console organizzata per funzione</span><span class="en">A console organised by function</span></h2></div>
+      <p class="section-lead"><span class="it">Undici tab visibili sono organizzati in quattro aree; tre tab fungono da host e raccolgono sottosezioni che condividono lo stesso contesto.</span><span class="en">Eleven visible tabs are organised into four areas; three tabs act as hosts for subsections that share the same context.</span></p>
+    </div>
+    <div class="callout-grid reveal">
+      <article class="callout"><h3><span class="it">Dispositivo</span><span class="en">Device</span></h3><p><span class="it">Info, statistiche e impostazioni: uptime, memoria, RSSI, alimentazione, display, voce, notifiche, connettività e risparmio.</span><span class="en">Info, statistics, and settings: uptime, memory, RSSI, power, display, voice, notifications, connectivity, and power saving.</span></p></article>
+      <article class="callout"><h3>Robot</h3><p><span class="it">Brain, chat, profilo assistente, code di notifica e feed RSS/Atom.</span><span class="en">Brain, chat, assistant profile, notification queues, and RSS/Atom feeds.</span></p></article>
+      <article class="callout"><h3>Media</h3><p><span class="it">Musica, audio caricati, telecamere MJPEG, video live e controllo remoto.</span><span class="en">Music, uploaded audio, MJPEG cameras, live video, and remote control.</span></p></article>
+      <article class="callout"><h3>Sistema</h3><p><span class="it">File manager della SD, informazioni del firmware e catalogo API.</span><span class="en">SD file manager, firmware information, and API catalogue.</span></p></article>
+      <article class="callout"><h3><span class="it">Rail compatta</span><span class="en">Compact rail</span></h3><p><span class="it">La barra laterale a icone mantiene accessibili tutti i tab anche su schermi stretti.</span><span class="en">The icon rail keeps every tab reachable even on narrow screens.</span></p></article>
+      <article class="callout"><h3><span class="it">Tre host</span><span class="en">Three hosts</span></h3><p><span class="it">Media = MP3 + strumenti, Conversazione = chat + assistente + notifiche, Streaming = telecamere + live + controllo.</span><span class="en">Media = MP3 + tools, Conversation = chat + assistant + notifications, Streaming = cameras + live + control.</span></p></article>
+    </div>
+  </section>
+
+  <!-- ===== DATA FLOW ===== -->
+  <section id="runtime" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Come dialoga il browser</span><span class="en">How the browser talks to the robot</span></h2></div>
+      <p class="section-lead"><span class="it">La UI usa richieste HTTP locali; non è una paginastatica ospitata su un servizio esterno.</span><span class="en">The UI uses local HTTP requests; it is not a static page hosted by an external service.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <p><span class="it">Quando il robot è connesso al Wi-Fi e non si trova in modalità BLE-only, il server web diventa disponibile. Le richieste JSON sono gestite una alla volta e la connessione viene chiusa al termine; i pannelli di stato usano il polling per raccogliere metriche, uptime, memoria e livelli. Le azioni, invece, scrivono lo stato del dispositivo e restituiscono un risultato JSON.</span><span class="en">When the robot is connected to Wi-Fi and is not in BLE-only mode, the web server becomes available. JSON requests are handled one at a time and the connection is closed when complete; status panels use polling to collect metrics, uptime, memory, and levels. Actions instead write device state and return a JSON result.</span></p>
+        <p><span class="it">Gli asset della web UI sono compilati nel firmware e serviti senza cache. La pagina <code>/control</code> offre una vista ridotta del vetro e mappa i comandi; la pagina <code>/faces</code> reindirizza alla sezione Brain. Il renderer del viso nel browser è una porta del firmware: le dimensioni e gli stati mostrati provengono dal dispositivo e non vengono inventati localmente.</span><span class="en">The web UI assets are compiled into the firmware and served without caching. The <code>/control</code> page provides a reduced view of the glass and maps commands; the <code>/faces</code> page redirects to the Brain section. The browser face renderer is a port of the firmware: the dimensions and states it shows come from the device and are not invented locally.</span></p>
+        <p><span class="it">Un POST con corpo JSON può richiedere tempo perché il dispositivo deve acquisire il body, eseguire l'operazione e formulare la risposta. Per script frequenti è quindi preferibile usare parametri di query quando il route li supporta. Gli errori applicativi seguono il formato <code>{"ok": false, "error": "…"}</code>.</span><span class="en">A POST with a JSON body can take time because the device must acquire the body, run the operation, and compose the response. For frequent scripts, query parameters are preferable when a route supports them. Application errors follow the <code>{"ok": false, "error": "…"}</code> shape.</span></p>
+      </div>
+      <ul class="feature-list">
+        <li><strong><span class="it">Ambito</span><span class="en">Scope</span></strong><br><span class="it">Wi-Fi disponibile, modalità BLE-only esclusa.</span><span class="en">Wi-Fi available, BLE-only mode excluded.</span></li>
+        <li><strong><span class="it">Trasporto</span><span class="en">Transport</span></strong><br><span class="it">HTTP/JSON, una richiesta client per volta.</span><span class="en">HTTP/JSON, one client request at a time.</span></li>
+        <li><strong><span class="it">Aggiornamento</span><span class="en">Refresh</span></strong><br><span class="it">Polling per stato, azioni per il controllo.</span><span class="en">Polling for status, actions for control.</span></li>
+        <li><strong><span class="it">Assets</span><span class="en">Assets</span></strong><br><span class="it">Compilati nel firmware, serviti senza cache.</span><span class="en">Compiled into firmware and served without cache.</span></li>
+      </ul>
+    </div>
+  </section>
 
   <!-- Dispositivo -->
   <section class="wrap">
-    <div class="area reveal">
-      <h3><span class="it">Dispositivo</span><span class="en">Device</span></h3>
-      <div class="gallery g3 reveal-stagger">
-        <figure class="shot reveal"><img src="img/web-info.png" alt="Info"><figcaption><b>Info</b> — <span class="it">dispositivo: uptime, heap, RSSI, IP, SD, IMU, ora.</span><span class="en">device: uptime, heap, RSSI, IP, SD, IMU, time.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-statistiche.png" alt="Statistiche"><figcaption><b>Statistiche</b> — <span class="it">sommario metriche, dettagli top, eventi recenti.</span><span class="en">metrics summary, top details, recent events.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-brain.png" alt="Brain"><figcaption><b>Brain</b> — <span class="it">stati, mood, atti e rete delle espressioni.</span><span class="en">states, mood, acts and expression graph.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-impostazioni-interfaccia.png" alt="Interfaccia"><figcaption><b>Impostazioni · Interfaccia</b> — <span class="it">tema, lingua web, luminosità.</span><span class="en">settings · interface: theme, web language, brightness.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-impostazioni-voce.png" alt="Voce"><figcaption><b>Impostazioni · Voce</b> — <span class="it">volume, PTT, TTS.</span><span class="en">settings · voice: volume, PTT, TTS.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-impostazioni-risparmio.png" alt="Risparmio"><figcaption><b>Impostazioni · Risparmio</b> — <span class="it">idle dim, spegnimento schermo, Wi-Fi off.</span><span class="en">settings · power saving: idle dim, screen off, Wi-Fi off.</span></figcaption></figure>
-      </div>
+    <div class="area reveal"><h3><span class="it">Dispositivo</span><span class="en">Device</span></h3><p class="small muted"><span class="it">Monitoraggio dello stato hardware, configurazione di sistema e parametri del display.</span><span class="en">Hardware-status monitoring, system configuration, and display parameters.</span></p></div>
+    <div class="gallery g3 reveal-stagger">
+      <figure class="shot"><img src="img/web-info.png" alt="Tab Info"><figcaption><b>Info</b> — <span class="it">uptime, heap, RSSI, IP, SD, IMU, ora locale e lingue.</span><span class="en">uptime, heap, RSSI, IP, SD, IMU, local time, and languages.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-statistiche.png" alt="Tab Statistiche"><figcaption><b><span class="it">Statistiche</span><span class="en">Statistics</span></b> — <span class="it">serie temporali, eventi principali ed esportazione CSV.</span><span class="en">time series, top events, and CSV export.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-brain.png" alt="Tab Brain"><figcaption><b>Brain</b> — <span class="it">stati, mood corrente e grafo delle espressioni.</span><span class="en">states, current mood, and expression graph.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" alt="Impostazioni interfaccia"><figcaption><b><span class="it">Impostazioni · Interfaccia</span><span class="en">Settings · Interface</span></b> — <span class="it">tema, lingua e luminosità dello schermo.</span><span class="en">theme, language, and screen brightness.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-voce.png" alt="Impostazioni voce"><figcaption><b><span class="it">Impostazioni · Voce</span><span class="en">Settings · Voice</span></b> — <span class="it">volume, soglia push-to-talk e profili vocali.</span><span class="en">volume, push-to-talk threshold, and voice profiles.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-risparmio.png" alt="Impostazioni risparmio"><figcaption><b><span class="it">Impostazioni · Risparmio</span><span class="en">Settings · Power saving</span></b> — <span class="it">dim automatico, timeout display e radio Wi-Fi.</span><span class="en">automatic dimming, display timeout, and Wi-Fi radio.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-notifiche.png" alt="Impostazioni notifiche"><figcaption><b><span class="it">Impostazioni · Notifiche</span><span class="en">Settings · Notifications</span></b> — <span class="it">categorie, priorità e protezione anti-flood.</span><span class="en">categories, priorities, and anti-flood protection.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-connettivita.png" alt="Impostazioni connettività"><figcaption><b><span class="it">Impostazioni · Connettività</span><span class="en">Settings · Connectivity</span></b> — <span class="it">reti salvate, scansione e modalità offline.</span><span class="en">saved networks, scanning, and offline mode.</span></figcaption></figure>
     </div>
   </section>
 
   <!-- Robot -->
   <section class="wrap">
-    <div class="area reveal">
-      <h3><span class="it">Robot</span><span class="en">Robot</span></h3>
-      <div class="gallery g3 reveal-stagger">
-        <figure class="shot reveal"><img src="img/web-conversazione-chat.png" alt="Chat"><figcaption><b>Conversazione · Chat</b> — <span class="it">chat con l'assistente attivo.</span><span class="en">conversation · chat with active assistant.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-conversazione-assistente.png" alt="Assistente"><figcaption><b>Conversazione · Assistente</b> — <span class="it">configurazione Gemini / profili alternativi.</span><span class="en">conversation · assistant: Gemini / alternative profiles.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-conversazione-notifiche.png" alt="Notifiche"><figcaption><b>Conversazione · Notifiche</b> — <span class="it">fumetto, TTS, risposte sì/no.</span><span class="en">conversation · notifications: balloon, TTS, yes/no answers.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-news.png" alt="News"><figcaption><b>News</b> — <span class="it">lettore feed notizie (sorgenti RSS/Atom).</span><span class="en">news: RSS/Atom feed reader.</span></figcaption></figure>
-      </div>
+    <div class="area reveal"><h3>Robot</h3><p class="small muted"><span class="it">Chat con l'assistente, configurazione dei modelli e gestione delle notifiche interattive.</span><span class="en">Assistant chat, model configuration, and interactive-notification management.</span></p></div>
+    <div class="gallery g3 reveal-stagger">
+      <figure class="shot"><img src="img/web-conversazione-chat.png" alt="Tab Chat"><figcaption><b>Chat</b> — <span class="it">conversazione testuale con l'assistente attivo e stato dell'operazione.</span><span class="en">text conversation with the active assistant and operation status.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-assistente.png" alt="Tab Assistente"><figcaption><b><span class="it">Assistente</span><span class="en">Assistant</span></b> — <span class="it">profilo Gemini o server OpenAI-compatibile, chiave e modello.</span><span class="en">Gemini profile or OpenAI-compatible server, key, and model.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-notifiche.png" alt="Tab Notifiche"><figcaption><b><span class="it">Notifiche</span><span class="en">Notifications</span></b> — <span class="it">fumetto corrente, coda messaggi e risposte sì/no in sospeso.</span><span class="en">current balloon, message queue, and pending yes/no responses.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-news.png" alt="Tab News"><figcaption><b>News</b> — <span class="it">feed RSS/Atom configurabili con titoli e fonte.</span><span class="en">configurable RSS/Atom feeds with headlines and sources.</span></figcaption></figure>
     </div>
   </section>
 
   <!-- Media -->
   <section class="wrap">
-    <div class="area reveal">
-      <h3><span class="it">Media</span><span class="en">Media</span></h3>
-      <div class="gallery g3 reveal-stagger">
-        <figure class="shot reveal"><img src="img/web-media-mp3.png" alt="MP3"><figcaption><b>Media · MP3</b> — <span class="it">player MP3 da SD (play/stop, volume).</span><span class="en">media · MP3: MP3 player from SD (play/stop, volume).</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-media-audio.png" alt="Audio"><figcaption><b>Media · Audio</b> — <span class="it">clip audio caricate e riproduzione.</span><span class="en">media · audio: uploaded audio clips and playback.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-streaming-telecamere.png" alt="Telecamere"><figcaption><b>Streaming · Telecamere</b> — <span class="it">stream MJPEG delle telecamere.</span><span class="en">streaming · cameras: MJPEG camera streams.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-streaming-video-live.png" alt="Video Live"><figcaption><b>Streaming · Video Live</b> — <span class="it">video live in diretta.</span><span class="en">streaming · live video.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-streaming-controllo.png" alt="Controllo"><figcaption><b>Streaming · Controllo</b> — <span class="it">controllo remoto del vetro (tasti e tap).</span><span class="en">streaming · control: remote control of the glass (keys and taps).</span></figcaption></figure>
-      </div>
+    <div class="area reveal"><h3>Media</h3><p class="small muted"><span class="it">Musica e audio dalla SD, telecamere MJPEG, video live e comandi a distanza.</span><span class="en">SD music and audio, MJPEG cameras, live video, and remote commands.</span></p></div>
+    <div class="gallery g3 reveal-stagger">
+      <figure class="shot"><img src="img/web-media-mp3.png" alt="Tab MP3"><figcaption><b>MP3</b> — <span class="it">playlist dalla SD con play, stop e volume.</span><span class="en">SD playlist with play, stop, and volume.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-media-audio.png" alt="Tab Audio"><figcaption><b>Audio</b> — <span class="it">clip WAV caricate, anteprima e riproduzione immediata.</span><span class="en">uploaded WAV clips, preview, and immediate playback.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-telecamere.png" alt="Tab Telecamere"><figcaption><b><span class="it">Telecamere</span><span class="en">Cameras</span></b> — <span class="it">stream MJPEG dalle telecamere configurate.</span><span class="en">MJPEG streams from configured cameras.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-video-live.png" alt="Tab Video live"><figcaption><b><span class="it">Video live</span><span class="en">Live video</span></b> — <span class="it">riquadro corrente dello stream attivo.</span><span class="en">current frame from the active stream.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-controllo.png" alt="Tab Controllo streaming"><figcaption><b><span class="it">Controllo</span><span class="en">Control</span></b> — <span class="it">tasti remoti e invio di tap sul vetro.</span><span class="en">remote keys and tap injection on the glass.</span></figcaption></figure>
     </div>
   </section>
 
   <!-- Sistema -->
   <section class="wrap">
-    <div class="area reveal">
-      <h3><span class="it">Sistema</span><span class="en">System</span></h3>
-      <div class="gallery g3 reveal-stagger">
-        <figure class="shot reveal"><img src="img/web-file.png" alt="File"><figcaption><b>File</b> — <span class="it">elenco, upload, download, elimina file sulla SD.</span><span class="en">files: list, upload, download, delete files on SD.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-informazioni.png" alt="Informazioni"><figcaption><b>Informazioni</b> — <span class="it">sistema, versione, build, dettagli board.</span><span class="en">about: system, version, build, board details.</span></figcaption></figure>
-        <figure class="shot reveal"><img src="img/web-api.png" alt="API"><figcaption><b>API</b> — <span class="it">tutti gli endpoint con esempi e pulsante "Prova".</span><span class="en">API: all endpoints with examples and "Try" button.</span></figcaption></figure>
-      </div>
+    <div class="area reveal"><h3><span class="it">Sistema</span><span class="en">System</span></h3><p class="small muted"><span class="it">File della scheda SD, informazioni firmware e riferimento API.</span><span class="en">SD-card files, firmware information, and API reference.</span></p></div>
+    <div class="gallery g3 reveal-stagger">
+      <figure class="shot"><img src="img/web-file.png" alt="Tab File"><figcaption><b>File</b> — <span class="it">directory SD, upload, download, rinomina ed eliminazione.</span><span class="en">SD directories, upload, download, rename, and delete.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-informazioni.png" alt="Tab Informazioni"><figcaption><b><span class="it">Informazioni</span><span class="en">Information</span></b> — <span class="it">versione, build, dettagli della board e licenza.</span><span class="en">version, build, board details, and license.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-api.png" alt="Tab API"><figcaption><b>API</b> — <span class="it">riferimento dei route con esempi e prova diretta.</span><span class="en">route reference with examples and direct testing.</span></figcaption></figure>
     </div>
   </section>
 
-  <div class="note ok wrap reveal">
-    <strong><span class="it">Struttura della web UI:</span><span class="en">Web UI structure:</span></strong>
-    <span class="it">Un'icona-rail a sinistra, barra superiore con livello volume/luminosità/MP3 e stato connessione, e pannelli a scorrimento. Alcuni tab sono "host" con sottotab a segmento (Media = MP3 + Audio; Conversazione = Chat + Assistente + Notifiche; Streaming = Telecamere + Video Live + Controllo) per mantenere la rail corta.</span>
-    <span class="en">Icon rail on the left, top bar with volume/brightness/MP3 levels and connection status, and scrollable panels. Some tabs are "hosts" with segmented sub-tabs (Media = MP3 + Audio; Conversation = Chat + Assistant + Notifications; Streaming = Cameras + Live Video + Control) to keep the rail short.</span>
-  </div>
+  <!-- ===== LOCAL-FIRST NOTE ===== -->
+  <section class="wrap">
+    <div class="note ok reveal">
+      <strong><span class="it">Superficie locale, rete responsabile:</span><span class="en">Local surface, responsible network:</span></strong>
+      <span class="it">La web UI deve essere usata su una rete fidata. Il server accetta richieste che modificano configurazione, file, volume e connettività: non va esposto direttamente a Internet senza un reverse proxy autenticato e una segmentazione di rete. Le schermate pubblicate in questa pagina sono state mascherate prima della revisione.</span>
+      <span class="en">The web UI should be used on a trusted network. The server accepts requests that change configuration, files, volume, and connectivity: it should not be exposed directly to the Internet without an authenticated reverse proxy and network segmentation. The screens published here were masked before review.</span>
+    </div>
+  </section>
 </main>
 
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
   </div>
 </footer>
 

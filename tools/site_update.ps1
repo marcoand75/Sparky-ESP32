@@ -31,5 +31,5 @@ Set-Content -Path "site/assets/stats.js" -Value $stats -Encoding UTF8
 Write-Host "site/assets/stats.js aggiornato: commits=$commits files=$files loc=$($locSrc+$locWeb)"
 Write-Host ""
 Write-Host "Screenshot device (emulatore/dispositivo):  vedi site/UPDATE.md"
-Write-Host "  robot_emu.exe --script `"1:shot=site/img/dev-home.png; 2:tap=184,224; 3:shot=site/img/dev-act.png; 5:quit`""
+Write-Host "  robot_emu.exe --script `"1:shot=site/img/dev-launcher.png; 2:tap=184,224; 3:shot=site/img/dev-music.png; 5:quit`""
 Write-Host "  oppure tools/device_capture.ps1 (dispositivo fisico via API)"

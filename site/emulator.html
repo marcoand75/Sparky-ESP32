@@ -3,79 +3,209 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sparky-ESP32 — Emulatore</title>
-<meta name="description" content="robot_emu.exe: emulatore Windows del firmware che riproduce viso e atti sul display 368×448. Come avviarlo e catturare schermate.">
+<title data-i18n-title="emulator.title">Sparky-ESP32 — Emulatore</title>
+<meta name="description" data-i18n-description="emulator.meta" content="L'emulatore desktop esegue il codice reale del firmware: viso, brain, schermi e pipeline audio, con stub per rete e servizi.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top" id="site-header"></header>
 
-<main>
+<main id="main-content">
   <section class="hero wrap reveal">
     <div>
-      <h1>Emulatore<span class="accent">-emu</span></h1>
+      <h1><span class="it">Emulatore</span><span class="en">Emulator</span><span class="accent">-desktop</span></h1>
       <p class="lead">
-        <span class="it">L'emulatore Windows esegue il firmware e supporta una modalità script per catturare il display 368×448. È ancora in sviluppo (non tutte le app sono emulate).</span>
-        <span class="en">The Windows emulator runs the firmware and supports a script mode to capture the 368×448 display. Still in development (not all apps are emulated).</span>
+        <span class="it">Un binario Windows che compila l'albero <code>src/</code> reale del firmware contro stub Arduino/ESP32 e lo disegna con raylib. Non è una ricostruzione del viso: esegue lo stesso codice che gira sulla board.</span>
+        <span class="en">A Windows binary that compiles the real firmware <code>src/</code> tree against Arduino/ESP32 stubs and draws it with raylib. It is not a re-implementation of the face: it runs the same code that runs on the board.</span>
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
-        <a class="btn ghost" href="device.html"><span data-i18n="nav.device">Device</span></a>
+        <a class="btn ghost" href="tech.html"><span class="it">Architettura</span><span class="en">Architecture</span></a>
       </div>
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <canvas id="emu-canvas" width="200" height="244"></canvas>
+        <canvas id="emu-canvas" data-hero-face data-scale="0.9" role="img" aria-label="Animated Sparky robot face rendered by the shared browser face engine"></canvas>
       </div>
     </div>
   </section>
 
-  <div class="wrap">
-    <div class="panel reveal">
-      <div class="panel-h"><span class="h-icon">▶️</span><h2><span class="it">Avvia l'emulatore</span><span class="en">Launch the emulator</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Esegui <code>sparky-amoled/emulator/robot_emu.exe</code>.</span><span class="en">Run <code>sparky-amoled/emulator/robot_emu.exe</code>.</span></p>
-        <div class="rows">
-          <div class="row"><span class="r-label"><b>Tasti</b> <small>Facce e atti</small></span><span class="r-value mono">1-9 facce · 0 atto casuale</span></div>
-          <div class="row"><span class="r-label"><b>Tasti navigazione</b> <small>Menu e cursori</small></span><span class="r-value mono">TAB avanti · [ ] atto · H hola</span></div>
-          <div class="row"><span class="r-label"><b>Interazione</b> <small>Gesti sul display</small></span><span class="r-value mono">Click = tap · Drag = pet · Hold = clock</span></div>
-          <div class="row"><span class="r-label"><b>Tasti laterali</b> <small>Boot / Power</small></span><span class="r-value mono">B BOOT · N PWR · Shift+N lungo = home</span></div>
-          <div class="row"><span class="r-label"><b>Altri</b> <small>Utilità</small></span><span class="r-value mono">I clock · C caricatore · Q stati · R record · P shot</span></div>
-        </div>
+  <!-- ===== WHAT IT IS ===== -->
+  <section class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Cosa condivide con il dispositivo</span><span class="en">What it shares with the device</span></h2></div>
+      <p class="section-lead"><span class="it">L'emulatore è utile perché ricompila gli stessi sorgenti: un cambiamento al Brain o al FaceEngine si verifica subito, senza flashare.</span><span class="en">The emulator is useful because it recompiles the same sources: a change to Brain or FaceEngine is verified immediately, without flashing.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <p><span class="it">Il progetto <code>sparky-amoled/emulator/</code> include un <code>EmuStubs.cpp</code> che sostituisce le parti impossibili da replicare su PC — rete, server web, BLE, streaming video, metriche, schermi News e Stream — con implementazioni vuote o minime. Tutto il resto è il codice di produzione: motore del viso, Brain, macchina a stati degli atti, gestione dello schermo, pipeline audio e APU del Game Boy.</span><span class="en">The <code>sparky-amoled/emulator/</code> project includes an <code>EmuStubs.cpp</code> that replaces the parts impossible to replicate on a PC — network, web server, BLE, video streaming, metrics, News and Stream screens — with empty or minimal implementations. Everything else is production code: face engine, Brain, act state machine, screen handling, audio pipeline, and the Game Boy APU.</span></p>
+        <p><span class="it">Il risultato è un banco di prova per il comportamento: reazioni agli eventi, espressioni, transizioni, script e catture. Non è un sostituto del dispositivo per la rete, la BLE, lo streaming o le prestazioni reali: l'hardware, la memoria contigua e i tempi della board restano il riferimento.</span><span class="en">The result is a test bench for behaviour: event reactions, expressions, transitions, scripts, and captures. It is not a replacement for the device when it comes to networking, BLE, streaming, or real performance: the hardware, contiguous memory, and board timings remain the reference.</span></p>
+      </div>
+      <ul class="feature-list">
+        <li><strong><span class="it">Condiviso</span><span class="en">Shared</span></strong><br><span class="it">FaceEngine, Expressions, Acts, Brain, InputMap, AppRegistry, audio.</span><span class="en">FaceEngine, Expressions, Acts, Brain, InputMap, AppRegistry, audio.</span></li>
+        <li><strong><span class="it">Stub</span><span class="en">Stubbed</span></strong><br><span class="it">Net, WebService, Ble, VideoStream, Metrics, News, Stream.</span><span class="en">Net, WebService, Ble, VideoStream, Metrics, News, Stream.</span></li>
+        <li><strong><span class="it">Interfaccia</span><span class="en">Interface</span></strong><br><span class="it">raylib: finestra, tastiera, mouse, screenshot PNG.</span><span class="en">raylib: window, keyboard, mouse, PNG screenshots.</span></li>
+        <li><strong><span class="it">Strumenti</span><span class="en">Tooling</span></strong><br><span class="it"><code>tools/emu_build.ps1</code> e <code>tools/mock-model.js</code> per il modello di risposta.</span><span class="en"><code>tools/emu_build.ps1</code> and <code>tools/mock-model.js</code> for the reply model.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== BUILD ===== -->
+  <section id="build" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Compilazione</span><span class="en">Building</span></h2></div>
+      <p class="section-lead"><span class="it">La build host richiede un compilatore C++ e raylib disponibili nel percorso previsto dal Makefile.</span><span class="en">The host build requires a C++ compiler and raylib available at the path expected by the Makefile.</span></p>
+    </div>
+    <div class="callout-grid reveal">
+      <article class="callout">
+        <h3><span class="it">Comandi</span><span class="en">Commands</span></h3>
+        <pre class="code"><code>cd sparky-amoled/emulator
+make
+./robot_emu.exe --script "2:expr=Happy; 4:shot=cap.png"</code></pre>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Prerequisiti</span><span class="en">Prerequisites</span></h3>
+        <ul class="feature-list">
+          <li><span class="it">Compilatore C++ con supporto C++17.</span><span class="en">C++ compiler with C++17 support.</span></li>
+          <li><span class="it">Raylib installata nel percorso indicato dal Makefile.</span><span class="en">Raylib installed at the path set in the Makefile.</span></li>
+          <li><span class="it">Windows per l'eseguibile <code>robot_emu.exe</code>.</span><span class="en">Windows for the <code>robot_emu.exe</code> binary.</span></li>
+          <li><span class="it"><code>tools/emu_build.ps1</code> automatizza i passaggi ripetibili.</span><span class="en"><code>tools/emu_build.ps1</code> automates the repeatable steps.</span></li>
+        </ul>
+      </article>
+    </div>
+    <div class="note warn reveal" style="margin-top:18px">
+      <strong><span class="it">Stato della build host:</span><span class="en">Host-build status:</span></strong>
+      <span class="it">Non è stata verificata una build host completa dell'emulatore nel repository: fino a quel momento i riferimenti di questa pagina valgono come documentazione del codice sorgente, non come collaudo. L'unico modulo compilato con successo su host finora è stata l'APU, con MSVC.</span>
+      <span class="en">No complete host build of the emulator has been verified in the repository: until that happens, the references on this page are documentation of the source code, not a test report. The only module compiled successfully on a host so far has been the APU, with MSVC.</span>
+    </div>
+  </section>
+
+  <!-- ===== COMMANDS ===== -->
+  <section id="commands" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Comandi</span><span class="en">Commands</span></h2></div>
+      <p class="section-lead"><span class="it">Il protocollo testuale accetta i comandi da 0 a 9 e i comandi nominativi; l'output è JSON con <code>reply</code>, <code>emotion</code>, <code>gesture</code>, <code>display</code> e <code>session</code>.</span><span class="en">The text protocol accepts commands from 0 to 9 and named commands; the output is JSON with <code>reply</code>, <code>emotion</code>, <code>gesture</code>, <code>display</code>, and <code>session</code>.</span></p>
+    </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th><span class="it">Comando</span><span class="en">Command</span></th><th><span class="it">Effetto</span><span class="en">Effect</span></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">face</td><td><span class="it">Mostra il catalogo delle espressioni disponibili.</span><span class="en">Shows the catalogue of available expressions.</span></td></tr>
+          <tr><td class="mono">act</td><td><span class="it">Mostra il catalogo degli atti animati.</span><span class="en">Shows the catalogue of animated acts.</span></td></tr>
+          <tr><td class="mono">set</td><td><span class="it">Imposta espressione, atto, volume, luminosità o altra proprietà.</span><span class="en">Sets expression, act, volume, brightness, or another property.</span></td></tr>
+          <tr><td class="mono">say</td><td><span class="it">Mostra un testo nel fumetto del viso.</span><span class="en">Shows text in the face balloon.</span></td></tr>
+          <tr><td class="mono">stop</td><td><span class="it">Interrompe animazione, audio e fumetto in corso.</span><span class="en">Stops the running animation, audio, and balloon.</span></td></tr>
+          <tr><td class="mono">reset</td><td><span class="it">Riporta l'emulatore allo stato iniziale.</span><span class="en">Returns the emulator to its initial state.</span></td></tr>
+          <tr><td class="mono">mood</td><td><span class="it">Legge o imposta il mood corrente del Brain.</span><span class="en">Reads or sets the Brain's current mood.</span></td></tr>
+          <tr><td class="mono">ping</td><td><span class="it">Verifica che il processo risponda.</span><span class="en">Checks that the process responds.</span></td></tr>
+          <tr><td class="mono">tts</td><td><span class="it">Richiede la sintesi vocale del testo indicato.</span><span class="en">Requests speech synthesis of the given text.</span></td></tr>
+          <tr><td class="mono">0 – 9</td><td><span class="it">Scorciatoie per le nove espressioni preferite, dalla normale alla risata.</span><span class="en">Shortcuts for the nine favourite expressions, from neutral to laugh.</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== KEYBOARD ===== -->
+  <section id="keyboard" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Tastiera e mouse</span><span class="en">Keyboard and mouse</span></h2></div>
+      <p class="section-lead"><span class="it">Nella finestra raylib i tasti agiscono direttamente sul Brain, senza passare dalla rete.</span><span class="en">In the raylib window, keys act directly on the Brain, without going through the network.</span></p>
+    </div>
+    <div class="callout-grid reveal">
+      <article class="callout">
+        <h3><span class="it">Espressioni e atti</span><span class="en">Expressions and acts</span></h3>
+        <ul class="feature-list">
+          <li><code>1…9</code> — <span class="it">le nove espressioni preferite.</span><span class="en">the nine favourite expressions.</span></li>
+          <li><code>Tab</code> / <code>Shift+Tab</code> — <span class="it">espressione successiva o precedente.</span><span class="en">next or previous expression.</span></li>
+          <li><code>0</code> — <span class="it">atto selezionato; <code>[</code> e <code>]</code> cambiano atto.</span><span class="en">selected act; <code>[</code> and <code>]</code> change act.</span></li>
+          <li><code>Y</code> / <code>U</code> — <span class="it">atti “Yes” e “No”.</span><span class="en">“Yes” and “No” acts.</span></li>
+          <li><code>H</code> — <span class="it">scrive un messaggio nel fumetto.</span><span class="en">writes a message in the balloon.</span></li>
+        </ul>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Ambiente e simulazione</span><span class="en">Environment and simulation</span></h3>
+        <ul class="feature-list">
+          <li><code>S</code> — <span class="it">rumore improvviso.</span><span class="en">sudden noise.</span></li>
+          <li><code>W</code> — <span class="it">parola di attivazione.</span><span class="en">wake word.</span></li>
+          <li><code>V</code>, <code>←</code>, <code>→</code> — <span class="it">voce e direzione del suono.</span><span class="en">voice and sound direction.</span></li>
+          <li><code>I</code> — <span class="it">richiesta di informazioni.</span><span class="en">information request.</span></li>
+          <li><code>C</code> — <span class="it">stato di ricarica.</span><span class="en">charging state.</span></li>
+          <li><code>B</code> / <code>N</code> + <code>Shift</code> — <span class="it">pulsanti laterali BOOT e PWR, pressione breve o lunga.</span><span class="en">BOOT and PWR side buttons, short or long press.</span></li>
+        </ul>
+      </article>
+      <article class="callout">
+        <h3><span class="it">Strumenti</span><span class="en">Tools</span></h3>
+        <ul class="feature-list">
+          <li><code>A</code> — <span class="it">attiva o disattiva il comportamento autonomo.</span><span class="en">toggles autonomous behaviour.</span></li>
+          <li><code>Q</code> — <span class="it">mostra la macchina a stati.</span><span class="en">shows the state machine.</span></li>
+          <li><code>P</code> — <span class="it">salva uno screenshot PNG.</span><span class="en">saves a PNG screenshot.</span></li>
+          <li><code>F</code> — <span class="it">raddoppia la velocità di simulazione fino a 8×.</span><span class="en">doubles simulation speed up to 8×.</span></li>
+          <li><code>Invio</code> — <span class="it">pausa e riprende.</span><span class="en">pauses and resumes.</span></li>
+          <li><span class="it">Mouse: clic e trascinamento sul vetro simulano tocco e carezza.</span><span class="en">Mouse: click and drag on the glass simulate tap and petting.</span></li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== SCRIPT ===== -->
+  <section id="script" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Modalità script</span><span class="en">Script mode</span></h2></div>
+      <p class="section-lead"><span class="it">Gli script rendono riproducibili le scene: espressione, atto, testo, tocco, rumore, voce e cattura in una timeline ordinata.</span><span class="en">Scripts make scenes reproducible: expression, act, text, tap, noise, voice, and capture in one ordered timeline.</span></p>
+    </div>
+    <div class="prose-grid reveal">
+      <div class="prose">
+        <p><span class="it">La sintassi è <code>tempo:comando=valore</code>, con i passi separati da punto e virgola. Il tempo è in secondi dall'avvio. Quando tutti i passi sono stati eseguiti e non ci sono catture in coda, l'emulatore termina da solo: è il modo più semplice per generare una sequenza di immagini per la documentazione.</span><span class="en">The syntax is <code>tempo:comando=valore</code>, with steps separated by semicolons. Time is in seconds from start-up. Once every step has run and no captures remain, the emulator exits by itself: this is the simplest way to produce an image sequence for documentation.</span></p>
+        <pre class="code"><code>robot_emu.exe --script "2:expr=Happy; 4:shot=captures/smile.png; 5:act=Yes; 7:say=Ciao; 9:quit"</code></pre>
+        <p><span class="it">I comandi disponibili nello script includono <code>expr</code>, <code>act</code>, <code>say</code>, <code>tap</code>, <code>hold</code>, <code>stroke</code>, <code>noise</code>, <code>voice</code>, <code>wake</code>, <code>hour</code>, <code>battery</code>, <code>charging</code>, <code>auto</code>, <code>states</code>, <code>info</code>, <code>shot</code> e <code>quit</code>.</span><span class="en">The commands available in a script include <code>expr</code>, <code>act</code>, <code>say</code>, <code>tap</code>, <code>hold</code>, <code>stroke</code>, <code>noise</code>, <code>voice</code>, <code>wake</code>, <code>hour</code>, <code>battery</code>, <code>charging</code>, <code>auto</code>, <code>states</code>, <code>info</code>, <code>shot</code>, and <code>quit</code>.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="it">Comando script</span><span class="en">Script command</span></th><th><span class="it">Esempio</span><span class="en">Example</span></th></tr></thead>
+          <tbody>
+            <tr><td class="mono">expr</td><td class="mono">3:expr=Curious</td></tr>
+            <tr><td class="mono">act</td><td class="mono">5:act=Yes</td></tr>
+            <tr><td class="mono">say</td><td class="mono">7:say=Ciao</td></tr>
+            <tr><td class="mono">tap</td><td class="mono">1:tap=184,224</td></tr>
+            <tr><td class="mono">hold</td><td class="mono">2:hold=120,120</td></tr>
+            <tr><td class="mono">noise</td><td class="mono">2:noise</td></tr>
+            <tr><td class="mono">voice</td><td class="mono">4:voice=-45</td></tr>
+            <tr><td class="mono">shot</td><td class="mono">6:shot=captures/a.png</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
+  </section>
 
-    <div class="panel reveal" style="margin-top:16px">
-      <div class="panel-h"><span class="h-icon">📸</span><h2><span class="it">Cattura schermo (modalità script)</span><span class="en">Screen capture (script mode)</span></h2></div>
-      <div class="panel-b">
-        <p><span class="it">Usa <code>--script</code> con passi <code>tempo:comando=valore</code> separati da <code>;</code>. I comandi sono: <code>expr</code>, <code>act</code>, <code>say</code>, <code>tap=x,y</code>, <code>stroke</code>, <code>hold</code>, <code>shot=&lt;path&gt;</code>, <code>record</code>, <code>quit</code>. I <code>tap</code> usano coordinate pixel del display 368×448.</span><span class="en">Use <code>--script</code> with steps <code>time:command=value</code> separated by <code>;</code>. Commands: <code>expr</code>, <code>act</code>, <code>say</code>, <code>tap=x,y</code>, <code>stroke</code>, <code>hold</code>, <code>shot=&lt;path&gt;</code>, <code>record</code>, <code>quit</code>. <code>tap</code> uses 368×448 display pixels.</span></p>
-        <pre class="ex reveal">robot_emu.exe --script "1:shot=site/img/dev-home.png; 2:tap=184,224; 3:shot=site/img/dev-act.png; 5:quit"</pre>
-        <p class="small reveal"><span class="it">Esempio: esprimi "Happy" al secondo 2, salva lo schermo, tocca alle coordinate 90,160, salva di nuovo ed esci al secondo 5.</span><span class="en">Example: express "Happy" at second 2, save the screen, tap at 90,160, save again and quit at second 5.</span></p>
-      </div>
+  <!-- ===== LIMITS ===== -->
+  <section id="limits" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Limiti da conoscere</span><span class="en">Limits to know</span></h2></div>
+      <p class="section-lead"><span class="it">L'emulatore riproduce la logica, non l'hardware. Le differenze sono intenzionali e documentate.</span><span class="en">The emulator reproduces logic, not hardware. The differences are intentional and documented.</span></p>
     </div>
-
-    <div class="note warn reveal" style="margin-top:16px">
-      <strong><span class="it">Stato:</span><span class="en">Status:</span></strong>
-      <span class="it">L'emulatore non emula ancora tutte le app (WIP). Le schermate definitive delle app si prendono dal dispositivo fisico via API (vedi <code>tools/device_capture.ps1</code>). Per il viso e le animazioni invece l'emulatore produce risultati perfetti.</span>
-      <span class="en">The emulator does not yet emulate all apps (WIP). Definitive app screenshots are taken from the physical device via API (see <code>tools/device_capture.ps1</code>). For the face and animations however, the emulator produces perfect results.</span>
+    <div class="note warn reveal">
+      <strong><span class="it">Nessuno stack di rete reale:</span><span class="en">No real network stack:</span></strong>
+      <span class="it">Non esiste un servizio di compatibilità che esponga le 113 route HTTP del dispositivo. Le API del robot devono essere provate sul dispositivo o con uno stub dedicato; l'emulatore serve il viso, il Brain e le app. Allo stesso modo mancano BLE, streaming video, metriche reali e i contenuti News e Stream.</span>
+      <span class="en">There is no compatibility service exposing the device's 113 HTTP routes. The robot's APIs must be tested on the device or with a dedicated stub; the emulator serves the face, the Brain, and the apps. Likewise, BLE, video streaming, real metrics, and News/Stream content are missing.</span>
     </div>
-  </div>
+    <div class="callout-grid reveal" style="margin-top:18px">
+      <article class="callout"><h3><span class="it">Cosa manca</span><span class="en">What is missing</span></h3><p><span class="it">Wi-Fi e scansione delle reti, server web, stack BLE, streaming MJPEG, metriche di produzione, feed RSS e schermate Stream.</span><span class="en">Wi-Fi and network scanning, web server, BLE stack, MJPEG streaming, production metrics, RSS feeds, and Stream screens.</span></p></article>
+      <article class="callout"><h3><span class="it">Cosa non è simulato</span><span class="en">What is not simulated</span></h3><p><span class="it">Tempi reali della board, consumo energetico, dimensione della memoria contigua, PSRAM reale e qualità del display AMOLED.</span><span class="en">Real board timings, power consumption, contiguous-memory size, actual PSRAM, and AMOLED display quality.</span></p></article>
+      <article class="callout"><h3><span class="it">Come validare</span><span class="en">How to validate</span></h3><p><span class="it">Usa l'emulatore per il comportamento e la logica, poi la board per integrazione, rete, memoria e resa sul vetro.</span><span class="en">Use the emulator for behaviour and logic, then the board for integration, networking, memory, and on-glass rendering.</span></p></article>
+    </div>
+  </section>
 </main>
 
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">raylib</span> <span class="pill">stubs Arduino/ESP</span></span>
   </div>
 </footer>
 
 <script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
-<script type="module">
-  import { HeroFace } from './assets/hero-face.js';
-  const c = document.getElementById('emu-canvas');
-  if (c) new HeroFace(c, { scale: 0.54 }).start();
-</script>
 </body>
 </html>

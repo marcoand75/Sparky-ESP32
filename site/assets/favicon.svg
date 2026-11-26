@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sparky-ESP32">
+  <rect width="64" height="64" rx="14" fill="#0B0F18"/>
+  <rect x="10" y="10" width="44" height="44" rx="10" fill="none" stroke="#17203a" stroke-width="1.5"/>
+  <g fill="#35e0ff">
+    <rect x="16" y="23" width="8" height="16" rx="4"/>
+    <rect x="40" y="23" width="8" height="16" rx="4"/>
+  </g>
+  <path d="M24 46 q8 5 16 0" fill="none" stroke="#35e0ff" stroke-width="3" stroke-linecap="round"/>
+</svg>
