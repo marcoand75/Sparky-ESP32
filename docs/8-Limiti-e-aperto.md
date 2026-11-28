@@ -166,6 +166,7 @@ consuma più della radio spenta ma non scollega. Non taglia conversazioni o musi
 | – | riavvio spontaneo dopo `ble off` con rete instabile | osservato una volta (2026-11-21, `net: too many attempts`): il device si è riavviato da solo ~2 min dopo, con web già attivo; non riprodotto in 2 cicli puliti (uptime stabile). Da tenere d'occhio |
 | – | stream da webcam snapshot (polling) | aperto |
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
+| – | voce: server locale self-hosted (AiLocalVoiceServer) come percorso offline e senza costi | documentato in [10-Sintesi-vocale-locale.md](10-Sintesi-vocale-locale.md); da provare sul device |
 | – | OTA (oggi solo USB) | aperto |
 
 ### Risolti il 2026-11-17 (voce e sync del pallone)
@@ -252,6 +253,9 @@ consuma più della radio spenta ma non scollega. Non taglia conversazioni o musi
   `gemini_live_model_free_tier`, `gemini_live_ws_tls_not_viable`,
   `boot_pmu_i2c_dependency`, `mp3_decoder_task_priority`, `mp3_cover_decode_in_screen_task`,
   `i2c_100khz_no_benefit`, `no_return_inside_portenter_critical`.
+- Il percorso voce **senza cloud e senza costi**: `docs/10-Sintesi-vocale-locale.md` (server
+  locale self-hosted, anche su Android, e le rotte che il robot chiama).
+
 ## 8.7 Memoria: il numero che conta
 
 Riferimento storico della modalità BLE-only (2026-11-15):

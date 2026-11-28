@@ -288,6 +288,17 @@ dura quanto l'audio. `Player::pushPcm(src, n, srcRate)` è il ricampionatore gen
 `playWav`), `player.clear()` (svuota la coda) e `brain.cancelSay()` (chiude il pallone):
 l'audio si ferma subito, non solo il testo.
 
+**Il server che risponde può essere locale.** Tutte queste route parlano con un server
+esterno indicato nell'URL del profilo; quel server non deve essere per forza un provider
+cloud: un server **self-hosted** sulla rete locale (per esempio
+[AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer), C#/.NET 10, API
+OpenAI-compatible e Voicebox-compatible, eseguibile anche su Android) espone le stesse
+rotte — `/v1/chat/completions`, `/v1/audio/speech`, `/v1/voice/chat`, `/generate`,
+`/transcribe`, `/profiles`, `/v1/models` — e rende la catena voce **offline e senza
+servizi a pagamento**. Il robot non va modificato: basta l'URL del profilo
+(`http://<ip-del-server>:17500`) e la chiave API vuota. Istruzioni, verifica e limiti in
+**10-Sintesi-vocale-locale.md**.
+
 **Sincronia del pallone.** `sayBalloon()` calcola `cps = caratteri / (audioSec - 0.25)` e
 `sync = (millis() - audioStartMs)/1000` (mai oltre `audioMs`): le lettere seguono la voce
 dall'istante in cui parte il primo campione, non dall'inizio della frase.

@@ -14,6 +14,17 @@ Indice della documentazione del progetto. La sintesi per chi arriva è nel
 | 7 | [Testing](7-Testing.md) | procedure di verifica sul device |
 | 8 | [Limiti e lavoro aperto](8-Limiti-e-aperto.md) | limiti strutturali, OTA, scelte |
 | 9 | [Lingua](9-Lingua.md) | notificatore multilingua, vetro e web |
+| 10 | [La sintesi vocale locale](10-Sintesi-vocale-locale.md) | il server vocale self-hosted (anche su Android), la catena voce senza cloud e senza costi |
+
+## Progetti collegati
+
+La catena voce (LLM, STT, TTS) del robot è servita da un server esterno: il firmware
+chiama endpoint REST e non contiene modelli. Per un percorso **self-hosted, offline e senza
+servizi a pagamento** la scelta documentata è
+[AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer) (C#/.NET 10, API
+OpenAI-compatible e Voicebox-compatible, app Android nativa): come metterlo in funzione,
+come puntare il robot a `http://<ip>:17500` e come verificarlo è in
+[10-Sintesi-vocale-locale.md](10-Sintesi-vocale-locale.md).
 
 ## Rilascio
 

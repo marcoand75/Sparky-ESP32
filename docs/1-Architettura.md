@@ -475,3 +475,30 @@ Il rilascio è un evento, non una posizione: azzerare X/Y nel frame di lift-off 
 ogni tap in uno swipe da `(0,0)`. CST816S e CST820 condividono l'indirizzo I2C ma hanno mappe
 di registri diverse; il driver identifica il controller al boot e seleziona il layout. I
 dettagli elettrici e i fallback sono in `2-Hardware.md` §2.2.
+
+## 1.18 La voce vive su un server
+
+Il firmware non contiene modelli linguistici né motori di sintesi: i task `voice` e `chat`
+(§1.5) sono client HTTP. Tutta la catena passa dall'**URL del profilo attivo**:
+
+| Cosa | Endpoint del server |
+|---|---|
+| chat | `POST /v1/chat/completions` |
+| sintesi (pagina Voce) | `POST /generate` con `{text, profileId, language}` (audio in base64, streaming) |
+| trascrizione | `POST /transcribe` (multipart) |
+| push-to-talk | `POST /v1/voice/chat` (multipart: STT + LLM + TTS in una chiamata) |
+| TTS delle notifiche | `POST /v1/audio/speech` |
+| catalogo modelli / voci | `GET /v1/models` · `GET /profiles` |
+
+Il server può essere un provider cloud (serve una chiave) oppure un **server locale**: la
+scelta documentata è [AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer),
+un server multimodale self-hosted in C#/.NET 10 con la stessa superficie API e una app
+Android nativa che lo esegue sul telefono — percorso **offline, senza abbonamenti e senza
+servizi a pagamento**. Configurazione, verifica e limiti sono in
+**10-Sintesi-vocale-locale.md**; le route del robot sono in `5-API-HTTP.md` §5.7.
+
+La conseguenza architetturale: le spese di memoria e CPU del device restano quelle di
+oggi (il task `voice` è 24 KB e un-shot), mentre **il costo, la privacy e la disponibilità
+del servizio voce dipendono da chi risponde sulla porta 17500**. Se quel server è spento o
+irraggiungibile, il robot degrada: la notifica resta testo, la chat scrive l'errore, il
+firmware non si blocca.

@@ -460,3 +460,38 @@ Per ogni modifica che tocca l'UI o un servizio:
   (nessun `radio off` e nessun `net: retry`).
 - Mentre la radio è spenta il device non è raggiungibile via rete: solo il vetro o la
   console seriale possono riaccenderlo.
+
+## 7.18 La voce con un server locale (offline)
+
+La verifica della voce non richiede un provider cloud: basta un server vocale sulla rete
+locale. Il percorso documentato è
+[AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer) (porta `17500`),
+descritto per intero in **10-Sintesi-vocale-locale.md**. Sequenza minima:
+
+```powershell
+# 1. il server è vivo e raggiungibile dal PC?
+curl http://<ip-del-server>:17500/health
+
+# 2. il robot lo raggiunge?
+Invoke-RestMethod "http://192.168.100.79/api/assistant/verify" -Method Post `
+  -ContentType "application/json" -Body '{"url":"http://<ip-del-server>:17500"}'
+
+# 3. il robot parla (la notifica deve uscire dallo speaker)
+Invoke-RestMethod "http://192.168.100.79/api/voice/tts?text=Buongiorno" -Method Post
+(Invoke-RestMethod "http://192.168.100.79/api/voice/status") | Format-List
+
+# 4. il robot capisce (STT dal microfono, poi LLM, poi TTS)
+Invoke-RestMethod "http://192.168.100.79/api/chat?text=Sai leggere i tuoi sensori?" -Method Post
+```
+
+I criteri sono: `ok:true` nella verifica del profilo, `voice/status` con `ok:true` e
+`error` vuoto, audio sullo speaker e risposta in chat. Il **degrado** è il caso da
+verificare per primo: con il server spento la notifica resta testo e la pagina Voce
+scrive l'errore (`connection refused` è il sintomo tipico) — il firmware non si blocca e
+non va in crash.
+
+Per l'uso su **Android** il server gira sull'app (API su `:17500`, modelli GGUF scelti con
+il pulsante «Sfoglia cartella» e copiati nello storage interno dell'app): la rete è la
+stessa del robot e l'IP del telefono va nel profilo. Attenzione: se il telefono cambia IP
+il profilo va aggiornato, altrimenti la sintesi fallisce con `connection refused` anche se
+il server è sano.

@@ -30,6 +30,9 @@ Gemini).
 
 - **Gemini** or any **OpenAI-compatible** server (local or remote): chat, STT, TTS and voice
   chat.
+- **Local voice server**: [AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer)
+  — self-hosted, Android capable: chat, STT and TTS **offline, no subscription**
+  ([guide](docs/10-Sintesi-vocale-locale.md)).
 - Multiple profiles with personality, memory and skills ("Bruce" is the robot's local profile).
 - Push-to-talk on the glass with a configurable maximum duration and an on-screen indicator.
 - Glass language and web language are independent: Italian and English.
@@ -173,6 +176,7 @@ The full technical documentation is in [`docs/`](docs/README.md):
 7. [Testing](docs/7-Testing.md)
 8. [Limits and open work](docs/8-Limiti-e-aperto.md)
 9. [Languages](docs/9-Lingua.md)
+10. [The local voice server](docs/10-Sintesi-vocale-locale.md)
 
 The same documentation is synthesised, in Italian and English, on the
 [Firmware documentation](site/docs.html) page of the site.
