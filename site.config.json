@@ -1,0 +1,23 @@
+{
+  "standardVersion": "2.0.0",
+  "projectName": "Sparky-ESP32",
+  "siteDir": "site",
+  "baseUrl": "https://marcoand75.github.io/Sparky-ESP32/",
+  "languages": ["it", "en"],
+  "defaultLanguage": "it",
+  "conformanceTarget": 2,
+  "locExtensions": [".cpp", ".h", ".ino", ".js", ".css", ".html", ".py", ".ps1"],
+  "license": "MIT",
+  "licenseUrl": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+  "repository": "https://github.com/marcoand75/Sparky-ESP32",
+  "documentation": "docs/SITE-PROFILE.md",
+  "standard": "docs/SITE-STANDARD.md",
+  "countersCommand": "pwsh tools/site_update.ps1",
+  "checkCommand": "python tools/check_site.py",
+  "deployment": {
+    "method": "github-actions",
+    "workflow": ".github/workflows/pages.yml",
+    "published": false,
+    "note": "Repository is private: GitHub Pages is not available on the Free plan. Publication is not authorized yet, see docs/SITE-PROFILE.md."
+  }
+}

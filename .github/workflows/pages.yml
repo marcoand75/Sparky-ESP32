@@ -1,37 +1,64 @@
-name: Deploy site to GitHub Pages
+name: Site
+
+# Controllo automatico del sito (standard 2.0.0) e deploy GitHub Pages.
+# Il deploy è subordinato all'autorizzazione di pubblicazione: senza il
+# repository variable SITE_PUBLISH = "true" il job resta saltato.
+# Vedi docs/SITE-PROFILE.md ("Stato di pubblicazione").
 
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "site.config.json"
+      - "tools/check_site.py"
+      - "docs/SITE-STANDARD.md"
       - ".github/workflows/pages.yml"
+  pull_request:
+    # nessun filtro sui path: il controllo deve essere obbligatorio in ogni PR
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  deploy:
+  check:
+    name: Controllo standard sito
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Controllo statico del sito
+        run: python tools/check_site.py
+
+  deploy:
+    name: Deploy su GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.SITE_PUBLISH == 'true'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

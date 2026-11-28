@@ -1,0 +1,24 @@
+# Sparky-ESP32
+
+> Sparky-ESP32 is a desk robot built on an ESP32-S3: a 368×448 AMOLED animated face, a voice assistant, streaming, and a web UI served directly by the device over local Wi-Fi, with no cloud dependency. The site is bilingual (Italian default, English via the toggle in the header) and each page carries the same content in both languages.
+
+## Pages
+- [Home](https://marcoand75.github.io/Sparky-ESP32/): what the robot is, the hardware highlights, and the project numbers (commits, files, lines of code).
+- [Device](https://marcoand75.github.io/Sparky-ESP32/device.html): hardware, 368×448 AMOLED display, and the 13 apps of the on-device menu, with real screenshots.
+- [Webpage](https://marcoand75.github.io/Sparky-ESP32/webpage.html): the web console served by the robot (monitoring, configuration, media, files, remote control).
+- [Emulator](https://marcoand75.github.io/Sparky-ESP32/emulator.html): the desktop emulator that runs the real firmware code with stubs for network and external services.
+- [Tech](https://marcoand75.github.io/Sparky-ESP32/tech.html): internal architecture of the firmware — main loop, Brain, face engine, Notifier, app lifecycle, networking, power, known limits.
+- [API](https://marcoand75.github.io/Sparky-ESP32/api.html): the 113 HTTP routes exposed by the robot, grouped by functional area, with method, path, examples, and status codes.
+- [Docs](https://marcoand75.github.io/Sparky-ESP32/docs.html): bilingual synthesis of the 14 firmware documents, plus the site update procedure and site governance.
+
+## Repository
+- [Source code](https://github.com/marcoand75/Sparky-ESP32): firmware in C++/Arduino (ESP32-S3, PlatformIO), web UI in vanilla HTML/CSS/JS, desktop emulator in C++, tests in Python.
+- [License](https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE): MIT.
+- [Issues and support](https://github.com/marcoand75/Sparky-ESP32/issues): bug reports and questions.
+
+## Facts
+- Platform: ESP32-S3 (Arduino / PlatformIO), firmware built with `pio run`.
+- Display: 368×448 AMOLED, animated face rendered by a dedicated face engine.
+- Networking: the robot serves its own web UI over local Wi-Fi; no cloud service is involved.
+- API: 113 HTTP routes, documented in `docs/5-API-HTTP.md` in the repository.
+- Known limits and open contradictions are listed on the Tech and Docs pages and in `docs/8-Limiti-e-aperto.md`.

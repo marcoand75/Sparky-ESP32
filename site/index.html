@@ -3,13 +3,84 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="home.title">Sparky-ESP32 — il robot da scrivania</title>
-<meta name="description" data-i18n-description="home.meta" content="Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED animato, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.">
+<title data-i18n-title="home.title">Sparky-ESP32: il robot da scrivania con viso AMOLED</title>
+<meta name="description" data-i18n-description="home.meta" content="Sparky-ESP32: robot da scrivania su ESP32-S3 con viso AMOLED animato da 368×448, assistente vocale, streaming e web UI servita dal dispositivo, senza dipendenze cloud.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sparky-ESP32">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Sparky-ESP32: il robot da scrivania con viso AMOLED">
+<meta property="og:description" content="Sparky-ESP32: robot da scrivania su ESP32-S3 con viso AMOLED animato da 368×448, assistente vocale, streaming e web UI servita dal dispositivo, senza dipendenze cloud.">
+<meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/">
+<meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Sparky-ESP32: il robot da scrivania con viso AMOLED">
+<meta name="twitter:description" content="Sparky-ESP32: robot da scrivania su ESP32-S3 con viso AMOLED animato da 368×448, assistente vocale, streaming e web UI servita dal dispositivo, senza dipendenze cloud.">
+<meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<script src="assets/theme-init.js"></script>
 <link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "Sparky-ESP32",
+  "description": "Sparky-ESP32: robot da scrivania su ESP32-S3 con viso AMOLED animato da 368×448, assistente vocale, streaming e web UI servita dal dispositivo, senza dipendenze cloud.",
+  "url": "https://marcoand75.github.io/Sparky-ESP32/",
+  "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
+  "programmingLanguage": [
+    "C++",
+    "JavaScript",
+    "C"
+  ],
+  "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+  "author": {
+    "@type": "Person",
+    "name": "marcoand75",
+    "url": "https://github.com/marcoand75"
+  },
+  "inLanguage": "it",
+  "isAccessibleForFree": true
+}
+</script>
 </head>
 <body>
-<header class="top" id="site-header"></header>
+<a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
+<header class="top" id="site-header">
+  <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
+    <a href="index.html" class="brand" aria-label="Sparky-ESP32 — home">
+      <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
+      <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
+    </a>
+    <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div id="navLinks" class="nav-links">
+      <a href="index.html" class="nav-link active" aria-current="page" data-i18n="nav.home">Home</a>
+      <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
+      <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
+      <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
+      <a href="tech.html" class="nav-link" data-i18n="nav.tech">Tecnico</a>
+      <a href="api.html" class="nav-link" data-i18n="nav.api">API</a>
+      <a href="docs.html" class="nav-link" data-i18n="nav.docs">Documentazione</a>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" class="nav-link" data-i18n="nav.repo" target="_blank" rel="noopener noreferrer">Repository</a>
+    </div>
+    <div class="nav-actions">
+      <button id="langBtn" class="ctrl-btn lang-btn" type="button" aria-label="Passa all'inglese" title="Passa all'inglese" hidden>
+        <span data-lang-code="it" lang="it">IT</span><span class="lang-divider">/</span><span data-lang-code="en" lang="en">EN</span>
+      </button>
+      <button id="themeBtn" class="ctrl-btn theme-btn" type="button" aria-label="Attiva il tema chiaro" title="Attiva il tema chiaro" aria-pressed="false" hidden>
+        <span class="theme-icon" aria-hidden="true"></span><span class="theme-text">Scuro</span>
+      </button>
+    </div>
+  </nav>
+</header>
 
 <main id="main-content">
 
@@ -51,11 +122,11 @@
       <p class="section-lead"><span class="it">Statistiche generate dal repository e aggiornate con un comando. I contatori partono quando l'area entra nel viewport.</span><span class="en">Repository statistics regenerated with one command. Counters start when the section enters the viewport.</span></p>
     </div>
     <div class="stats-row reveal" style="transition-delay:.1s">
-      <div class="stat"><b data-count="0" data-key="commits">0</b><span><span class="it">commit</span><span class="en">commits</span></span></div>
-      <div class="stat"><b data-count="0" data-key="files">0</b><span><span class="it">file totali</span><span class="en">total files</span></span></div>
-      <div class="stat"><b data-key="loc" data-div="1000" data-suffix="k">0</b><span><span class="it">righe di codice</span><span class="en">lines of code</span></span></div>
-      <div class="stat"><b data-count="0" data-key="srcFiles">0</b><span><span class="it">file sorgente C++</span><span class="en">C++ source files</span></span></div>
-      <div class="stat"><b data-count="0" data-key="webFiles">0</b><span><span class="it">file web JS/CSS</span><span class="en">web JS/CSS files</span></span></div>
+      <div class="stat"><b data-stat="commits" data-count="220">220</b><span><span class="it">commit</span><span class="en">commits</span></span></div>
+      <div class="stat"><b data-stat="files" data-count="321">321</b><span><span class="it">file totali</span><span class="en">total files</span></span></div>
+      <div class="stat"><b data-stat="loc" data-div="1000" data-suffix="k" data-count="54469">54.5k</b><span><span class="it">righe di codice</span><span class="en">lines of code</span></span></div>
+      <div class="stat"><b data-stat="srcFiles" data-count="180">180</b><span><span class="it">file sorgente C++</span><span class="en">C++ source files</span></span></div>
+      <div class="stat"><b data-stat="webFiles" data-count="41">41</b><span><span class="it">file web JS/CSS</span><span class="en">web JS/CSS files</span></span></div>
       <div class="stat"><b>113</b><span><span class="it">route HTTP registrate</span><span class="en">registered HTTP routes</span></span></div>
     </div>
   </section>
@@ -195,16 +266,19 @@
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
+    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span> <span class="pill">AMOLED 368×448</span></span>
+  </div>
+  <div class="row wrap footer-meta">
     <span>
-      <span class="pill">MIT</span>
-      <span class="pill">ESP32-S3</span>
-      <span class="pill">no cloud UI</span>
-      <span class="pill">AMOLED 368×448</span>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>
 
-<script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
 </body>

@@ -35,8 +35,8 @@ const DICT = {
     "zoom.actual": "Clicca l'immagine per il 100%",
 
     // ---------------- home ----------------
-    "home.title": "Sparky-ESP32 — il robot da scrivania",
-    "home.meta": "Sparky-ESP32: desktop robot su ESP32-S3 con viso AMOLED, assistente vocale, streaming e web UI. Device, webpage, emulatore e guida tecnica.",
+    "home.title": "Sparky-ESP32: il robot da scrivania con viso AMOLED",
+    "home.meta": "Sparky-ESP32: robot da scrivania su ESP32-S3 con viso AMOLED animato da 368×448, assistente vocale, streaming e web UI servita dal dispositivo, senza dipendenze cloud.",
     "home.lead.it": "Un piccolo compagno da scrivania su <b>ESP32-S3</b> con display AMOLED touch rotondo 368×448: viso animato, assistente vocale, push-to-talk, musica, streaming e una web UI servita <b>dal robot stesso</b>, senza cloud.",
     "home.lead.en": "A small desktop companion on <b>ESP32-S3</b> with a round 368×448 AMOLED touch screen: animated face, voice assistant, push-to-talk, music, streaming and a web UI served <b>by the robot itself</b>, no cloud.",
     "home.cta.device": "Vai al Device",
@@ -57,8 +57,8 @@ const DICT = {
     "project.sub": "What Sparky-ESP32 is and how it's built.",
 
     // ---------------- device ----------------
-    "device.title": "Device — il viso e le app",
-    "device.meta": "Tutte le schermate del dispositivo: viso, animazioni (atti) e ogni app del menu, catturate dal display 368×448. Dati sensibili mascherati.",
+    "device.title": "Sparky-ESP32 Device: hardware, display e le 13 app",
+    "device.meta": "Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.",
     "device.sub.it": "Display AMOLED 368×448. Schermate reali catturate dal dispositivo e dall'emulatore (che esegue il firmware). IP, SSID e MAC sono mascherati.",
     "device.sub.en": "368×448 AMOLED display. Real screenshots captured from the device and the emulator (which runs the firmware). IP, SSID and MAC are masked.",
     "device.apps.it": "App del dispositivo",
@@ -73,8 +73,8 @@ const DICT = {
     "device.board.en": "Board / pinout",
 
     // ---------------- webpage ----------------
-    "webpage.title": "Webpage — l'interfaccia web",
-    "webpage.meta": "Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.",
+    "webpage.title": "Sparky-ESP32 Webpage: la console web servita dal robot",
+    "webpage.meta": "Ogni tab e sottotab della console web servita dal robot Sparky-ESP32: monitoraggio, configurazione, media, file e controllo remoto, con schermate reali dell'interfaccia.",
     "webpage.sub.it": "L'interfaccia web è organizzata per aree: Dispositivo, Robot, Media, Sistema. I dati sensibili (IP, SSID, MAC) sono mascherati in ogni screenshot.",
     "webpage.sub.en": "The web UI is organized by areas: Device, Robot, Media, System. Sensitive data (IP, SSID, MAC) is masked in every screenshot.",
     "webpage.group.device.it": "Dispositivo",
@@ -87,8 +87,8 @@ const DICT = {
     "webpage.group.system.en": "System",
 
     // ---------------- api ----------------
-    "api.title": "API HTTP — riferimento completo",
-    "api.meta": "Tutti gli endpoint esposti dal robot, raggruppati per area, con metodo, percorso, descrizione ed esempi di richiesta/risposta. Fonte canonica: docs/5-API-HTTP.md e src/web/assets/tabs/api.js.",
+    "api.title": "Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3",
+    "api.meta": "Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
     "api.sub.it": "Endpoint del robot. I gruppi sono espandibili; 'Prova' chiama il device direttamente dal browser.",
     "api.sub.en": "Robot endpoints. Groups are expandable; 'Try' calls the device directly from the browser.",
     "api.base.it": "URL base",
@@ -128,8 +128,8 @@ const DICT = {
     "api.copy.en": "Copy as Markdown",
 
     // ---------------- tech ----------------
-    "tech.title": "Come funziona",
-    "tech.meta": "Architettura, loop, Brain, Face, Notifier, gestione assistenti, Wi-Fi/risparmio e flussi del robot Sparky-ESP32.",
+    "tech.title": "Sparky-ESP32 Tech: architettura interna del firmware",
+    "tech.meta": "Architettura interna del firmware Sparky-ESP32: loop principale, Brain, Face engine, Notifier, ciclo di vita delle app, rete, alimentazione e limiti noti.",
     "tech.sub.it": "Architettura, logica, Brain, gestione assistenti e flussi.",
     "tech.sub.en": "Architecture, logic, Brain, assistant management and flows.",
     "tech.toc.arch": "Architettura",
@@ -157,11 +157,15 @@ const DICT = {
     "emu.note.en": "The emulator does not yet emulate all apps (WIP). Definitive app screenshots are taken from the physical device via API.",
 
     // ---------------- docs ----------------
-    "docs.title": "Documentazione firmware",
-    "docs.meta": "Sintesi bilingue della documentazione firmware: architettura, hardware, build, API HTTP, rete, standard di sviluppo, limiti noti e contraddizioni aperte.",
+    "docs.title": "Sparky-ESP32 Docs: documentazione e guida del sito",
+    "docs.meta": "Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.",
     "footer.site": "Sito di progetto",
-    "emulator.title": "Emulatore desktop",
-    "emulator.meta": "L'emulatore desktop esegue il codice reale del firmware: viso, Brain, schermi e pipeline audio, con stub per rete e servizi.",
+    "footer.repository": "Repository",
+    "footer.support": "Supporto",
+    "footer.updated": "Aggiornato il",
+    "footer.privacy": "Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.",
+    "emulator.title": "Sparky-ESP32 Emulator: il firmware reale sul PC desktop",
+    "emulator.meta": "L'emulatore desktop esegue il codice reale del firmware Sparky-ESP32: viso, brain, schermi e pipeline audio, con stub per rete e servizi esterni e limiti noti.",
     "footer.site.it": "Sito di progetto",
     "footer.site.en": "Project site",
 
@@ -201,8 +205,8 @@ const DICT = {
     "zoom.actual": "Click the image for 100%",
 
     // ---------------- home ----------------
-    "home.title": "Sparky-ESP32 — the desktop robot",
-    "home.meta": "Sparky-ESP32: desktop robot on ESP32-S3 with AMOLED face, voice assistant, streaming and web UI. Device, webpage, emulator and technical guide.",
+    "home.title": "Sparky-ESP32: the desk robot with an AMOLED face",
+    "home.meta": "Sparky-ESP32: desk robot on ESP32-S3 with a 368×448 animated AMOLED face, voice assistant, streaming, and a web UI served by the device itself, with no cloud dependency.",
     "home.lead.it": "Un piccolo compagno da scrivania su <b>ESP32-S3</b> con display AMOLED touch rotondo 368×448: viso animato, assistente vocale, push-to-talk, musica, streaming e una web UI servita <b>dal robot stesso</b>, senza cloud.",
     "home.lead.en": "A small desktop companion on <b>ESP32-S3</b> with a round 368×448 AMOLED touch screen: animated face, voice assistant, push-to-talk, music, streaming and a web UI served <b>by the robot itself</b>, no cloud.",
     "home.cta.device": "Go to Device",
@@ -223,8 +227,8 @@ const DICT = {
     "project.sub": "What Sparky-ESP32 is and how it's built.",
 
     // ---------------- device ----------------
-    "device.title": "Device — face and apps",
-    "device.meta": "All device screens: face, animations (acts) and every app of the menu, captured from the 368×448 display. Sensitive data masked.",
+    "device.title": "Sparky-ESP32 Device: hardware, display, and the 13 apps",
+    "device.meta": "Hardware, 368×448 AMOLED display, and all 13 menu apps of the Sparky-ESP32 robot, with real screens captured from the device and sensitive data masked.",
     "device.sub.it": "Display AMOLED 368×448. Schermate reali catturate dal dispositivo e dall'emulatore (che esegue il firmware). IP, SSID e MAC sono mascherati.",
     "device.sub.en": "368×448 AMOLED display. Real screenshots captured from the device and the emulator (which runs the firmware). IP, SSID and MAC are masked.",
     "device.apps.it": "Device apps",
@@ -239,8 +243,8 @@ const DICT = {
     "device.board.en": "Board / pinout",
 
     // ---------------- webpage ----------------
-    "webpage.title": "Webpage — the web interface",
-    "webpage.meta": "Every tab and sub-tab of the web UI served by the robot, with real screenshots and function description.",
+    "webpage.title": "Sparky-ESP32 Webpage: the web console served by the robot",
+    "webpage.meta": "Every tab and sub-tab of the web console served by the Sparky-ESP32 robot: monitoring, configuration, media, files, and remote control, with real screenshots of the interface.",
     "webpage.sub.it": "L'interfaccia web è organizzata per aree: Dispositivo, Robot, Media, Sistema. I dati sensibili (IP, SSID, MAC) sono mascherati in ogni screenshot.",
     "webpage.sub.en": "The web UI is organized by areas: Device, Robot, Media, System. Sensitive data (IP, SSID, MAC) is masked in every screenshot.",
     "webpage.group.device.it": "Dispositivo",
@@ -253,8 +257,8 @@ const DICT = {
     "webpage.group.system.en": "System",
 
     // ---------------- api ----------------
-    "api.title": "HTTP API — full reference",
-    "api.meta": "All endpoints exposed by the robot, grouped by area, with method, path, description and request/response examples. Canonical source: docs/5-API-HTTP.md and src/web/assets/tabs/api.js.",
+    "api.title": "Sparky-ESP32 API: the 113 HTTP routes of the ESP32-S3 robot",
+    "api.meta": "Complete reference of the 113 HTTP routes of the Sparky-ESP32 robot, grouped by functional area, with method, path, conventions, examples, and status codes.",
     "api.sub.it": "Endpoint del robot. I gruppi sono espandibili; 'Prova' chiama il device direttamente dal browser.",
     "api.sub.en": "Robot endpoints. Groups are expandable; 'Try' calls the device directly from the browser.",
     "api.base.it": "Base URL",
@@ -294,8 +298,8 @@ const DICT = {
     "api.copy.en": "Copy as Markdown",
 
     // ---------------- tech ----------------
-    "tech.title": "How it works",
-    "tech.meta": "Architecture, loop, Brain, Face, Notifier, assistant management, Wi-Fi/power saving and flows of the Sparky-ESP32 robot.",
+    "tech.title": "Sparky-ESP32 Tech: internal architecture of the firmware",
+    "tech.meta": "Internal architecture of the Sparky-ESP32 firmware: main loop, Brain, face engine, Notifier, app lifecycle, networking, power, and known limits.",
     "tech.sub.it": "Architettura, logica, Brain, gestione assistenti e flussi.",
     "tech.sub.en": "Architecture, logic, Brain, assistant management and flows.",
     "tech.toc.arch": "Architecture",
@@ -323,11 +327,15 @@ const DICT = {
     "emu.note.en": "The emulator does not yet emulate all apps (WIP). Definitive app screenshots are taken from the physical device via API.",
 
     // ---------------- docs ----------------
-    "docs.title": "Firmware documentation",
-    "docs.meta": "Bilingual synthesis of the firmware documentation: architecture, hardware, build, HTTP API, network, development standards, known limits and open contradictions.",
+    "docs.title": "Sparky-ESP32 Docs: documentation and site guide",
+    "docs.meta": "Bilingual synthesis of the 14 Sparky-ESP32 firmware documents: architecture, hardware, build, HTTP API, networking, known limits, plus the site update procedure and governance.",
     "footer.site": "Project site",
-    "emulator.title": "Desktop emulator",
-    "emulator.meta": "The desktop emulator runs the real firmware code: face, Brain, screens, and audio pipeline, with stubs for network and services.",
+    "footer.repository": "Repository",
+    "footer.support": "Support",
+    "footer.updated": "Updated on",
+    "footer.privacy": "No cookies, no trackers: the theme and the language are stored in this browser only.",
+    "emulator.title": "Sparky-ESP32 Emulator: the real firmware on a desktop PC",
+    "emulator.meta": "The desktop emulator runs the real Sparky-ESP32 firmware code: face, brain, screens, and audio pipeline, with stubs for network and external services and known limits.",
     "footer.site.it": "Project site",
     "footer.site.en": "Project site",
 

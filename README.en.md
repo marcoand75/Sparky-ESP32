@@ -160,8 +160,13 @@ py -m http.server 8765 --directory site           # Windows
 ```
 
 The repository statistics (commits, files, lines of code) are regenerated with
-`pwsh tools/site_update.ps1`; the rest of the update procedure is described in
-[`site/UPDATE.md`](site/UPDATE.md) and in [`SITE_GOVERNANCE.md`](SITE_GOVERNANCE.md).
+`pwsh tools/site_update.ps1`, which writes the real values directly into the HTML; the
+conformance check against site standard v2.0.0 runs with `py tools/check_site.py` (it must
+finish with 0 errors and 0 warnings).
+
+The full update procedure is described in [`docs/SITE-UPDATE.md`](docs/SITE-UPDATE.md),
+in [`SITE_GOVERNANCE.md`](SITE_GOVERNANCE.md), and in [`docs/SITE-PROFILE.md`](docs/SITE-PROFILE.md);
+the standard in force is [`docs/SITE-STANDARD.md`](docs/SITE-STANDARD.md).
 
 ## Documentation
 

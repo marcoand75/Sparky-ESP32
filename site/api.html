@@ -3,13 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="api.title">Sparky-ESP32 — API</title>
-<meta name="description" data-i18n-description="api.meta" content="Riferimento completo dei route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con convenzioni, esempi e codici di stato.">
+<title data-i18n-title="api.title">Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3</title>
+<meta name="description" data-i18n-description="api.meta" content="Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/api.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sparky-ESP32">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3">
+<meta property="og:description" content="Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/api.html">
+<meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3">
+<meta name="twitter:description" content="Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<script src="assets/theme-init.js"></script>
 <link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3",
+  "description": "Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
+  "url": "https://marcoand75.github.io/Sparky-ESP32/api.html",
+  "inLanguage": "it",
+  "about": {
+    "@type": "SoftwareSourceCode",
+    "name": "Sparky-ESP32",
+    "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+  }
+}
+</script>
 </head>
 <body>
-<header class="top" id="site-header"></header>
+<a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
+<header class="top" id="site-header">
+  <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
+    <a href="index.html" class="brand" aria-label="Sparky-ESP32 — home">
+      <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
+      <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
+    </a>
+    <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div id="navLinks" class="nav-links">
+      <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
+      <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
+      <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
+      <a href="tech.html" class="nav-link" data-i18n="nav.tech">Tecnico</a>
+      <a href="api.html" class="nav-link active" aria-current="page" data-i18n="nav.api">API</a>
+      <a href="docs.html" class="nav-link" data-i18n="nav.docs">Documentazione</a>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" class="nav-link" data-i18n="nav.repo" target="_blank" rel="noopener noreferrer">Repository</a>
+    </div>
+    <div class="nav-actions">
+      <button id="langBtn" class="ctrl-btn lang-btn" type="button" aria-label="Passa all'inglese" title="Passa all'inglese" hidden>
+        <span data-lang-code="it" lang="it">IT</span><span class="lang-divider">/</span><span data-lang-code="en" lang="en">EN</span>
+      </button>
+      <button id="themeBtn" class="ctrl-btn theme-btn" type="button" aria-label="Attiva il tema chiaro" title="Attiva il tema chiaro" aria-pressed="false" hidden>
+        <span class="theme-icon" aria-hidden="true"></span><span class="theme-text">Scuro</span>
+      </button>
+    </div>
+  </nav>
+</header>
 
 <main id="main-content">
   <section class="hero wrap reveal">
@@ -26,7 +90,7 @@
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/web-api.png" alt="Schermata API della web UI" style="display:block;width:100%;border-radius:16px">
+        <img src="img/web-api.png" width="1280" height="900" alt="Schermata API della web UI" style="display:block;width:100%;border-radius:16px" loading="eager" decoding="async" fetchpriority="high">
       </div>
     </div>
   </section>
@@ -293,9 +357,17 @@ curl -X POST "http://<robot-ip>/api/screen?on=false"</code></pre>
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
     <span><span class="pill">MIT</span> <span class="pill">113 route</span> <span class="pill">JSON</span></span>
   </div>
+  <div class="row wrap footer-meta">
+    <span>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
+    </span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
+  </div>
 </footer>
 
-<script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
 </body>

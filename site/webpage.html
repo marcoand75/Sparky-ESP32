@@ -3,13 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="webpage.title">Sparky-ESP32 — Webpage</title>
-<meta name="description" data-i18n-description="webpage.meta" content="Ogni tab e sottotab dell'interfaccia web servita dal robot, con schermate reali e descrizione della funzione.">
+<title data-i18n-title="webpage.title">Sparky-ESP32 Webpage: la console web servita dal robot</title>
+<meta name="description" data-i18n-description="webpage.meta" content="Ogni tab e sottotab della console web servita dal robot Sparky-ESP32: monitoraggio, configurazione, media, file e controllo remoto, con schermate reali dell'interfaccia.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/webpage.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sparky-ESP32">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Sparky-ESP32 Webpage: la console web servita dal robot">
+<meta property="og:description" content="Ogni tab e sottotab della console web servita dal robot Sparky-ESP32: monitoraggio, configurazione, media, file e controllo remoto, con schermate reali dell'interfaccia.">
+<meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/webpage.html">
+<meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Sparky-ESP32 Webpage: la console web servita dal robot">
+<meta name="twitter:description" content="Ogni tab e sottotab della console web servita dal robot Sparky-ESP32: monitoraggio, configurazione, media, file e controllo remoto, con schermate reali dell'interfaccia.">
+<meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<script src="assets/theme-init.js"></script>
 <link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Sparky-ESP32 Webpage: la console web servita dal robot",
+  "description": "Ogni tab e sottotab della console web servita dal robot Sparky-ESP32: monitoraggio, configurazione, media, file e controllo remoto, con schermate reali dell'interfaccia.",
+  "url": "https://marcoand75.github.io/Sparky-ESP32/webpage.html",
+  "inLanguage": "it",
+  "about": {
+    "@type": "SoftwareSourceCode",
+    "name": "Sparky-ESP32",
+    "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+  }
+}
+</script>
 </head>
 <body>
-<header class="top" id="site-header"></header>
+<a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
+<header class="top" id="site-header">
+  <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
+    <a href="index.html" class="brand" aria-label="Sparky-ESP32 — home">
+      <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
+      <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
+    </a>
+    <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div id="navLinks" class="nav-links">
+      <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
+      <a href="webpage.html" class="nav-link active" aria-current="page" data-i18n="nav.webpage">Webpage</a>
+      <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
+      <a href="tech.html" class="nav-link" data-i18n="nav.tech">Tecnico</a>
+      <a href="api.html" class="nav-link" data-i18n="nav.api">API</a>
+      <a href="docs.html" class="nav-link" data-i18n="nav.docs">Documentazione</a>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" class="nav-link" data-i18n="nav.repo" target="_blank" rel="noopener noreferrer">Repository</a>
+    </div>
+    <div class="nav-actions">
+      <button id="langBtn" class="ctrl-btn lang-btn" type="button" aria-label="Passa all'inglese" title="Passa all'inglese" hidden>
+        <span data-lang-code="it" lang="it">IT</span><span class="lang-divider">/</span><span data-lang-code="en" lang="en">EN</span>
+      </button>
+      <button id="themeBtn" class="ctrl-btn theme-btn" type="button" aria-label="Attiva il tema chiaro" title="Attiva il tema chiaro" aria-pressed="false" hidden>
+        <span class="theme-icon" aria-hidden="true"></span><span class="theme-text">Scuro</span>
+      </button>
+    </div>
+  </nav>
+</header>
 
 <main id="main-content">
   <section class="hero wrap reveal">
@@ -26,7 +90,7 @@
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/web-info.png" alt="Schermata Info della web UI">
+        <img src="img/web-info.png" width="1280" height="900" alt="Schermata Info della web UI" loading="eager" decoding="async" fetchpriority="high">
       </div>
     </div>
   </section>
@@ -72,14 +136,14 @@
   <section class="wrap">
     <div class="area reveal"><h3><span class="it">Dispositivo</span><span class="en">Device</span></h3><p class="small muted"><span class="it">Monitoraggio dello stato hardware, configurazione di sistema e parametri del display.</span><span class="en">Hardware-status monitoring, system configuration, and display parameters.</span></p></div>
     <div class="gallery g3 reveal-stagger">
-      <figure class="shot"><img src="img/web-info.png" alt="Tab Info"><figcaption><b>Info</b> — <span class="it">uptime, heap, RSSI, IP, SD, IMU, ora locale e lingue.</span><span class="en">uptime, heap, RSSI, IP, SD, IMU, local time, and languages.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-statistiche.png" alt="Tab Statistiche"><figcaption><b><span class="it">Statistiche</span><span class="en">Statistics</span></b> — <span class="it">serie temporali, eventi principali ed esportazione CSV.</span><span class="en">time series, top events, and CSV export.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-brain.png" alt="Tab Brain"><figcaption><b>Brain</b> — <span class="it">stati, mood corrente e grafo delle espressioni.</span><span class="en">states, current mood, and expression graph.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" alt="Impostazioni interfaccia"><figcaption><b><span class="it">Impostazioni · Interfaccia</span><span class="en">Settings · Interface</span></b> — <span class="it">tema, lingua e luminosità dello schermo.</span><span class="en">theme, language, and screen brightness.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-impostazioni-voce.png" alt="Impostazioni voce"><figcaption><b><span class="it">Impostazioni · Voce</span><span class="en">Settings · Voice</span></b> — <span class="it">volume, soglia push-to-talk e profili vocali.</span><span class="en">volume, push-to-talk threshold, and voice profiles.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-impostazioni-risparmio.png" alt="Impostazioni risparmio"><figcaption><b><span class="it">Impostazioni · Risparmio</span><span class="en">Settings · Power saving</span></b> — <span class="it">dim automatico, timeout display e radio Wi-Fi.</span><span class="en">automatic dimming, display timeout, and Wi-Fi radio.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-impostazioni-notifiche.png" alt="Impostazioni notifiche"><figcaption><b><span class="it">Impostazioni · Notifiche</span><span class="en">Settings · Notifications</span></b> — <span class="it">categorie, priorità e protezione anti-flood.</span><span class="en">categories, priorities, and anti-flood protection.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-impostazioni-connettivita.png" alt="Impostazioni connettività"><figcaption><b><span class="it">Impostazioni · Connettività</span><span class="en">Settings · Connectivity</span></b> — <span class="it">reti salvate, scansione e modalità offline.</span><span class="en">saved networks, scanning, and offline mode.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-info.png" width="1280" height="900" alt="Tab Info" loading="lazy" decoding="async"><figcaption><b>Info</b> — <span class="it">uptime, heap, RSSI, IP, SD, IMU, ora locale e lingue.</span><span class="en">uptime, heap, RSSI, IP, SD, IMU, local time, and languages.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-statistiche.png" width="1280" height="900" alt="Tab Statistiche" loading="lazy" decoding="async"><figcaption><b><span class="it">Statistiche</span><span class="en">Statistics</span></b> — <span class="it">serie temporali, eventi principali ed esportazione CSV.</span><span class="en">time series, top events, and CSV export.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-brain.png" width="1280" height="900" alt="Tab Brain" loading="lazy" decoding="async"><figcaption><b>Brain</b> — <span class="it">stati, mood corrente e grafo delle espressioni.</span><span class="en">states, current mood, and expression graph.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" width="1280" height="900" alt="Impostazioni interfaccia" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Interfaccia</span><span class="en">Settings · Interface</span></b> — <span class="it">tema, lingua e luminosità dello schermo.</span><span class="en">theme, language, and screen brightness.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-voce.png" width="1280" height="900" alt="Impostazioni voce" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Voce</span><span class="en">Settings · Voice</span></b> — <span class="it">volume, soglia push-to-talk e profili vocali.</span><span class="en">volume, push-to-talk threshold, and voice profiles.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-risparmio.png" width="1280" height="900" alt="Impostazioni risparmio" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Risparmio</span><span class="en">Settings · Power saving</span></b> — <span class="it">dim automatico, timeout display e radio Wi-Fi.</span><span class="en">automatic dimming, display timeout, and Wi-Fi radio.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-notifiche.png" width="1280" height="900" alt="Impostazioni notifiche" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Notifiche</span><span class="en">Settings · Notifications</span></b> — <span class="it">categorie, priorità e protezione anti-flood.</span><span class="en">categories, priorities, and anti-flood protection.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-connettivita.png" width="1280" height="900" alt="Impostazioni connettività" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Connettività</span><span class="en">Settings · Connectivity</span></b> — <span class="it">reti salvate, scansione e modalità offline.</span><span class="en">saved networks, scanning, and offline mode.</span></figcaption></figure>
     </div>
   </section>
 
@@ -87,10 +151,10 @@
   <section class="wrap">
     <div class="area reveal"><h3>Robot</h3><p class="small muted"><span class="it">Chat con l'assistente, configurazione dei modelli e gestione delle notifiche interattive.</span><span class="en">Assistant chat, model configuration, and interactive-notification management.</span></p></div>
     <div class="gallery g3 reveal-stagger">
-      <figure class="shot"><img src="img/web-conversazione-chat.png" alt="Tab Chat"><figcaption><b>Chat</b> — <span class="it">conversazione testuale con l'assistente attivo e stato dell'operazione.</span><span class="en">text conversation with the active assistant and operation status.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-conversazione-assistente.png" alt="Tab Assistente"><figcaption><b><span class="it">Assistente</span><span class="en">Assistant</span></b> — <span class="it">profilo Gemini o server OpenAI-compatibile, chiave e modello.</span><span class="en">Gemini profile or OpenAI-compatible server, key, and model.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-conversazione-notifiche.png" alt="Tab Notifiche"><figcaption><b><span class="it">Notifiche</span><span class="en">Notifications</span></b> — <span class="it">fumetto corrente, coda messaggi e risposte sì/no in sospeso.</span><span class="en">current balloon, message queue, and pending yes/no responses.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-news.png" alt="Tab News"><figcaption><b>News</b> — <span class="it">feed RSS/Atom configurabili con titoli e fonte.</span><span class="en">configurable RSS/Atom feeds with headlines and sources.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-chat.png" width="1280" height="900" alt="Tab Chat" loading="lazy" decoding="async"><figcaption><b>Chat</b> — <span class="it">conversazione testuale con l'assistente attivo e stato dell'operazione.</span><span class="en">text conversation with the active assistant and operation status.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-assistente.png" width="1280" height="900" alt="Tab Assistente" loading="lazy" decoding="async"><figcaption><b><span class="it">Assistente</span><span class="en">Assistant</span></b> — <span class="it">profilo Gemini o server OpenAI-compatibile, chiave e modello.</span><span class="en">Gemini profile or OpenAI-compatible server, key, and model.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-conversazione-notifiche.png" width="1280" height="900" alt="Tab Notifiche" loading="lazy" decoding="async"><figcaption><b><span class="it">Notifiche</span><span class="en">Notifications</span></b> — <span class="it">fumetto corrente, coda messaggi e risposte sì/no in sospeso.</span><span class="en">current balloon, message queue, and pending yes/no responses.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-news.png" width="1280" height="900" alt="Tab News" loading="lazy" decoding="async"><figcaption><b>News</b> — <span class="it">feed RSS/Atom configurabili con titoli e fonte.</span><span class="en">configurable RSS/Atom feeds with headlines and sources.</span></figcaption></figure>
     </div>
   </section>
 
@@ -98,12 +162,12 @@
   <section class="wrap">
     <div class="area reveal"><h3>Media</h3><p class="small muted"><span class="it">Musica e audio dalla SD, telecamere MJPEG, video live e comandi a distanza.</span><span class="en">SD music and audio, MJPEG cameras, live video, and remote commands.</span></p></div>
     <div class="gallery g3 reveal-stagger">
-      <figure class="shot"><img src="img/web-media-mp3.png" alt="Tab MP3"><figcaption><b>MP3</b> — <span class="it">playlist dalla SD con play, stop e volume.</span><span class="en">SD playlist with play, stop, and volume.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-media-audio.png" alt="Tab Audio"><figcaption><b>Audio</b> — <span class="it">clip WAV caricate, anteprima e riproduzione immediata.</span><span class="en">uploaded WAV clips, preview, and immediate playback.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-media-gbc.png" alt="Tab Game Boy"><figcaption><b>Game Boy</b> — <span class="it">libreria delle ROM, anteprima del vetro e joypad virtuale.</span><span class="en">ROM library, live glass preview, and virtual joypad.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-streaming-telecamere.png" alt="Tab Telecamere"><figcaption><b><span class="it">Telecamere</span><span class="en">Cameras</span></b> — <span class="it">stream MJPEG dalle telecamere configurate.</span><span class="en">MJPEG streams from configured cameras.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-streaming-video-live.png" alt="Tab Video live"><figcaption><b><span class="it">Video live</span><span class="en">Live video</span></b> — <span class="it">riquadro corrente dello stream attivo.</span><span class="en">current frame from the active stream.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-streaming-controllo.png" alt="Tab Controllo streaming"><figcaption><b><span class="it">Controllo</span><span class="en">Control</span></b> — <span class="it">tasti remoti e invio di tap sul vetro.</span><span class="en">remote keys and tap injection on the glass.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-media-mp3.png" width="1280" height="900" alt="Tab MP3" loading="lazy" decoding="async"><figcaption><b>MP3</b> — <span class="it">playlist dalla SD con play, stop e volume.</span><span class="en">SD playlist with play, stop, and volume.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-media-audio.png" width="1280" height="900" alt="Tab Audio" loading="lazy" decoding="async"><figcaption><b>Audio</b> — <span class="it">clip WAV caricate, anteprima e riproduzione immediata.</span><span class="en">uploaded WAV clips, preview, and immediate playback.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-media-gbc.png" width="1280" height="900" alt="Tab Game Boy" loading="lazy" decoding="async"><figcaption><b>Game Boy</b> — <span class="it">libreria delle ROM, anteprima del vetro e joypad virtuale.</span><span class="en">ROM library, live glass preview, and virtual joypad.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-telecamere.png" width="1280" height="900" alt="Tab Telecamere" loading="lazy" decoding="async"><figcaption><b><span class="it">Telecamere</span><span class="en">Cameras</span></b> — <span class="it">stream MJPEG dalle telecamere configurate.</span><span class="en">MJPEG streams from configured cameras.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-video-live.png" width="1280" height="900" alt="Tab Video live" loading="lazy" decoding="async"><figcaption><b><span class="it">Video live</span><span class="en">Live video</span></b> — <span class="it">riquadro corrente dello stream attivo.</span><span class="en">current frame from the active stream.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-streaming-controllo.png" width="1280" height="900" alt="Tab Controllo streaming" loading="lazy" decoding="async"><figcaption><b><span class="it">Controllo</span><span class="en">Control</span></b> — <span class="it">tasti remoti e invio di tap sul vetro.</span><span class="en">remote keys and tap injection on the glass.</span></figcaption></figure>
     </div>
   </section>
 
@@ -111,9 +175,9 @@
   <section class="wrap">
     <div class="area reveal"><h3><span class="it">Sistema</span><span class="en">System</span></h3><p class="small muted"><span class="it">File della scheda SD, informazioni firmware e riferimento API.</span><span class="en">SD-card files, firmware information, and API reference.</span></p></div>
     <div class="gallery g3 reveal-stagger">
-      <figure class="shot"><img src="img/web-file.png" alt="Tab File"><figcaption><b>File</b> — <span class="it">directory SD, upload, download, rinomina ed eliminazione.</span><span class="en">SD directories, upload, download, rename, and delete.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-informazioni.png" alt="Tab Informazioni"><figcaption><b><span class="it">Informazioni</span><span class="en">Information</span></b> — <span class="it">versione, build, dettagli della board e licenza.</span><span class="en">version, build, board details, and license.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-api.png" alt="Tab API"><figcaption><b>API</b> — <span class="it">riferimento dei route con esempi e prova diretta.</span><span class="en">route reference with examples and direct testing.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-file.png" width="1280" height="900" alt="Tab File" loading="lazy" decoding="async"><figcaption><b>File</b> — <span class="it">directory SD, upload, download, rinomina ed eliminazione.</span><span class="en">SD directories, upload, download, rename, and delete.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-informazioni.png" width="1280" height="900" alt="Tab Informazioni" loading="lazy" decoding="async"><figcaption><b><span class="it">Informazioni</span><span class="en">Information</span></b> — <span class="it">versione, build, dettagli della board e licenza.</span><span class="en">version, build, board details, and license.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-api.png" width="1280" height="900" alt="Tab API" loading="lazy" decoding="async"><figcaption><b>API</b> — <span class="it">riferimento dei route con esempi e prova diretta.</span><span class="en">route reference with examples and direct testing.</span></figcaption></figure>
     </div>
   </section>
 
@@ -132,9 +196,17 @@
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
     <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
   </div>
+  <div class="row wrap footer-meta">
+    <span>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
+    </span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
+  </div>
 </footer>
 
-<script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
 </body>

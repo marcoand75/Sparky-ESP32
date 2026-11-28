@@ -1,40 +1,41 @@
 // Sparky-ESP32 — shared site module
-// Builds the common navigation, manages IT/EN and the colour theme, animates
-// repository counters, reveals content on scroll, and starts hero faces.
+// Progressive enhancement: navigation, language and theme are already in the
+// HTML, this file only wires the controls, animates the repository counters
+// (starting from the real values written in the HTML), reveals content on
+// scroll, and starts hero faces.
 
 import { DICT } from './i18n.js';
 import { HeroFace } from './hero-face.js';
 
 document.documentElement.classList.add('js');
 
-const PAGE_BY_FILE = {
-  'index.html': 'home',
-  'device.html': 'device',
-  'webpage.html': 'webpage',
-  'api.html': 'api',
-  'tech.html': 'tech',
-  'emulator.html': 'emulator',
-  'docs.html': 'docs',
-};
-
 const fileName = location.pathname.split('/').pop() || 'index.html';
-const PAGE_NAME = PAGE_BY_FILE[fileName] || document.body?.dataset.page || 'home';
 
-const NAV_ITEMS = [
-  { id: 'home', key: 'nav.home', href: 'index.html' },
-  { id: 'device', key: 'nav.device', href: 'device.html' },
-  { id: 'webpage', key: 'nav.webpage', href: 'webpage.html' },
-  { id: 'emulator', key: 'nav.emulator', href: 'emulator.html' },
-  { id: 'tech', key: 'nav.tech', href: 'tech.html' },
-  { id: 'api', key: 'nav.api', href: 'api.html' },
-  { id: 'docs', key: 'nav.docs', href: 'docs.html' },
-  { id: 'repo', key: 'nav.repo', href: 'https://github.com/marcoand75/Sparky-ESP32', external: true },
-];
+const STORAGE_PREFIX = 'sparky_';
 
-const storedLanguage = localStorage.getItem('sparky_lang');
-const browserLanguage = navigator.language?.toLowerCase().startsWith('it') ? 'it' : 'en';
-let LANG = DICT[storedLanguage] ? storedLanguage : browserLanguage;
-let THEME = localStorage.getItem('sparky_theme') === 'light' ? 'light' : 'dark';
+function readStorage(key) {
+  try {
+    return localStorage.getItem(STORAGE_PREFIX + key);
+  } catch (error) {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(STORAGE_PREFIX + key, value);
+  } catch (error) {
+    /* private mode or storage disabled: the choice lasts for this page only */
+  }
+}
+
+// The static HTML is Italian: the stored preference wins, otherwise the page
+// keeps its declared language (no automatic browser sniffing, §5.2).
+const storedLanguage = readStorage('lang');
+let LANG = storedLanguage === 'en' || storedLanguage === 'it' ? storedLanguage : 'it';
+// theme-init.js already resolved the theme in <head>; the page must not
+// override it when the script is present.
+let THEME = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 
 function t(key, lang = LANG) {
   return DICT[lang]?.[key] ?? DICT.it?.[key] ?? key;
@@ -50,6 +51,12 @@ function translationFor(element, lang) {
   return DICT[lang]?.[primary] ?? primary;
 }
 
+function setMetaContent(selector, value) {
+  document.querySelectorAll(selector).forEach((element) => {
+    element.setAttribute('content', value);
+  });
+}
+
 function applyLang() {
   document.documentElement.lang = LANG;
 
@@ -59,12 +66,23 @@ function applyLang() {
   });
 
   document.querySelectorAll('[data-i18n-title]').forEach((element) => {
-    element.title = t(element.dataset.i18nTitle, LANG);
+    const value = t(element.dataset.i18nTitle, LANG);
+    // <title> carries its text as content: the title attribute would not
+    // change the document title.
+    if (element.tagName === 'TITLE') element.textContent = value;
+    else element.title = value;
   });
 
-  document.querySelectorAll('[data-i18n-description]').forEach((element) => {
-    element.content = t(element.dataset.i18nDescription, LANG);
-  });
+  const description = document.querySelector('meta[name="description"][data-i18n-description]');
+  if (description) {
+    description.content = t(description.dataset.i18nDescription, LANG);
+    // The social cards follow the visible language.
+    setMetaContent('meta[property="og:title"], meta[name="twitter:title"]', document.title);
+    setMetaContent(
+      'meta[property="og:description"], meta[name="twitter:description"]',
+      description.content
+    );
+  }
 
   document.querySelectorAll('[data-i18n-attr]').forEach((element) => {
     element.dataset.i18nAttr.split(';').forEach((entry) => {
@@ -98,7 +116,7 @@ function applyLang() {
 
 function toggleLang() {
   LANG = LANG === 'it' ? 'en' : 'it';
-  localStorage.setItem('sparky_lang', LANG);
+  writeStorage('lang', LANG);
   applyLang();
 }
 
@@ -110,6 +128,7 @@ function applyTheme() {
     const isDark = THEME === 'dark';
     button.dataset.theme = THEME;
     button.querySelector('.theme-text').textContent = t(isDark ? 'theme.dark' : 'theme.light', LANG);
+    button.setAttribute('aria-pressed', String(isDark));
     button.setAttribute('aria-label', t(isDark ? 'theme.switchToLight' : 'theme.switchToDark', LANG));
     button.setAttribute('title', t(isDark ? 'theme.switchToLight' : 'theme.switchToDark', LANG));
   }
@@ -119,7 +138,7 @@ function applyTheme() {
 
 function toggleTheme() {
   THEME = THEME === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('sparky_theme', THEME);
+  writeStorage('theme', THEME);
   applyTheme();
 }
 
@@ -129,78 +148,56 @@ function menuIcon(open) {
     : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 }
 
-function buildNav() {
-  const header = document.getElementById('site-header');
-  if (!header) return;
-
-  const links = NAV_ITEMS.map((item) => {
-    const isActive = !item.external && item.id === PAGE_NAME;
-    const external = item.external ? ' target="_blank" rel="noopener noreferrer"' : '';
-    const current = isActive ? ' aria-current="page"' : '';
-    return `<a href="${item.href}"${external}${current} data-i18n="${item.key}" class="nav-link${isActive ? ' active' : ''}">${t(item.key)}</a>`;
-  }).join('');
-
-  header.innerHTML = `
-    <a class="skip-link" href="#main-content" data-i18n="nav.skip">Skip to content</a>
-    <nav class="nav wrap" aria-label="Primary navigation" data-i18n-attr="aria-label:nav.label">
-      <a href="index.html" class="brand" aria-label="Sparky-ESP32 home">
-        <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
-        <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
-      </a>
-      <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Open navigation menu" title="Open navigation menu">
-        ${menuIcon(false)}
-      </button>
-      <div id="navLinks" class="nav-links">
-        ${links}
-      </div>
-      <div class="nav-actions">
-        <button id="langBtn" class="ctrl-btn lang-btn" type="button" aria-label="Change language" title="Change language">
-          <span data-lang-code="it">IT</span><span class="lang-divider">/</span><span data-lang-code="en">EN</span>
-        </button>
-        <button id="themeBtn" class="ctrl-btn theme-btn" type="button" aria-label="Toggle theme" title="Toggle theme">
-          <span class="theme-icon" aria-hidden="true"></span><span class="theme-text">Dark</span>
-        </button>
-      </div>
-    </nav>`;
-
+// The navigation is already in the HTML (§3.2): here we only add the mobile
+// menu behaviour and the control wiring.
+function initNav() {
   const menuButton = document.getElementById('menuToggle');
   const menu = document.getElementById('navLinks');
+  const langButton = document.getElementById('langBtn');
+  const themeButton = document.getElementById('themeBtn');
 
-  const setMenu = (open) => {
-    menu.classList.toggle('open', open);
-    menuButton.setAttribute('aria-expanded', String(open));
-    menuButton.setAttribute('aria-label', t(open ? 'nav.closeMenu' : 'nav.openMenu', LANG));
-    menuButton.setAttribute('title', t(open ? 'nav.closeMenu' : 'nav.openMenu', LANG));
-    menuButton.innerHTML = menuIcon(open);
-  };
+  if (menuButton && menu) {
+    menuButton.hidden = false;
 
-  menuButton.addEventListener('click', () => {
-    setMenu(menuButton.getAttribute('aria-expanded') !== 'true');
-  });
+    const setMenu = (open) => {
+      menu.classList.toggle('open', open);
+      menuButton.setAttribute('aria-expanded', String(open));
+      menuButton.setAttribute('aria-label', t(open ? 'nav.closeMenu' : 'nav.openMenu', LANG));
+      menuButton.setAttribute('title', t(open ? 'nav.closeMenu' : 'nav.openMenu', LANG));
+      menuButton.innerHTML = menuIcon(open);
+    };
 
-  menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenu(false)));
+    menuButton.addEventListener('click', () => {
+      setMenu(menuButton.getAttribute('aria-expanded') !== 'true');
+    });
 
-  const desktopQuery = window.matchMedia('(min-width: 981px)');
-  desktopQuery.addEventListener('change', (event) => {
-    if (event.matches) setMenu(false);
-  });
+    menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenu(false)));
 
-  document.getElementById('langBtn')?.addEventListener('click', toggleLang);
-  document.getElementById('themeBtn')?.addEventListener('click', toggleTheme);
+    const desktopQuery = window.matchMedia('(min-width: 981px)');
+    desktopQuery.addEventListener('change', (event) => {
+      if (event.matches) setMenu(false);
+    });
+  }
+
+  if (langButton) {
+    langButton.hidden = false;
+    langButton.addEventListener('click', toggleLang);
+  }
+
+  if (themeButton) {
+    themeButton.hidden = false;
+    themeButton.addEventListener('click', toggleTheme);
+  }
 }
 
+// The real value lives in the HTML (data-count): the animation only replays
+// it, it never invents it (§12.4).
 function initCounters() {
-  if (!window.SITE_STATS) return;
-  const targets = document.querySelectorAll('[data-key]');
-
-  targets.forEach((element) => {
-    const value = window.SITE_STATS[element.dataset.key];
-    if (value == null) return;
-    element.dataset.count = String(value);
-  });
+  const targets = document.querySelectorAll('[data-stat]');
 
   const animate = (element) => {
     const target = Number(element.dataset.count);
+    if (!Number.isFinite(target)) return;
     const divisor = Number(element.dataset.div || 1);
     const suffix = element.dataset.suffix || '';
     const start = performance.now();
@@ -217,6 +214,8 @@ function initCounters() {
     requestAnimationFrame(tick);
   };
 
+  if (!targets.length || !('IntersectionObserver' in window)) return;
+
   const observer = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (!entry.isIntersecting) return;
@@ -228,19 +227,31 @@ function initCounters() {
   targets.forEach((element) => observer.observe(element));
 }
 
+// Only what is below the fold is hidden, and only when the observer exists.
 function initReveals() {
   const elements = document.querySelectorAll('.reveal, .reveal-stagger');
   if (!elements.length) return;
 
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (still || !('IntersectionObserver' in window)) return;
+
   const observer = new IntersectionObserver((entries, instance) => {
     entries.forEach((entry) => {
       if (!entry.isIntersecting) return;
+      entry.target.classList.remove('pending');
       entry.target.classList.add('visible');
       instance.unobserve(entry.target);
     });
   }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
 
-  elements.forEach((element) => observer.observe(element));
+  elements.forEach((element) => {
+    if (element.getBoundingClientRect().top > innerHeight) {
+      element.classList.add('pending');
+      observer.observe(element);
+    } else {
+      element.classList.add('visible');
+    }
+  });
 }
 
 function initHeroFaces() {
@@ -459,22 +470,9 @@ function initLightbox() {
   syncLabels();
 }
 
-function loadStats() {
-  // stats.js is regenerated by tools/site_update.ps1; the cache-busting query
-  // refreshes the counters even when the host or the browser caches assets.
-  return new Promise((resolve) => {
-    const script = document.createElement('script');
-    script.src = `assets/stats.js?v=${Date.now()}`;
-    script.onload = resolve;
-    script.onerror = resolve;
-    document.head.appendChild(script);
-  });
-}
-
-async function init() {
-  buildNav();
+function init() {
+  initNav();
   initHeroFaces();
-  await loadStats();
   initCounters();
   initReveals();
   initLightbox();
@@ -491,6 +489,7 @@ if (document.readyState === 'loading') {
 window.SparkySite = {
   get language() { return LANG; },
   get theme() { return THEME; },
+  get page() { return fileName; },
   toggleLanguage: toggleLang,
   toggleTheme: toggleTheme,
 };

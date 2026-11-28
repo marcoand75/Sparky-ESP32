@@ -3,13 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="device.title">Sparky-ESP32 — Device</title>
-<meta name="description" data-i18n-description="device.meta" content="Tutte le schermate del dispositivo: viso animato, atti e ogni app del menu catturate dal display AMOLED 368×448. Dati sensibili mascherati.">
+<title data-i18n-title="device.title">Sparky-ESP32 Device: hardware, display e le 13 app</title>
+<meta name="description" data-i18n-description="device.meta" content="Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/device.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sparky-ESP32">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Sparky-ESP32 Device: hardware, display e le 13 app">
+<meta property="og:description" content="Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.">
+<meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/device.html">
+<meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Sparky-ESP32 Device: hardware, display e le 13 app">
+<meta name="twitter:description" content="Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.">
+<meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<script src="assets/theme-init.js"></script>
 <link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Sparky-ESP32 Device: hardware, display e le 13 app",
+  "description": "Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.",
+  "url": "https://marcoand75.github.io/Sparky-ESP32/device.html",
+  "inLanguage": "it",
+  "about": {
+    "@type": "SoftwareSourceCode",
+    "name": "Sparky-ESP32",
+    "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+  }
+}
+</script>
 </head>
 <body>
-<header class="top" id="site-header"></header>
+<a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
+<header class="top" id="site-header">
+  <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
+    <a href="index.html" class="brand" aria-label="Sparky-ESP32 — home">
+      <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
+      <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
+    </a>
+    <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div id="navLinks" class="nav-links">
+      <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="device.html" class="nav-link active" aria-current="page" data-i18n="nav.device">Device</a>
+      <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
+      <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
+      <a href="tech.html" class="nav-link" data-i18n="nav.tech">Tecnico</a>
+      <a href="api.html" class="nav-link" data-i18n="nav.api">API</a>
+      <a href="docs.html" class="nav-link" data-i18n="nav.docs">Documentazione</a>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" class="nav-link" data-i18n="nav.repo" target="_blank" rel="noopener noreferrer">Repository</a>
+    </div>
+    <div class="nav-actions">
+      <button id="langBtn" class="ctrl-btn lang-btn" type="button" aria-label="Passa all'inglese" title="Passa all'inglese" hidden>
+        <span data-lang-code="it" lang="it">IT</span><span class="lang-divider">/</span><span data-lang-code="en" lang="en">EN</span>
+      </button>
+      <button id="themeBtn" class="ctrl-btn theme-btn" type="button" aria-label="Attiva il tema chiaro" title="Attiva il tema chiaro" aria-pressed="false" hidden>
+        <span class="theme-icon" aria-hidden="true"></span><span class="theme-text">Scuro</span>
+      </button>
+    </div>
+  </nav>
+</header>
 
 <main id="main-content">
   <section class="hero wrap reveal">
@@ -67,19 +131,19 @@
       <p class="section-lead"><span class="it">Il launcher è il punto di ingresso del vetro. Ogni app possiede una schermata dedicata e può essere aperta anche dall'esterno con <code>POST /api/app/<id>?action=open</code>. Le app BLE e Wi-Fi restano accessibili via API anche se sono nascoste nel launcher.</span><span class="en">The launcher is the on-glass entry point. Every app has a dedicated screen and can also be opened externally with <code>POST /api/app/<id>?action=open</code>. The BLE and Wi-Fi apps remain available through the API even though they are hidden from the launcher.</span></p>
     </div>
     <div class="gallery g4 reveal-stagger" style="transition-delay:.05s">
-      <figure class="shot"><img src="img/dev-launcher.png" alt="Launcher del dispositivo"><figcaption><b>Launcher</b> — <span class="it">menu principale; il tap apre un'app, lo swipe scorre le voci.</span><span class="en">main menu; tap to open an app, swipe to scroll items.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-music.png" alt="Player musicale"><figcaption><b>Musica</b> — <span class="it">player MP3 dalla scheda SD con playlist, trasporti e volume.</span><span class="en">SD-card MP3 player with playlist, transport controls, and volume.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-gallery.png" alt="Galleria fotografica"><figcaption><b>Galleria</b> — <span class="it">immagini archiviate sulla scheda SD con anteprima e navigazione.</span><span class="en">images stored on the SD card with preview and navigation.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-gbc.png" alt="Emulatore Game Boy"><figcaption><b>Game Boy</b> — <span class="it">emulatore GB/GBC con ROM residenti sulla scheda SD.</span><span class="en">GB/GBC emulator with ROMs stored on the SD card.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-news.png" alt="Lettore di notizie"><figcaption><b>News</b> — <span class="it">lettore RSS/Atom con titoli, fonti e selezione dei feed.</span><span class="en">RSS/Atom reader with headlines, sources, and feed selection.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-stream.png" alt="Streaming video"><figcaption><b>Streaming</b> — <span class="it"> telecamere MJPEG e video dal vivo sul display.</span><span class="en">MJPEG cameras and live video on the display.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-info.png" alt="Informazioni di sistema"><figcaption><b>Info</b> — <span class="it">stato del sistema, rete, batteria, uptime e sensori; IP mascherato.</span><span class="en">system status, network, battery, uptime, and sensors; IP masked.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-settings.png" alt="Impostazioni del dispositivo"><figcaption><b>Impostazioni</b> — <span class="it">volume, luminosità, suoni, push-to-talk e risparmio energetico.</span><span class="en">volume, brightness, sounds, push-to-talk, and power saving.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-assistant.png" alt="Assistente AI"><figcaption><b>Assistente AI</b> — <span class="it">stato della sessione, profilo attivo e configurazione della voce.</span><span class="en">session status, active profile, and voice configuration.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-diag.png" alt="Diagnostica globale"><figcaption><b>Diagnostica</b> — <span class="it">verifica coordinata di display, touch, microfono e codec audio.</span><span class="en">coordinated check of display, touch, microphone, and audio codec.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-bruce.png" alt="Strumenti di rete"><figcaption><b>Strumenti di rete</b> — <span class="it">utility per scansione, diagnostica e gestione delle reti locali.</span><span class="en">utilities for scanning, diagnostics, and local-network management.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-ble.png" alt="Scanner BLE"><figcaption><b>BLE Scanner</b> — <span class="it">scansione dei dispositivi BLE vicini e dei servizi GATT.</span><span class="en">scan of nearby BLE devices and their GATT services.</span></figcaption></figure>
-      <figure class="shot"><img src="img/dev-wifi.png" alt="Configurazione Wi-Fi"><figcaption><b>Wi-Fi</b> — <span class="it">reti disponibili, connessione e profili salvati; SSID mascherato.</span><span class="en">available networks, connection, and saved profiles; SSID masked.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-launcher.png" width="368" height="448" alt="Launcher del dispositivo" loading="lazy" decoding="async"><figcaption><b>Launcher</b> — <span class="it">menu principale; il tap apre un'app, lo swipe scorre le voci.</span><span class="en">main menu; tap to open an app, swipe to scroll items.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-music.png" width="368" height="448" alt="Player musicale" loading="lazy" decoding="async"><figcaption><b>Musica</b> — <span class="it">player MP3 dalla scheda SD con playlist, trasporti e volume.</span><span class="en">SD-card MP3 player with playlist, transport controls, and volume.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-gallery.png" width="368" height="448" alt="Galleria fotografica" loading="lazy" decoding="async"><figcaption><b>Galleria</b> — <span class="it">immagini archiviate sulla scheda SD con anteprima e navigazione.</span><span class="en">images stored on the SD card with preview and navigation.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-gbc.png" width="368" height="448" alt="Emulatore Game Boy" loading="lazy" decoding="async"><figcaption><b>Game Boy</b> — <span class="it">emulatore GB/GBC con ROM residenti sulla scheda SD.</span><span class="en">GB/GBC emulator with ROMs stored on the SD card.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-news.png" width="368" height="448" alt="Lettore di notizie" loading="lazy" decoding="async"><figcaption><b>News</b> — <span class="it">lettore RSS/Atom con titoli, fonti e selezione dei feed.</span><span class="en">RSS/Atom reader with headlines, sources, and feed selection.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-stream.png" width="368" height="448" alt="Streaming video" loading="lazy" decoding="async"><figcaption><b>Streaming</b> — <span class="it"> telecamere MJPEG e video dal vivo sul display.</span><span class="en">MJPEG cameras and live video on the display.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-info.png" width="368" height="448" alt="Informazioni di sistema" loading="lazy" decoding="async"><figcaption><b>Info</b> — <span class="it">stato del sistema, rete, batteria, uptime e sensori; IP mascherato.</span><span class="en">system status, network, battery, uptime, and sensors; IP masked.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-settings.png" width="368" height="448" alt="Impostazioni del dispositivo" loading="lazy" decoding="async"><figcaption><b>Impostazioni</b> — <span class="it">volume, luminosità, suoni, push-to-talk e risparmio energetico.</span><span class="en">volume, brightness, sounds, push-to-talk, and power saving.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-assistant.png" width="368" height="448" alt="Assistente AI" loading="lazy" decoding="async"><figcaption><b>Assistente AI</b> — <span class="it">stato della sessione, profilo attivo e configurazione della voce.</span><span class="en">session status, active profile, and voice configuration.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-diag.png" width="368" height="448" alt="Diagnostica globale" loading="lazy" decoding="async"><figcaption><b>Diagnostica</b> — <span class="it">verifica coordinata di display, touch, microfono e codec audio.</span><span class="en">coordinated check of display, touch, microphone, and audio codec.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-bruce.png" width="368" height="448" alt="Strumenti di rete" loading="lazy" decoding="async"><figcaption><b>Strumenti di rete</b> — <span class="it">utility per scansione, diagnostica e gestione delle reti locali.</span><span class="en">utilities for scanning, diagnostics, and local-network management.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-ble.png" width="368" height="448" alt="Scanner BLE" loading="lazy" decoding="async"><figcaption><b>BLE Scanner</b> — <span class="it">scansione dei dispositivi BLE vicini e dei servizi GATT.</span><span class="en">scan of nearby BLE devices and their GATT services.</span></figcaption></figure>
+      <figure class="shot"><img src="img/dev-wifi.png" width="368" height="448" alt="Configurazione Wi-Fi" loading="lazy" decoding="async"><figcaption><b>Wi-Fi</b> — <span class="it">reti disponibili, connessione e profili salvati; SSID mascherato.</span><span class="en">available networks, connection, and saved profiles; SSID masked.</span></figcaption></figure>
     </div>
     <div class="note warn reveal" style="margin-top:20px">
       <strong><span class="it">Mascheramento dei dati sensibili:</span><span class="en">Sensitive-data masking:</span></strong>
@@ -128,8 +192,8 @@
           </ul>
         </div>
         <div class="grid g2" style="margin-top:18px">
-          <figure class="shot"><img src="img/device-board.webp" alt="Schema della board ESP32-S3"><figcaption><b><span class="it">Schema board</span><span class="en">Board layout</span></b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8 con connettori e componenti principali.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8 with connectors and primary components.</span></figcaption></figure>
-          <figure class="shot"><img src="img/board-details.webp" alt="Dettaglio del pinout"><figcaption><b><span class="it">Dettagli pinout</span><span class="en">Pinout details</span></b> — <span class="it">mappatura GPIO per display, touch, IMU, audio, alimentazione e pulsanti.</span><span class="en">GPIO mapping for display, touch, IMU, audio, power, and buttons.</span></figcaption></figure>
+          <figure class="shot"><img src="img/device-board.webp" width="960" height="699" alt="Schema della board ESP32-S3" loading="lazy" decoding="async"><figcaption><b><span class="it">Schema board</span><span class="en">Board layout</span></b> — <span class="it">Waveshare ESP32-S3-Touch-AMOLED-1.8 con connettori e componenti principali.</span><span class="en">Waveshare ESP32-S3-Touch-AMOLED-1.8 with connectors and primary components.</span></figcaption></figure>
+          <figure class="shot"><img src="img/board-details.webp" width="960" height="684" alt="Dettaglio del pinout" loading="lazy" decoding="async"><figcaption><b><span class="it">Dettagli pinout</span><span class="en">Pinout details</span></b> — <span class="it">mappatura GPIO per display, touch, IMU, audio, alimentazione e pulsanti.</span><span class="en">GPIO mapping for display, touch, IMU, audio, power, and buttons.</span></figcaption></figure>
         </div>
       </div>
     </div>
@@ -154,9 +218,17 @@
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
     <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
   </div>
+  <div class="row wrap footer-meta">
+    <span>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
+    </span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
+  </div>
 </footer>
 
-<script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
 </body>

@@ -3,13 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="docs.title">Sparky-ESP32 — Documentazione firmware</title>
-<meta name="description" data-i18n-description="docs.meta" content="Sintesi bilingue della documentazione firmware: architettura, hardware, build, API HTTP, rete, standard di sviluppo, limiti noti e contraddizioni aperte.">
+<title data-i18n-title="docs.title">Sparky-ESP32 Docs: documentazione e guida del sito</title>
+<meta name="description" data-i18n-description="docs.meta" content="Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/docs.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sparky-ESP32">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Sparky-ESP32 Docs: documentazione e guida del sito">
+<meta property="og:description" content="Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.">
+<meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/docs.html">
+<meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Sparky-ESP32 Docs: documentazione e guida del sito">
+<meta name="twitter:description" content="Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.">
+<meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
+<meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
+<script src="assets/theme-init.js"></script>
 <link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Sparky-ESP32 Docs: documentazione e guida del sito",
+  "description": "Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.",
+  "url": "https://marcoand75.github.io/Sparky-ESP32/docs.html",
+  "inLanguage": "it",
+  "about": {
+    "@type": "SoftwareSourceCode",
+    "name": "Sparky-ESP32",
+    "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+  }
+}
+</script>
 </head>
 <body>
-<header class="top" id="site-header"></header>
+<a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
+<header class="top" id="site-header">
+  <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
+    <a href="index.html" class="brand" aria-label="Sparky-ESP32 — home">
+      <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
+      <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
+    </a>
+    <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div id="navLinks" class="nav-links">
+      <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
+      <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
+      <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
+      <a href="tech.html" class="nav-link" data-i18n="nav.tech">Tecnico</a>
+      <a href="api.html" class="nav-link" data-i18n="nav.api">API</a>
+      <a href="docs.html" class="nav-link active" aria-current="page" data-i18n="nav.docs">Documentazione</a>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" class="nav-link" data-i18n="nav.repo" target="_blank" rel="noopener noreferrer">Repository</a>
+    </div>
+    <div class="nav-actions">
+      <button id="langBtn" class="ctrl-btn lang-btn" type="button" aria-label="Passa all'inglese" title="Passa all'inglese" hidden>
+        <span data-lang-code="it" lang="it">IT</span><span class="lang-divider">/</span><span data-lang-code="en" lang="en">EN</span>
+      </button>
+      <button id="themeBtn" class="ctrl-btn theme-btn" type="button" aria-label="Attiva il tema chiaro" title="Attiva il tema chiaro" aria-pressed="false" hidden>
+        <span class="theme-icon" aria-hidden="true"></span><span class="theme-text">Scuro</span>
+      </button>
+    </div>
+  </nav>
+</header>
 
 <main id="main-content">
   <section class="hero wrap reveal">
@@ -33,7 +97,7 @@
     </div>
     <div class="hero-face-wrap reveal" style="transition-delay:.15s">
       <div class="hero-face-frame">
-        <img src="img/web-info.png" alt="Schermata Informazioni della web UI" style="display:block;width:100%;border-radius:16px">
+        <img src="img/web-info.png" width="1280" height="900" alt="Schermata Informazioni della web UI" style="display:block;width:100%;border-radius:16px" loading="eager" decoding="async" fetchpriority="high">
       </div>
     </div>
   </section>
@@ -452,6 +516,33 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
     </div>
   </section>
 
+  <!-- ===== SITE STANDARD ===== -->
+  <section id="site-standard" class="wrap">
+    <div class="section-head reveal">
+      <div><h2><span class="it">Il sito e il suo standard</span><span class="en">The site and its standard</span></h2></div>
+      <p class="section-lead"><span class="it">Anche il sito è un deliverable del progetto e segue lo standard di sito v2.0.0: HTML completo, un solo CSS, nessun blocco sul contenuto, dati strutturati e controllo automatico in CI.</span><span class="en">The site is a project deliverable too and follows site standard v2.0.0: complete HTML, a single CSS file, no blocking on the content, structured data, and an automated check in CI.</span></p>
+    </div>
+    <div class="g2">
+      <div class="panel reveal">
+        <h3><span class="it">Documenti di riferimento</span><span class="en">Reference documents</span></h3>
+        <ul class="feature-list">
+          <li><code>docs/SITE-STANDARD.md</code> — <span class="it">lo standard applicato (copia del template v2.0.0)</span><span class="en">the standard in force (copy of the v2.0.0 template)</span></li>
+          <li><code>docs/SITE-PROFILE.md</code> — <span class="it">dati del progetto, gap analysis, deroghe, stato di pubblicazione</span><span class="en">project data, gap analysis, derogations, publication status</span></li>
+          <li><code>docs/SITE-UPDATE.md</code> — <span class="it">promemoria operativo per l'aggiornamento</span><span class="en">operational reminder for updates</span></li>
+          <li><code>SITE_GOVERNANCE.md</code> — <span class="it">governance del sito nel repository</span><span class="en">site governance in the repository</span></li>
+          <li><code>site.config.json</code> — <span class="it">dati macchina: baseUrl, lingue, versione standard</span><span class="en">machine data: baseUrl, languages, standard version</span></li>
+        </ul>
+      </div>
+      <div class="panel reveal">
+        <h3><span class="it">Comandi</span><span class="en">Commands</span></h3>
+        <pre class="code"><code>py tools/check_site.py        # controllo: 0 errori, 0 avvisi
+pwsh tools/site_update.ps1    # contatori con i valori reali nell'HTML</code></pre>
+        <p><span class="it">Il workflow <code>.github/workflows/pages.yml</code> esegue il controllo a ogni push su <code>main</code> e a ogni pull request; il deploy resta subordinato all'autorizzazione di pubblicazione.</span><span class="en">The <code>.github/workflows/pages.yml</code> workflow runs the check on every push to <code>main</code> and on every pull request; the deploy stays subject to publication authorisation.</span></p>
+        <p><span class="it">Deroga attiva: <strong>D-001</strong> — un solo URL per lingua con toggle client-side, quindi niente <code>hreflang</code> né voce <code>en/</code> in sitemap e <code>llms.txt</code>.</span><span class="en">Active derogation: <strong>D-001</strong> — one URL per language with a client-side toggle, so no <code>hreflang</code> and no <code>en/</code> entry in the sitemap and <code>llms.txt</code>.</span></p>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== FINAL ===== -->
   <section class="wrap" style="margin-bottom:40px">
     <div class="note ok reveal">
@@ -473,11 +564,19 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">IT / EN</span> <span class="pill">docs/ · 14 file</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">IT / EN</span> <span class="pill">docs/ · 14 firmware docs</span></span>
+  </div>
+  <div class="row wrap footer-meta">
+    <span>
+      <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
+    </span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>
 
-<script src="assets/stats.js"></script>
 <script src="assets/i18n.js" type="module"></script>
 <script src="assets/site.js" type="module"></script>
 </body>
