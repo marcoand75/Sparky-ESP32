@@ -1,0 +1,25 @@
+{
+  "_source": "http://192.168.100.79/api/fs/list?path=/sparky/gbc (real device inventory)",
+  "_note": "The ROM images are commercial titles and stay out of the repository. Two of them are staged locally in the emulator SD card (emulator/sdcard/sparky/gbc/) for the demo; this file is the inventory only.",
+  "roms": [
+    { "name": "Aliens.Thanatos.Encounter.gbc", "size": 1048576 },
+    { "name": "Asteroids.gbc", "size": 1048576 },
+    { "name": "Blade.gbc", "size": 1048576 },
+    { "name": "Ghosts.n.Goblins.gbc", "size": 1048576 },
+    { "name": "Driver-You.Are.the.Wheel.man.gbc", "size": 1048576 },
+    { "name": "Dragons.Lair.gbc", "size": 4194304 },
+    { "name": "HarryPotter.and.the.Chamber.of.Secrets.gbc", "size": 4194304 },
+    { "name": "Metal.Gear.Solid.gbc", "size": 2097152 },
+    { "name": "Rayman.2.gbc", "size": 4194304 },
+    { "name": "Rayman.gbc", "size": 4194304 },
+    { "name": "Tetris.DX.World.gbc", "size": 524288 },
+    { "name": "Grand.Theft.Auto.gbc", "size": 4194304 },
+    { "name": "Grand.Theft.Auto.2.gbc", "size": 2097152 },
+    { "name": "NBA.Jam.2001.gbc", "size": 1048576 },
+    { "name": "Oddworld.Adventures.2.gbc", "size": 1048576 }
+  ],
+  "staged_locally": [
+    { "name": "Tetris.DX.World.gbc", "size": 524288 },
+    { "name": "Aliens.Thanatos.Encounter.gbc", "size": 1048576 }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "ok": true,
+  "loading": false,
+  "count": 24,
+  "error": "",
+  "items": [
+    {
+      "t": "European Commission Declares Browser Competition a Digital Markets Act Priority",
+      "s": "HN"
+    },
+    {
+      "t": "Indie web browser Ladybird enters alpha testing",
+      "s": "HN"
+    },
+    {
+      "t": "The group chat where your AI talks behind your back",
+      "s": "HN"
+    },
+    {
+      "t": "Buy Nothing Day - Friday November 27th 2026",
+      "s": "HN"
+    },
+    {
+      "t": "The need for a formally verifiable mainstream programming language",
+      "s": "HN"
+    },
+    {
+      "t": "The Cutthroat Business of Shipwrecks",
+      "s": "HN"
+    },
+    {
+      "t": "Hard Drive pricing has gotten bad",
+      "s": "HN"
+    },
+    {
+      "t": "Novita, StreamLake, etc. are ByteDance Ark wrappers",
+      "s": "HN"
+    },
+    {
+      "t": "AI made self-hosting fun again",
+      "s": "HN"
+    },
+    {
+      "t": "Kamil Khan Mumtaz: Pakistani architect, admired at home, almost invisible abroad",
+      "s": "HN"
+    },
+    {
+      "t": "Company Culture = Slack Emoji  Headcount",
+      "s": "HN"
+    },
+    {
+      "t": "Rvoip: VoIP stack in Rust",
+      "s": "HN"
+    },
+    {
+      "t": "An introduction to uncertainty in machine learning",
+      "s": "HN"
+    },
+    {
+      "t": "Largest 2D Chart library in the world using BUI: BlenderUI",
+      "s": "HN"
+    },
+    {
+      "t": "George Whitesides, 1939-2026",
+      "s": "HN"
+    },
+    {
+      "t": "CTO of 'RansomwareHelp' indicted for wire fraud",
+      "s": "HN"
+    },
+    {
+      "t": "YouTube Ad Punisher - Auto-reloads YouTube pages when an ad plays",
+      "s": "HN"
+    },
+    {
+      "t": "AMD-specific fork of llama.cpp",
+      "s": "HN"
+    },
+    {
+      "t": "Show HN: I wrote an entire Vim manual over 4 years",
+      "s": "HN"
+    },
+    {
+      "t": "Tell HN: Happy Thanksgiving",
+      "s": "HN"
+    },
+    {
+      "t": "Zelensky criticises 'strange' Trump-Putin friendship in BBC interview",
+      "s": "BW"
+    },
+    {
+      "t": "Hundreds of thousands still without power after storms hit US on Thanksgiving",
+      "s": "BW"
+    },
+    {
+      "t": "Leaders clash in final Spain election debate as housing dominates run-in",
+      "s": "BW"
+    },
+    {
+      "t": "Italy's former police chief rejected mafia inquiry allegations before death",
+      "s": "BW"
+    }
+  ],
+  "_provenance": "direct feeds (the device refused its own fetch)",
+  "_feeds": [
+    {
+      "name": "Hacker News",
+      "url": "https://hnrss.org/frontpage"
+    },
+    {
+      "name": "BBC World",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "files": [
+    {
+      "source": "gbc/sparky-test.gb",
+      "target": "/sparky/gbc/sparky-test.gb",
+      "size": 32768,
+      "sha256": "df40312d48fccb67a11d23451bc0b935c63ce0052e1f281b6205fc9ea097f578"
+    },
+    {
+      "source": "music/sparky-test-tone.mp3",
+      "target": "/sparky/music/sparky-test-tone.mp3",
+      "size": 16749,
+      "sha256": "d76f073e1a9911730c4c4cfbf0fb7eaf41b671a31c61b29325b40767b33e6f43"
+    },
+    {
+      "source": "music/sparky-test-tone.wav",
+      "target": "/sparky/music/sparky-test-tone.wav",
+      "size": 64044,
+      "sha256": "068adc584ff4b57e686c1dc2bebfe9a53bc01f9ec73f66a1d66ea3b8f1330031"
+    },
+    {
+      "source": "photos/sparky-test-pattern.png",
+      "target": "/sparky/photos/sparky-test-pattern.png",
+      "size": 286,
+      "sha256": "c6f365188405f5a9b7f1a3a8766130657135d1fe7a96d6dea10f69385f1951bc"
+    },
+    {
+      "source": "photos/sparky-test.png",
+      "target": "/sparky/photos/sparky-test.png",
+      "size": 744,
+      "sha256": "c36030cdb7fb2e62d25be36fcd2985e60ec14ce0b0ae78d37bd81e8ca615813a"
+    }
+  ],
+  "device": {
+    "comment": "Il set demo catturato sul robot vero: foto e lista delle telecamere. Si carica con stage_testdata.py --set device.",
+    "files": [
+      {
+        "source": "device/photos/IMG-20261010-WA0005.jpeg",
+        "target": "/sparky/photos/IMG-20261010-WA0005.jpeg",
+        "size": 961236,
+        "sha256": "a99d06df57085d4c04ab554af2ac52d7f73c6b6cb78994a8ca08cf7dca638891"
+      },
+      {
+        "source": "device/photos/IMG-20261012-WA0013.jpeg",
+        "target": "/sparky/photos/IMG-20261012-WA0013.jpeg",
+        "size": 665120,
+        "sha256": "434006f105229bd9c5b35c885e0ad4d1de26f4a4df54a85ae343ec48da3e1a57"
+      },
+      {
+        "source": "device/streams.json",
+        "target": "/streams.json",
+        "size": 1316,
+        "sha256": "ecfc249ba33e91c42e25627f57753ecdcb558741ef9d5542a98702643eccd7bc"
+      }
+    ],
+    "reference": [
+      {
+        "source": "device/gbc/roms.json",
+        "size": 1331,
+        "sha256": "c5849925f2324e6b5e83243e697144ad07b550d24f001ad25b67fead0d087fb8",
+        "why": "Il catalogo delle 15 ROM della scheda: solo documentazione, le ROM sono protette da copyright e non stanno nel repo. Il device le legge dalla SD, non da un JSON."
+      },
+      {
+        "source": "device/news.json",
+        "size": 2754,
+        "sha256": "dfdecb8f3fc226fd4d37856a26e941cb500da8f4fff261d6e3de571b9bcfbdeb",
+        "why": "Le notizie sono uno snapshot di quelle lette sul host: il device le scarica dai feed (e sul robot vero fallisce per memoria contigua), non c'è una route per iniettarle."
+      },
+      {
+        "source": "device/README.md",
+        "size": 2528,
+        "sha256": "d9eccc32c3b0bb8abef6ed31d01094051f1b4a5f003cdf8f48ffb5e5984579bb",
+        "why": "Le note del set: cosa è la password delle telecamere (redatta) e come rigenerare gli snapshot."
+      }
+    ]
+  }
+}

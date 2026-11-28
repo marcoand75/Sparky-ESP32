@@ -1,0 +1,42 @@
+{
+  "_source": "http://192.168.100.79/api/streams (real device snapshot)",
+  "_note": "The four local cameras embed the device password in the query string: it is redacted here. GOLF and INCROCIO are public URLs and are kept verbatim.",
+  "streams": [
+    {
+      "name": "CANCELLO",
+      "url": "http://128.116.238.216:8083/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "user": "",
+      "hasPassword": false
+    },
+    {
+      "name": "GARAGE",
+      "url": "http://128.116.238.216:8082/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "user": "",
+      "hasPassword": false
+    },
+    {
+      "name": "GIARDINO",
+      "url": "http://128.116.238.216:8081/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "user": "",
+      "hasPassword": false
+    },
+    {
+      "name": "PORTICO",
+      "url": "http://128.116.238.216:8080/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "user": "",
+      "hasPassword": false
+    },
+    {
+      "name": "GOLF",
+      "url": "http://80.245.224.153/record/current.jpg",
+      "user": "",
+      "hasPassword": false
+    },
+    {
+      "name": "INCROCIO",
+      "url": "http://82.77.203.219:8080/record/current.jpg",
+      "user": "",
+      "hasPassword": false
+    }
+  ]
+}
