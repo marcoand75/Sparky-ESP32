@@ -1395,7 +1395,6 @@ static void handleApiScreenBmp() {
   // One row at a time, bottom-up (the BMP order), converted from RGB565 to BGR888.
   uint8_t *rowBuf = (uint8_t *)ps_malloc(row);
   if (!rowBuf) {
-    server->client().println();
     return;
   }
   const uint16_t *fb = canvas.pixels();
@@ -1416,7 +1415,9 @@ static void handleApiScreenBmp() {
     if ((y & 31) == 0) delay(1);
   }
   free(rowBuf);
-  server->client().println();
+  // No extra byte after the body (same as the small frame below): the answer has a
+  // fixed Content-Length and a stray "\n" would break the next request of the
+  // keep-alive connection.
 }
 
 // ---- a very small frame for the remote-control page --------------------------------
@@ -1470,7 +1471,6 @@ static void handleApiScreenVlq() {
   uint8_t *frame = (uint8_t *)ps_malloc(total);
   if (!frame) {
     server->sendContent((const char *)hdr, sizeof(hdr));
-    server->client().println();
     return;
   }
   memcpy(frame, hdr, sizeof(hdr));
@@ -1489,7 +1489,9 @@ static void handleApiScreenVlq() {
   }
   server->sendContent((const char *)frame, total);
   free(frame);
-  server->client().println();
+  // No extra byte after the body: the answer has a fixed Content-Length, so a stray
+  // "\n" would stay in the socket and break the NEXT request of the keep-alive
+  // connection (the browser reported it as ERR_CONTENT_LENGTH_MISMATCH).
 }
 
 // A tap injected by the web. The coordinates are FACE UNITS, the same space the apps
@@ -1849,7 +1851,13 @@ static void handleApiAppCommand() {
   String verb = server->arg("action");
   if (!verb.length()) verb = server->arg("cmd");
   if (!verb.length()) verb = server->arg("key");
-  int steps = server->arg("arg").toInt();
+  // The argument of the command. It is kept as a string because not every command
+  // counts steps: the BLE scanner takes an address, the Game Boy takes the index
+  // of the ROM to load (0 is a valid index, so the number cannot be clamped).
+  // "arg" is the usual spelling, "addr" the one the scanner uses.
+  String cmdArg = server->arg("arg");
+  if (!cmdArg.length()) cmdArg = server->arg("addr");
+  int steps = cmdArg.toInt();
   if (!verb.length()) {
     String body = server->arg("plain");
     JsonDocument in;
@@ -1860,6 +1868,11 @@ static void handleApiAppCommand() {
     verb = (const char *)(in["action"] | "");
     if (!verb.length()) verb = (const char *)(in["cmd"] | "");
     if (!verb.length()) verb = (const char *)(in["key"] | "");
+    if (!cmdArg.length()) {
+      if (in["arg"].is<int>()) cmdArg = String((long)in["arg"].as<int>());
+      else if (in["arg"].is<const char *>()) cmdArg = (const char *)in["arg"];
+      else if (in["addr"].is<const char *>()) cmdArg = (const char *)in["addr"];
+    }
     if (steps <= 0) steps = (int)(in["arg"] | 0);
   }
   // No body (or nothing in it): the default is "open", so a bare POST to /api/app/<id>
@@ -1887,7 +1900,7 @@ static void handleApiAppCommand() {
   // handler must not block (it runs in the loop: the glass would freeze).
   if (appCmd_) {
     String result;
-    if (appCmd_(app->apiPath, verb.c_str(), server->arg("addr"), result)) {
+    if (appCmd_(app->apiPath, verb.c_str(), cmdArg, result)) {
       sendJson(200, result);
       return;
     }

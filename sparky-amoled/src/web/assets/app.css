@@ -871,3 +871,73 @@ pre { padding: 10px 12px; overflow-x: auto; line-height: 1.5; }
 .subpane.active { display: block; }
 .settings-actions { display: flex; gap: 8px; align-items: center; margin: 0 0 14px; flex-wrap: wrap; }
 .settings-actions .msg { margin: 0; }
+
+/* ---- the Game Boy tab ------------------------------------------------------------ */
+/* The joypad of the glass: a cross of four directions, the two round buttons and the
+   two grey ones of a Game Boy. The sizes are fixed, so the cross always looks like a
+   cross and not like four squares in a row. */
+.gbc-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 46px);
+  grid-template-rows: repeat(3, 46px);
+  gap: 4px;
+  margin: 4px 0 2px;
+  width: max-content;
+}
+.gbc-pad .gbc-key {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  border-radius: var(--radius-sm);
+}
+.gbc-pad .gbc-up { grid-area: 1 / 2; }
+.gbc-pad .gbc-left { grid-area: 2 / 1; }
+.gbc-pad .gbc-right { grid-area: 2 / 3; }
+.gbc-pad .gbc-down { grid-area: 3 / 2; }
+.gbc-mid { grid-area: 2 / 2; }
+.gbc-round {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  padding: 0;
+  font-weight: 700;
+}
+.gbc-round[data-cmd="b"] { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); color: var(--red); }
+.gbc-round[data-cmd="a"] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
+
+/* The library of the ROMs: a scrollable list of rows, the chosen one highlighted. */
+.gbc-roms {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+.gbc-rom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.gbc-rom:hover { border-color: var(--line-2); color: var(--ink); }
+.gbc-rom.sel {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.gbc-rom .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gbc-rom .sz { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gbc-rom.sel .sz { color: inherit; opacity: 0.8; }

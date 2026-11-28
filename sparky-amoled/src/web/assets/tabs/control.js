@@ -211,6 +211,7 @@ export default App.register({
 
     bStart.addEventListener('click', () => {
       setRunning(true);
+      App._ctlWant = true;
       frames = 0;
       fpsT0 = 0;
       errs = 0;
@@ -218,7 +219,10 @@ export default App.register({
       tick = 0;
       loop();
     });
-    bStop.addEventListener('click', () => setRunning(false));
+    bStop.addEventListener('click', () => {
+      App._ctlWant = false;
+      setRunning(false);
+    });
 
     cv.addEventListener('pointerdown', (e) => {
       if (!running) return;
@@ -244,12 +248,23 @@ export default App.register({
 
     setRunning(false);
 
-    // Leaving the tab freezes the preview (the timer is in this closure).
-    App._ctlStop = () => setRunning(false);
+    // Leaving the tab freezes the preview (the timer is in this closure). The host
+    // keeps the DOM: coming back to the tab must restore the preview.
+    App._ctlStop = () => { App._ctlWant = running; setRunning(false); };
+    App._ctlResume = () => {
+      if (App._ctlWant) {
+        setRunning(true);
+        loop();
+      }
+    };
   },
 
   unmount() {
     if (App._ctlStop) App._ctlStop();
     App._ctlStop = null;
+  },
+
+  resume() {
+    if (App._ctlResume) App._ctlResume();
   },
 });

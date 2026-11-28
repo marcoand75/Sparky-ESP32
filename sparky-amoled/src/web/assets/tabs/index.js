@@ -19,6 +19,7 @@ import './chat.js';       // sub-tab (hidden): inside Chat
 import './control.js';
 
 import './mp3.js';        // sub-tab (hidden): inside Media
+import './gbc.js';       // sub-tab (hidden): inside Media
 import './tools.js';      // sub-tab (hidden): inside Media
 import './news.js';
 import './streams.js';    // sub-tab (hidden): inside Streaming
@@ -31,7 +32,7 @@ import './about.js';
 import './api.js';
 
 // The hosts (visible in the rail, with sub-tabs inside).
-App.host('media', 'Media', 'mp3', 'Media', 'Musica e clip audio del robot', ['mp3', 'tools']);
+App.host('media', 'Media', 'mp3', 'Media', 'Musica, clip audio e il Game Boy del robot', ['mp3', 'gbc', 'tools']);
 App.host('convo', 'Conversazione', 'chat', 'Robot', 'Chat, assistente, notifiche e iterazioni', ['chat', 'assistant', 'notify']);
 App.host('streaming', 'Streaming', 'streams', 'Media', 'Telecamere, video live e controllo remoto', ['streams', 'live', 'control']);
 

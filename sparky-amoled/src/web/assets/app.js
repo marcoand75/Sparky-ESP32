@@ -63,6 +63,8 @@ const ICONS = {
   dot: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
   control:
     '<rect x="7.5" y="3" width="9" height="18" rx="2"/><circle cx="12" cy="7.5" r="1.4"/><path d="M10.3 11.5h.01M13.7 11.5h.01M10.3 14.5h.01M13.7 14.5h.01M10.3 17.5h.01M13.7 17.5h.01"/>',
+  game:
+    '<rect x="2.5" y="6" width="19" height="12" rx="2.2"/><path d="M7 10v4M5 12h4"/><circle cx="15.8" cy="10.8" r="1.2"/><circle cx="18" cy="13.2" r="1.2"/>',
 };
 
 // One icon as an SVG string (or an element, with iconEl()).
@@ -203,6 +205,13 @@ const App = {
         const nav = root.querySelector(':scope > .subnav');
         const tabs = nav ? Array.from(nav.querySelectorAll('.subtab')) : [];
         const activate = (sid) => {
+          // Leaving a sub-tab stops it: a preview that keeps polling would hold the
+          // single socket of the device while another page is open.
+          const prev = tab._activeSub;
+          if (prev && prev !== sid) {
+            const old = subs.find((x) => x.id === prev);
+            if (old && old.unmount) { try { old.unmount(); } catch (e) {} }
+          }
           tab._activeSub = sid;
           tabs.forEach((b) => {
             const on = b.dataset.sub === sid;
@@ -212,9 +221,15 @@ const App = {
           root.querySelectorAll(':scope > .subpane').forEach((p) => p.classList.toggle('active', p.dataset.pane === sid));
           const s = subs.find((x) => x.id === sid);
           const pane = root.querySelector(':scope > .subpane[data-pane="' + sid + '"]');
-          if (s && s.mount && pane && !pane._mounted) {
-            pane._mounted = true;
-            try { s.mount(pane); } catch (e) { console.error(e); }
+          if (s && pane) {
+            if (!pane._mounted) {
+              pane._mounted = true;
+              if (s.mount) { try { s.mount(pane); } catch (e) { console.error(e); } }
+            } else if (s.resume) {
+              // It was already mounted (the DOM of the pane stays): it only has to
+              // pick up where it stopped.
+              try { s.resume(); } catch (e) {}
+            }
           }
         };
         tabs.forEach((b) => b.addEventListener('click', () => activate(b.dataset.sub)));
