@@ -16,11 +16,11 @@
     <div>
       <h1><span class="it">Documentazione firmware</span><span class="en">Firmware documentation</span></h1>
       <p class="lead">
-        <span class="it">Sintesi bilingue dei 13 documenti in <code>docs/</code>: dieci guide correnti e tre handoff storici. Ogni cifra qui è stata confrontata con il codice del firmware, e le contraddizioni rimaste sono elencate in fondo.</span>
-        <span class="en">Bilingual synthesis of the 13 documents in <code>docs/</code>: ten current guides and three historical handoffs. Every figure here was checked against the firmware source, and the contradictions that remain are listed at the bottom.</span>
+        <span class="it">Sintesi bilingue dei 14 documenti in <code>docs/</code>: undici guide correnti e tre handoff storici. Ogni cifra qui è stata confrontata con il codice del firmware, e le contraddizioni rimaste sono elencate in fondo.</span>
+        <span class="en">Bilingual synthesis of the 14 documents in <code>docs/</code>: eleven current guides and three historical handoffs. Every figure here was checked against the firmware source, and the contradictions that remain are listed at the bottom.</span>
       </p>
       <div class="badges">
-        <span class="badge">13 documenti / documents</span>
+        <span class="badge">14 documenti / documents</span>
         <span class="badge">56 espressioni / expressions</span>
         <span class="badge">49 atti / acts</span>
         <span class="badge">113 route</span>
@@ -42,7 +42,7 @@
   <section id="sources" class="wrap">
     <div class="section-head reveal">
       <div><h2><span class="it">Le fonti</span><span class="en">The sources</span></h2></div>
-      <p class="section-lead"><span class="it">Dieci documenti descrivono il firmware attuale; tre handoff descrivono un passato superato il 20 novembre 2026 e non sono un contratto.</span><span class="en">Ten documents describe the current firmware; three handoffs describe a past superseded on 20 November 2026 and are not a contract.</span></p>
+      <p class="section-lead"><span class="it">Undici documenti descrivono il firmware attuale; tre handoff descrivono un passato superato il 20 novembre 2026 e non sono un contratto.</span><span class="en">Eleven documents describe the current firmware; three handoffs describe a past superseded on 20 November 2026 and are not a contract.</span></p>
     </div>
     <div class="table-wrap reveal">
       <table>
@@ -58,6 +58,7 @@
           <tr><td class="mono">7-Testing.md</td><td><span class="it">Verifica sul dispositivo, riferimenti prestazionali, prove di tocco e app, criteri di accettazione</span><span class="en">Device verification, performance baselines, touch and app tests, acceptance criteria</span></td><td><span class="pill">corrente / current</span></td></tr>
           <tr><td class="mono">8-Limiti-e-aperto.md</td><td><span class="it">Limiti strutturali, fattibilità OTA, esperimenti falliti, lavoro aperto</span><span class="en">Structural limits, OTA feasibility, failed experiments, open work</span></td><td><span class="pill">corrente / current</span></td></tr>
           <tr><td class="mono">9-Lingua.md</td><td><span class="it">Lingua del vetro e della pagina, meccanismi di traduzione, copertura</span><span class="en">Glass and web language, translation mechanisms, coverage</span></td><td><span class="pill">corrente / current</span></td></tr>
+          <tr><td class="mono">10-Sintesi-vocale-locale.md</td><td><span class="it">Il server vocale self-hosted (anche su Android), la catena voce senza cloud e senza costi</span><span class="en">The self-hosted voice server (Android capable), the voice chain without cloud and without costs</span></td><td><span class="pill">corrente / current</span></td></tr>
           <tr><td class="mono">handoffs/2026-11-12-i2c-boot-stability-mp3-ui</td><td><span class="it">Stabilità di avvio, MP3, reattività della UI, profilazione</span><span class="en">Boot stability, MP3, UI responsiveness, profiling</span></td><td><span class="pill">storico / historical</span></td></tr>
           <tr><td class="mono">handoffs/2026-11-14-analisi-architetturale</td><td><span class="it">Diagnosi dell'architettura e piano di rifattorizzazione</span><span class="en">Architecture diagnosis and refactoring plan</span></td><td><span class="pill">storico / historical</span></td></tr>
           <tr><td class="mono">handoffs/2026-11-14-verifica-visiva-ui-fix</td><td><span class="it">Difetti visivi della UI e correzioni, in tre passate</span><span class="en">UI visual defects and fixes, in three passes</span></td><td><span class="pill">storico / historical</span></td></tr>
@@ -68,6 +69,11 @@
       <strong><span class="it">Come leggere questa pagina:</span><span class="en">How to read this page:</span></strong>
       <span class="it">è un riassunto, non una copia. Il contratto completo resta nei file in <code>docs/</code>; dove i documenti e il codice non concordano, vale il codice e la divergenza è segnalata in <a href="#contradictions">Contraddizioni</a>.</span>
       <span class="en">this is a summary, not a copy. The complete contract stays in the files under <code>docs/</code>; where the documents and the code disagree, the code wins and the divergence is flagged in <a href="#contradictions">Contradictions</a>.</span>
+    </div>
+    <div class="note ok reveal" style="margin-top:14px">
+      <strong><span class="it">Documento collegato — la voce locale:</span><span class="en">Related document — the local voice:</span></strong>
+      <span class="it">la catena voce (LLM, STT, TTS) è servita da un server esterno: il percorso <b>self-hosted, offline e senza servizi a pagamento</b> è documentato in <code>10-Sintesi-vocale-locale.md</code>, con il server <a href="https://github.com/marcoand75/AiLocalVoiceServer">AiLocalVoiceServer</a> (C#/.NET 10, API OpenAI-compatible e Voicebox-compatible, app Android nativa). Il robot non va modificato: basta l'URL del profilo <code>http://<ip>:17500</code>.</span>
+      <span class="en">the voice chain (LLM, STT, TTS) is served by an external server: the <b>self-hosted, offline and pay-free</b> path is documented in <code>10-Sintesi-vocale-locale.md</code>, with the <a href="https://github.com/marcoand75/AiLocalVoiceServer">AiLocalVoiceServer</a> server (C#/.NET 10, OpenAI-compatible and Voicebox-compatible APIs, native Android app). The robot needs no change: only the profile URL <code>http://<ip>:17500</code>.</span>
     </div>
   </section>
 
@@ -467,7 +473,7 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">IT / EN</span> <span class="pill">docs/ · 13 file</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">IT / EN</span> <span class="pill">docs/ · 14 file</span></span>
   </div>
 </footer>
 

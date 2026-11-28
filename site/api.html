@@ -203,6 +203,12 @@ curl -X POST "http://<robot-ip>/api/screen?on=false"</code></pre>
       </table>
     </details>
 
+    <div class="note reveal" style="margin-top:14px">
+      <strong><span class="it">Il server che risponde può essere locale:</span><span class="en">The server that answers can be local:</span></strong>
+      <span class="it">queste route parlano con il server indicato nell'URL del profilo. Un server <b>self-hosted</b> come <a href="https://github.com/marcoand75/AiLocalVoiceServer">AiLocalVoiceServer</a> (C#/.NET 10, API OpenAI-compatible e Voicebox-compatible, eseguibile anche su Android) espone le stesse rotte e rende la catena voce <b>offline e senza servizi a pagamento</b>: il robot non va modificato, basta l'URL <code>http://<ip>:17500</code> e la chiave API vuota. La procedura è in <code>docs/10-Sintesi-vocale-locale.md</code>.</span>
+      <span class="en">these routes talk to the server set in the profile URL. A <b>self-hosted</b> server such as <a href="https://github.com/marcoand75/AiLocalVoiceServer">AiLocalVoiceServer</a> (C#/.NET 10, OpenAI-compatible and Voicebox-compatible APIs, runnable on Android too) exposes the same routes and makes the voice chain <b>offline and free of paid services</b>: the robot needs no change, only the URL <code>http://<ip>:17500</code> and an empty API key. The procedure is in <code>docs/10-Sintesi-vocale-locale.md</code>.</span>
+    </div>
+
     <details class="api-grp reveal">
       <summary><span class="method post">POST</span> <span class="it">Notifiche</span> <span class="en">Notifications</span> <span class="muted">(5)</span></summary>
       <table>

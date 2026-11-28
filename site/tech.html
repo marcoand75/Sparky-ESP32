@@ -385,6 +385,47 @@
         <span class="en">The Gemini models recorded in the firmware returned 403 during verification: the obstacle is the key or the account, not the firmware. This is why the site does not promise a working live voice, and why the wake word is described as prepared but without a flashed model.</span>
       </div>
     </div>
+
+    <!-- ===== LOCAL VOICE SERVER ===== -->
+    <div class="reveal" style="margin-top:26px">
+      <h3><span class="it">La voce può essere locale: nessun abbonamento, nessun cloud</span><span class="en">The voice can be local: no subscription, no cloud</span></h3>
+      <div class="prose-grid" style="margin-top:12px">
+        <div class="prose">
+          <p><span class="it">Il firmware non contiene modelli linguistici né motori di sintesi: i task <code>voice</code> e <code>chat</code> sono client HTTP, e tutto dipende dall'URL del profilo attivo. Quel server può essere un provider cloud (serve una chiave) oppure un <b>server self-hosted</b>: la scelta documentata è <a href="https://github.com/marcoand75/AiLocalVoiceServer">AiLocalVoiceServer</a>, server multimodale in C#/.NET 10 con API OpenAI-compatible e Voicebox-compatible, motori STT e TTS locali (sherpa-onnx, ONNX, llama.cpp) e una <b>app Android nativa</b> che esegue gli stessi motori sul telefono. Nessuna chiave, nessun abbonamento, nessun dato che esce dalla rete: il costo del servizio voce è zero.</span><span class="en">The firmware contains no language model and no synthesis engine: the <code>voice</code> and <code>chat</code> tasks are HTTP clients, and everything depends on the active profile URL. That server can be a cloud provider (a key is required) or a <b>self-hosted server</b>: the documented choice is <a href="https://github.com/marcoand75/AiLocalVoiceServer">AiLocalVoiceServer</a>, a multimodal server in C#/.NET 10 with OpenAI-compatible and Voicebox-compatible APIs, local STT and TTS engines (sherpa-onnx, ONNX, llama.cpp), and a <b>native Android app</b> that runs the same engines on the phone. No key, no subscription, no data leaving the network: the cost of the voice service is zero.</span></p>
+          <ul class="feature-list">
+            <li><strong><span class="it">Superficie compatibile</span><span class="en">Compatible surface</span></strong><br><span class="it">Le stesse rotte che il robot chiama già: nessuna modifica al firmware, basta l'URL del profilo.</span><span class="en">The very routes the robot already calls: no firmware change, only the profile URL.</span></li>
+            <li><strong><span class="it">Su Android</span><span class="en">On Android</span></strong><br><span class="it">APK dalla release, API su <code>:17500</code>, modelli GGUF scelti con «Sfoglia cartella» e copiati nello storage dell'app: il telefono fa da server e il robot lo raggiunge sulla stessa rete.</span><span class="en">APK from the release, API on <code>:17500</code>, GGUF models picked with “Browse folder” and copied into the app storage: the phone becomes the server and the robot reaches it on the same network.</span></li>
+            <li><strong><span class="it">Su computer</span><span class="en">On a computer</span></strong><br><span class="it"><code>dotnet run</code> o il launcher; per la rete serve <code>Server:Host = 0.0.0.0</code> in <code>appsettings.json</code> (il default è solo <code>127.0.0.1</code>).</span><span class="en"><code>dotnet run</code> or the launcher; for the network you need <code>Server:Host = 0.0.0.0</code> in <code>appsettings.json</code> (the default is <code>127.0.0.1</code> only).</span></li>
+            <li><strong><span class="it">Se il server manca</span><span class="en">If the server is missing</span></strong><br><span class="it">degrado pulito: la notifica resta testo, la chat scrive l'errore, il firmware non si blocca.</span><span class="en">clean degradation: the notification stays text, the chat reports the error, the firmware does not hang.</span></li>
+          </ul>
+        </div>
+        <div>
+          <div class="note ok">
+            <strong><span class="it">Come si mette in funzione</span><span class="en">How to make it work</span></strong>
+            <span class="it"><b>1.</b> Avviare il server (telefono o PC) e verificare <code>GET /health</code>.<br><b>2.</b> Nel web del robot: Conversazione → Assistente → Profili alternativi → Nuovo; URL <code>http://<ip>:17500</code>, chiave API vuota.<br><b>3.</b> I pulsanti «Carica modelli», «Carica voci» e «Carica STT» leggono <code>/v1/models</code> e <code>/profiles</code>.<br><b>4.</b> Salva profilo → Verifica → Usa.<br><b>5.</b> <code>POST /api/voice/tts?text=Buongiorno</code> sul robot: deve uscire audio.</span>
+            <span class="en"><b>1.</b> Start the server (phone or PC) and check <code>GET /health</code>.<br><b>2.</b> In the robot web UI: Conversation → Assistant → Alternative profiles → New; URL <code>http://<ip>:17500</code>, API key empty.<br><b>3.</b> The “Load models”, “Load voices” and “Load STT” buttons read <code>/v1/models</code> and <code>/profiles</code>.<br><b>4.</b> Save profile → Verify → Use.<br><b>5.</b> <code>POST /api/voice/tts?text=Hello</code> on the robot: audio must come out.</span>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top:16px">
+        <table>
+          <thead><tr><th><span class="it">Operazione del robot</span><span class="en">Robot operation</span></th><th><span class="it">Endpoint del server</span><span class="en">Server endpoint</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="it">Chat testuale</span><span class="en">Text chat</span></td><td class="mono">POST /v1/chat/completions</td></tr>
+            <tr><td><span class="it">Sintesi (pagina Voce)</span><span class="en">Synthesis (Voice page)</span></td><td class="mono">POST /generate</td></tr>
+            <tr><td><span class="it">Trascrizione</span><span class="en">Transcription</span></td><td class="mono">POST /transcribe</td></tr>
+            <tr><td><span class="it">Push-to-talk</span><span class="en">Push-to-talk</span></td><td class="mono">POST /v1/voice/chat</td></tr>
+            <tr><td><span class="it">TTS delle notifiche</span><span class="en">Notification TTS</span></td><td class="mono">POST /v1/audio/speech</td></tr>
+            <tr><td><span class="it">Cataloghi (modelli, voci)</span><span class="en">Catalogues (models, voices)</span></td><td class="mono">GET /v1/models · GET /profiles</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="cta" style="margin-top:16px">
+        <a class="btn" href="https://github.com/marcoand75/AiLocalVoiceServer"><span class="it">Repository</span><span class="en">Repository</span></a>
+        <a class="btn ghost" href="https://github.com/marcoand75/AiLocalVoiceServer/releases/latest"><span class="it">Release e APK Android</span><span class="en">Release and Android APK</span></a>
+        <a class="btn ghost" href="https://github.com/marcoand75/AiLocalVoiceServer/blob/main/docs/ANDROID.md"><span class="it">Guida Android</span><span class="en">Android guide</span></a>
+      </div>
+    </div>
   </section>
 
   <!-- ===== BUILD ===== -->
