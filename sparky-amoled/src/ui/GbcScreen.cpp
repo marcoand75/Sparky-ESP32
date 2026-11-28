@@ -16,6 +16,10 @@
 
 #define ENABLE_SOUND 1
 
+// The Game Boy runs at 59.7275 Hz: a frame every 16.7427 ms. The core is much
+// slower than that, so the frames are counted and the emulator catches up.
+static constexpr double kFrameMs = 1000.0 / 59.7275;
+
 namespace {
 MinigbApu::Context sApu;
 Player *sPlayer = nullptr;
@@ -105,6 +109,10 @@ constexpr int PAD_UP_Y = 342, PAD_UP_H = 50;
 constexpr int PAD_DOWN_Y = 394, PAD_DOWN_H = 50;
 constexpr int PAD_RADIUS = 12;
 
+// Il save si scrive ogni 5 secondi: abbastanza spesso da non perdere niente,
+// abbastanza di rado da non scrivere la flash 12 volte al secondo.
+constexpr uint32_t kSavePeriodMs = 5000;
+
 const Rgb DMG_PAL[4][4] = {
   {0x0B1B0F, 0x123B1C, 0x2F6B2A, 0x9BBC4A},
   {0x1A1024, 0x3A1F52, 0x8A4AA8, 0xF0C060},
@@ -119,21 +127,35 @@ static uint16_t *sFb = nullptr;
 static char sTitle[21] = "";
 static bool sCgb = false;
 
-static uint8_t romRead(struct gb_s *, const uint_fast32_t addr) { return sRom[addr]; }
-static uint8_t cramRead(struct gb_s *, const uint_fast32_t addr) {
-  auto *st = gbcActive();
-  return st ? st->cartRam_[addr] : 0xFF;
+static uint8_t romRead(struct gb_s *, const uint_fast32_t addr) {
+  return (sRom && addr < sRomSize) ? sRom[addr] : 0xFF;
 }
-static void cramWrite(struct gb_s *, const uint_fast32_t addr, const uint8_t val) {
+
+// The core subtracts the bank-adjusted offset before calling us (MBC1 in mode
+// 1, MBC3 and MBC5), so the address we receive is already the place of the
+// byte in the save file: the banks of a 32 KB cart do not overlap. The only
+// exception is the MBC2, whose 512 bytes of RAM are repeated over the whole
+// window: only the first 512 bytes are the real ones.
+static uint32_t cartRamOffset(struct gb_s *gb, uint_fast32_t addr) {
+  if (gb && gb->mbc == 2) return (uint32_t)addr & 0x1FFu;
+  return (uint32_t)addr;
+}
+
+static uint8_t cramRead(struct gb_s *gb, const uint_fast32_t addr) {
   auto *st = gbcActive();
-  if (!st) return;
-  if (addr < st->kMaxSaveBytes) {
-    if (st->cartRam_[addr] != val) {
-      st->cartRam_[addr] = val;
-      st->cartRamDirty_ = true;
-      st->dirtyCount_++;
-      if (st->dirtyCount_ >= GbcScreen::kDirtyThreshold) st->saveScheduled_ = true;
-    }
+  if (!st || !st->cartRam_) return 0xFF;
+  const uint32_t off = cartRamOffset(gb, addr);
+  return off < st->cartRamSize_ ? st->cartRam_[off] : 0xFF;
+}
+static void cramWrite(struct gb_s *gb, const uint_fast32_t addr, const uint8_t val) {
+  auto *st = gbcActive();
+  if (!st || !st->cartRam_) return;
+  const uint32_t off = cartRamOffset(gb, addr);
+  if (off >= st->cartRamSize_) return;
+  if (st->cartRam_[off] != val) {
+    st->cartRam_[off] = val;
+    st->cartRamDirty_ = true;
+    st->saveScheduled_ = true;   // the game uses a save: it must not be lost
   }
 }
 
@@ -164,15 +186,57 @@ static void stripExt(char *dst, const char *src) {
   size_t n = strlen(src);
   const char *dot = strrchr(src, '.');
   if (dot && dot > src) n = (size_t)(dot - src);
-  memcpy(dst, src, n);
+  memmove(dst, src, n);
+  dst[n] = '\0';
+}
+
+// The name of the save: only the characters a file system accepts without
+// surprises. The same key is used to read and to write, so a save is always
+// found again (the title of the header is only a fallback).
+static void sanitizeKey(char *dst, size_t cap, const char *src) {
+  size_t n = 0;
+  if (!dst || cap == 0) return;
+  for (size_t i = 0; src && src[i] && n + 1 < cap; i++) {
+    const char c = src[i];
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+    dst[n++] = ok ? c : '_';
+  }
   dst[n] = '\0';
 }
 
 static bool isValidExt(const char *name) {
   const size_t n = strlen(name);
   if (n >= 4 && strcasecmp(name + n - 4, ".gbc") == 0) return true;
+  if (n >= 4 && strcasecmp(name + n - 4, ".rom") == 0) return true;
   if (n >= 3 && strcasecmp(name + n - 3, ".gb") == 0) return true;
   return false;
+}
+
+// How many bytes of cart RAM the cartridge has. The header says it (0x0149):
+// 0 = none, 1 = 2 KB, 2 = 8 KB, 3 = 32 KB, 4 = 128 KB, 5 = 64 KB.
+// The MBC2 has 512 bytes of RAM but no code for it in the header.
+static uint32_t detectSaveSize(const uint8_t *rom, size_t size) {
+  if (!rom || size < 0x0150) return 0;
+  const uint8_t cartType = rom[0x0147];
+  if (cartType == 0x05 || cartType == 0x06) return 0x200;
+  const uint8_t code = rom[0x0149];
+  static const uint32_t sizes[6] = {0, 0x800, 0x2000, 0x8000, 0x20000, 0x10000};
+  if (code >= 6) return 0;
+  return sizes[code] > GbcScreen::kMaxSaveBytes ? GbcScreen::kMaxSaveBytes : sizes[code];
+}
+
+// Creates every directory of a path ("/sparky/gbc" -> /sparky, then /sparky/gbc):
+// the mkdir of the ESP32 does not create the parents.
+static void makeParents(const char *path) {
+  char buf[128];
+  snprintf(buf, sizeof(buf), "%s", path);
+  for (char *p = buf + 1; *p; p++) {
+    if (*p != '/') continue;
+    *p = '\0';
+    LittleFS.mkdir(buf);
+    *p = '/';
+  }
 }
 
 inline float ux(float px) { return Canvas::fromPxX(px); }
@@ -235,49 +299,95 @@ uint32_t GbcScreen::audioNonZeroFrames() const { return sAudioNonZeroFrames; }
 uint32_t GbcScreen::audioPeak() const { return sAudioPeak; }
 const char *GbcScreen::title() const { return sTitle; }
 
-bool GbcScreen::tryLoadSave(const char *romName) {
-  char key[64];
-  strncpy(key, romName, sizeof(key) - 1);
-  key[sizeof(key) - 1] = '\0';
+const char *GbcScreen::state() const {
+  if (loading_) return "loading";
+  return browsing_ ? "browsing" : "playing";
+}
+
+const char *GbcScreen::romNameAt(int i) const {
+  if (i < 0 || i >= romCount_) return "";
+  return roms_[i].name;
+}
+
+size_t GbcScreen::romSizeAt(int i) const {
+  if (i < 0 || i >= romCount_) return 0;
+  return roms_[i].size;
+}
+
+void GbcScreen::setError(const char *msg) {
+  if (!msg) {
+    error_[0] = '\0';
+    return;
+  }
+  snprintf(error_, sizeof(error_), "%s", msg);
+  Serial.printf("gbc: %s\n", error_);
+}
+
+bool GbcScreen::tryLoadSave(const char *key, const char *title) {
+  char keySafe[64], titleSafe[64];
+  sanitizeKey(keySafe, sizeof(keySafe), key);
+  sanitizeKey(titleSafe, sizeof(titleSafe), title);
+
+  // The same key first (the name of the file), the title of the header second:
+  // a save written by an older firmware (named after the title) is still found.
   static const char *dirs[] = {"/sparky/gbc/", "/sparky/saves/"};
-  for (const char *base : dirs) {
-    char fname[128];
-    snprintf(fname, sizeof(fname), "%s%s.sav", base, key);
-    fs::File f = LittleFS.open(fname, "r");
-    if (!f) continue;
-    const uint32_t sz = gb_get_save_size(sGb);
-    const size_t rd = f.read(cartRam_, (sz < kMaxSaveBytes) ? sz : kMaxSaveBytes);
-    f.close();
-    if (rd > 0) {
-      memset(cartRam_ + rd, 0, kMaxSaveBytes - rd);
-      memcpy(cartRamBackup_, cartRam_, kMaxSaveBytes);
-      dirtyCount_ = 0;
+  const char *keys[2] = {keySafe, titleSafe};
+  for (int k = 0; k < 2; k++) {
+    if (k == 1 && strcmp(keys[0], keys[1]) == 0) continue;   // the same key twice
+    for (int d = 0; d < 2; d++) {
+      char fname[160];
+      snprintf(fname, sizeof(fname), "%s%s.sav", dirs[d], keys[k]);
+      fs::File f = LittleFS.open(fname, "r");
+      if (!f) continue;
+      const size_t rd = f.read(cartRam_, cartRamSize_);
+      f.close();
+      if (!rd) continue;
+      if (rd < cartRamSize_) memset(cartRam_ + rd, 0, cartRamSize_ - rd);
       cartRamDirty_ = false;
       saveScheduled_ = false;
+      snprintf(savePath_, sizeof(savePath_), "%s", fname);
       Serial.printf("gbc: loaded save '%s' (%u bytes)\n", fname, (unsigned)rd);
       return true;
     }
   }
+  // No save yet: the default place, used from now on.
+  snprintf(savePath_, sizeof(savePath_), "/sparky/gbc/%s.sav", keySafe);
   return false;
 }
 
-void GbcScreen::flushSaveIfNeeded() {
-  if (!saveScheduled_ || !cartRamDirty_) return;
-  saveScheduled_ = false;
-  cartRamDirty_ = false;
-  dirtyCount_ = 0;
-  char fname[128];
-  snprintf(fname, sizeof(fname), "/sparky/gbc/%s.sav", sTitle);
-  LittleFS.mkdir("/sparky/gbc");
-  fs::File f = LittleFS.open(fname, "w");
-  if (!f) return;
-  const uint32_t sz = gb_get_save_size(sGb);
-  f.write(cartRam_, (sz < kMaxSaveBytes) ? sz : kMaxSaveBytes);
+void GbcScreen::flushSave(bool force) {
+  (void)force;
+  if (!cartRam_ || !cartRamSize_ || !cartRamDirty_) return;
+  if (!savePath_[0]) return;
+
+  char dir[128];
+  snprintf(dir, sizeof(dir), "%s", savePath_);
+  char *slash = strrchr(dir, '/');
+  if (slash) {
+    *slash = '\0';
+    makeParents(dir);
+  }
+  fs::File f = LittleFS.open(savePath_, "w");
+  if (!f) {
+    setError("the save could not be written");
+    return;
+  }
+  const size_t n = f.write(cartRam_, cartRamSize_);
   f.close();
-  memcpy(cartRamBackup_, cartRam_, kMaxSaveBytes);
+  if (n != cartRamSize_) {
+    setError("the save was written short");
+    return;
+  }
+  cartRamDirty_ = false;
+  saveScheduled_ = false;
 }
 
 void GbcScreen::open() {
+  // Already on the glass: the page is only brought to the front (the web's "open",
+  // or the shell that comes back from another app). The game that is running must
+  // NOT be wiped: the remote control and the glass share the same page, and a
+  // remote "open" while a game runs would throw the save away.
+  if (open_) return;
   open_ = true;
   if (sPlayer) sPlayer->clear();
   reset();
@@ -285,7 +395,7 @@ void GbcScreen::open() {
 }
 
 void GbcScreen::close() {
-  flushSaveIfNeeded();
+  flushSave(true);
   if (sPlayer) sPlayer->clear();
   unloadCurrent();
   open_ = false;
@@ -302,6 +412,9 @@ void GbcScreen::reset() {
   aFlash_ = bFlash_ = 0;
   selectHeld_ = selectFired_ = false;
   speedMultiplier_ = 1;
+  turboMult_ = 1;
+  turboUntil_ = 0;
+  memset(virtualUntil_, 0, sizeof(virtualUntil_));
   unloadCurrent();
   emuFree(sGb); sGb = nullptr;
   emuFree(sFb); sFb = nullptr;
@@ -309,29 +422,31 @@ void GbcScreen::reset() {
   sCgb = false;
   saveScheduled_ = false;
   cartRamDirty_ = false;
-  dirtyCount_ = 0;
-  emuAccumMs_ = 0.0f;
+  emuAccumMs_ = 0.0;
+  savePath_[0] = '\0';
+  error_[0] = '\0';
+  requestedRom_ = -1;
+  rescanRequested_ = false;
+  backRequested_ = false;
   MinigbApu::init(&sApu);
   resetAudioDiagnostics();
 }
 
 void GbcScreen::unloadCurrent() {
-  flushSaveIfNeeded();
+  flushSave(true);
   emuFree(sRom); sRom = nullptr;
   sRomSize = 0;
   emuFree(cartRam_); cartRam_ = nullptr;
+  cartRamSize_ = 0;
+  savePath_[0] = '\0';
 }
 
+// The library: the name and the size of every ROM on the card. The files
+// themselves are not read (a card can hold hundreds of games).
 void GbcScreen::scanRomList() {
+  const int wasSel = selRow_;
   romCount_ = 0;
-  selRow_ = 0;
-  scrollOff_ = 0;
-  browsing_ = true;
-  running_ = false;
-  sTitle[0] = '\0';
-  sCgb = false;
-  memset(roms_, 0, sizeof(roms_));
-  unloadCurrent();
+  for (RomEntry &r : roms_) r = RomEntry();
   static const char *dirs[] = {"/sparky/gbc"};
   for (const char *dir : dirs) {
     if (romCount_ >= kMaxRomEntries) break;
@@ -344,71 +459,96 @@ void GbcScreen::scanRomList() {
       if (!f) break;
       String n = f.name();
       n.toCharArray(fname, sizeof(fname));
+      const size_t size = f.size();
       f.close();
       if (!isValidExt(fname)) continue;
       RomEntry &e = roms_[romCount_];
-      if (dir[0] == '/') snprintf(e.path, sizeof(e.path), "%s/%s", dir, fname);
-      else                snprintf(e.path, sizeof(e.path), "%s/%s", dir, fname);
-      strncpy(e.name, fname, sizeof(e.name) - 1);
-      e.name[sizeof(e.name) - 1] = '\0';
+      snprintf(e.path, sizeof(e.path), "%s/%s", dir, fname);
+      snprintf(e.name, sizeof(e.name), "%s", fname);
       stripExt(e.name, e.name);
-      if (e.name[0] == '\0') strncpy(e.name, fname, sizeof(e.name) - 1);
-      fs::File f2 = SD_MMC.open(e.path);
-      e.size = f2 ? (size_t)f2.size() : 0;
-      if (f2) f2.close();
-      e.data = nullptr;
+      if (e.name[0] == '\0') snprintf(e.name, sizeof(e.name), "%s", fname);
+      e.size = size;
       romCount_++;
       Serial.printf("gbc: found '%s' [%s] (%u B)\n", e.name, e.path, (unsigned)e.size);
     }
     d.close();
   }
   qsort(roms_, (size_t)romCount_, sizeof(RomEntry), cmpRom);
+  // The selection follows the name it had, not the row: a new card can sort
+  // the games in another order.
+  selRow_ = 0;
+  if (wasSel >= 0 && wasSel < romCount_) selRow_ = wasSel;
   Serial.printf("gbc: scanned %d ROMs total\n", romCount_);
 }
 
 void GbcScreen::loadSelected() {
   if (selRow_ < 0 || selRow_ >= romCount_) return;
   unloadCurrent();
+  setError("");
   RomEntry &e = roms_[selRow_];
   fs::File f = SD_MMC.open(e.path);
-  if (!f) { Serial.printf("gbc: cannot open %s\n", e.path); return; }
+  if (!f) {
+    setError("the ROM could not be opened");
+    return;
+  }
   sRomSize = (size_t)f.size();
   if (sRomSize < 32u * 1024u || sRomSize > 8u * 1024u * 1024u) {
-    Serial.printf("gbc: ROM size %u out of range\n", (unsigned)sRomSize);
+    setError("the ROM has a wrong size");
     f.close();
     return;
   }
   sRom = (uint8_t *)emuMalloc(sRomSize);
-  if (!sRom) { Serial.printf("gbc: alloc fail sz=%u\n", (unsigned)sRomSize); f.close(); return; }
-  size_t rd = f.read(sRom, sRomSize);
+  if (!sRom) {
+    setError("not enough memory for the ROM");
+    f.close();
+    return;
+  }
+  const size_t rd = f.read(sRom, sRomSize);
   f.close();
   if (rd != sRomSize) {
-    Serial.printf("gbc: short read %u/%u\n", (unsigned)rd, (unsigned)sRomSize);
+    setError("the ROM was read short");
     emuFree(sRom); sRom = nullptr; return;
   }
+
+  // The cart RAM is allocated before the core starts: its size is in the header
+  // and the core writes into it from the very first frame.
+  const uint32_t saveBytes = detectSaveSize(sRom, sRomSize);
+  cartRamSize_ = saveBytes;
+  if (saveBytes) {
+    cartRam_ = (uint8_t *)emuMalloc(saveBytes);
+    if (!cartRam_) {
+      setError("not enough memory for the save");
+      emuFree(sRom); sRom = nullptr; return;
+    }
+    memset(cartRam_, 0, saveBytes);
+  }
+
   sGb = (struct gb_s *)emuMalloc(sizeof(struct gb_s));
-  if (!sGb) { Serial.println("gbc: alloc gb_s failed"); emuFree(sRom); sRom = nullptr; return; }
+  if (!sGb) {
+    setError("not enough memory for the core");
+    emuFree(sRom); sRom = nullptr;
+    emuFree(cartRam_); cartRam_ = nullptr; cartRamSize_ = 0;
+    return;
+  }
   memset(sGb, 0, sizeof(*sGb));
   sGb->direct.priv = &gbcScreen;
   sFb = (uint16_t *)emuMalloc((size_t)EMU_W * EMU_H * sizeof(uint16_t));
   if (!sFb) {
-    Serial.println("gbc: alloc fb failed");
-    emuFree(sGb); sGb = nullptr; emuFree(sRom); sRom = nullptr; return;
+    setError("not enough memory for the screen");
+    emuFree(sGb); sGb = nullptr; emuFree(sRom); sRom = nullptr;
+    emuFree(cartRam_); cartRam_ = nullptr; cartRamSize_ = 0;
+    return;
   }
   memset(sFb, 0, (size_t)EMU_W * EMU_H * sizeof(uint16_t));
-  cartRam_ = (uint8_t *)emuMalloc(kMaxSaveBytes);
-  if (!cartRam_) {
-    Serial.println("gbc: alloc cart ram failed");
-    emuFree(sGb); sGb = nullptr; emuFree(sRom); sRom = nullptr; return;
-  }
-  memset(cartRam_, 0, kMaxSaveBytes);
-  cartRamDirty_ = false; dirtyCount_ = 0; saveScheduled_ = false;
+  cartRamDirty_ = false; saveScheduled_ = false;
   MinigbApu::init(&sApu);
   resetAudioDiagnostics();
-  enum gb_init_error_e err = gb_init(sGb, romRead, cramRead, cramWrite, errorCb, nullptr);
+  enum gb_init_error_e err = gb_init(sGb, romRead, cramRead, cramWrite, errorCb, &gbcScreen);
   if (err != GB_INIT_NO_ERROR) {
-    Serial.printf("gbc: init err %d\n", (int)err);
-    emuFree(sGb); sGb = nullptr; emuFree(sRom); sRom = nullptr; return;
+    setError("the ROM is not a valid cartridge");
+    emuFree(sGb); sGb = nullptr; emuFree(sRom); sRom = nullptr;
+    emuFree(cartRam_); cartRam_ = nullptr; cartRamSize_ = 0;
+    return;
   }
 #if ENABLE_LCD
   gb_init_lcd(sGb, lcdLine);
@@ -417,15 +557,53 @@ void GbcScreen::loadSelected() {
   gb_get_rom_name(sGb, sTitle);
   if (sTitle[0] == '\0') strncpy(sTitle, e.name, sizeof(sTitle) - 1);
   sTitle[sizeof(sTitle) - 1] = '\0';
-  tryLoadSave(e.name);
-  running_ = true; browsing_ = false;
-  Serial.printf("gbc: loaded '%s' (%u bytes)\n", sTitle, (unsigned)sRomSize);
+  tryLoadSave(e.name, sTitle);
+  running_ = true;
+  browsing_ = false;
+  emuAccumMs_ = 0.0;
+  Serial.printf("gbc: loaded '%s' (%u bytes, save %u)\n", sTitle, (unsigned)sRomSize,
+                (unsigned)cartRamSize_);
 }
 
 int GbcScreen::cmpRom(const void *a, const void *b) {
   const RomEntry *x = (const RomEntry *)a;
   const RomEntry *y = (const RomEntry *)b;
   return strcasecmp(x->name, y->name);
+}
+
+void GbcScreen::pulseButton(GbcButton b) {
+  if (b >= GBC_BTN_COUNT) return;
+  const uint32_t now = millis();
+  // START and SELECT are pressed and released by the game in one go: a short
+  // pulse. A and B are held a little longer, so a game that reads them twice
+  // still sees them.
+  const uint32_t hold = (b == GBC_BTN_START || b == GBC_BTN_SELECT) ? 80u : 120u;
+  virtualUntil_[b] = now + hold;
+  if (b == GBC_BTN_A) aFlash_ = now ? now : 1;
+  if (b == GBC_BTN_B) bFlash_ = now ? now : 1;
+}
+
+void GbcScreen::setTurbo(int multiplier, uint32_t ms) {
+  if (multiplier < 1) multiplier = 1;
+  if (multiplier > 6) multiplier = 6;
+  turboMult_ = (uint8_t)multiplier;
+  turboUntil_ = millis() + (ms ? ms : 2000u);
+}
+
+bool GbcScreen::loadRom(int index) {
+  if (index < 0 || index >= romCount_) return false;
+  requestedRom_ = (int8_t)index;   // the loop task does the reading
+  return true;
+}
+
+void GbcScreen::rescan() { rescanRequested_ = true; }
+
+// Asked from the web task: the loop task does the work (the emulator belongs to it).
+void GbcScreen::requestBack() { backRequested_ = true; }
+
+bool GbcScreen::buttonDown(GbcButton b, uint32_t nowMs) const {
+  if (b >= GBC_BTN_COUNT) return false;
+  return (int32_t)(nowMs - virtualUntil_[b]) < 0;
 }
 
 void GbcScreen::pushSideButton(bool boot) {
@@ -436,9 +614,7 @@ void GbcScreen::pushSideButton(bool boot) {
     if (boot) activateSelection();
     return;
   }
-  const uint32_t now = millis();
-  if (boot) aFlash_ = now ? now : 1;
-  else      bFlash_ = now ? now : 1;
+  pulseButton(boot ? GBC_BTN_A : GBC_BTN_B);
 }
 
 GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
@@ -482,6 +658,28 @@ GbcScreen::TouchState GbcScreen::sampleTouch(const SensorState &s) const {
 
 void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
   if (!open_) return;
+
+  // The requests of the web task: they are consumed here, in the loop task.
+  if (rescanRequested_) {
+    rescanRequested_ = false;
+    scanRomList();
+    if (!running_) browsing_ = true;
+  }
+  if (requestedRom_ >= 0) {
+    const int idx = requestedRom_;
+    requestedRom_ = -1;
+    if (idx < romCount_) {
+      selRow_ = idx;
+      activateSelection();
+    }
+  }
+  if (backRequested_) {
+    // "Back to the library", asked from the web: the same thing the long press on
+    // SELECT does on the glass.
+    backRequested_ = false;
+    backToLibrary();
+  }
+
   uint32_t dt = lastMs_ ? (nowMs - lastMs_) : 0;
   lastMs_ = nowMs;
   // The core is slower than a real Game Boy. Keep the full elapsed time (up to
@@ -532,6 +730,10 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     if (!flashActive(aFlash_)) aFlash_ = 0;
     if (!flashActive(bFlash_)) bFlash_ = 0;
 
+    // START and SELECT are a tap: the game sees them for a moment, not held.
+    if (t.start && !held_.start) pulseButton(GBC_BTN_START);
+    if (t.select && !held_.select) pulseButton(GBC_BTN_SELECT);
+
     // Le due zone superiori sono velocità momentanee: releasing ritorna a 1x.
     speedMultiplier_ = t.speed6 ? 6 : (t.speed3 ? 3 : 1);
 
@@ -553,31 +755,41 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
 
     held_ = t;
 
-    // Binding joypad Peanut-GB (active low).
+    // Binding joypad Peanut-GB (active low). The touch keeps the button down,
+    // the buttons sent from the web last only their pulse.
     uint8_t j = 0xFF;
-    if (held_.up) j &= ~(1u << 6);
-    if (held_.down) j &= ~(1u << 7);
-    if (held_.left) j &= ~(1u << 5);
-    if (held_.right) j &= ~(1u << 4);
-    if (held_.a || flashActive(aFlash_)) j &= ~(1u << 0);       // A
-    if (held_.b || flashActive(bFlash_)) j &= ~(1u << 1);       // B
-    if (held_.select) j &= ~(1u << 2);                         // SELECT
-    if (held_.start) j &= ~(1u << 3);                          // START
+    if (held_.up || buttonDown(GBC_BTN_UP, nowMs)) j &= ~(1u << 6);
+    if (held_.down || buttonDown(GBC_BTN_DOWN, nowMs)) j &= ~(1u << 7);
+    if (held_.left || buttonDown(GBC_BTN_LEFT, nowMs)) j &= ~(1u << 5);
+    if (held_.right || buttonDown(GBC_BTN_RIGHT, nowMs)) j &= ~(1u << 4);
+    if (held_.a || flashActive(aFlash_) || buttonDown(GBC_BTN_A, nowMs)) j &= ~(1u << 0);   // A
+    if (held_.b || flashActive(bFlash_) || buttonDown(GBC_BTN_B, nowMs)) j &= ~(1u << 1);   // B
+    if (buttonDown(GBC_BTN_SELECT, nowMs)) j &= ~(1u << 2);                                // SELECT
+    if (buttonDown(GBC_BTN_START, nowMs)) j &= ~(1u << 3);                                 // START
 
     sGb->direct.joypad = j;
 
-    // Emulazione: una sola velocità normale, tre o sei frame per fast-forward.
-    // Ogni frame genera la sua parte di campioni: il fast-forward non crea
-    // un backlog nella coda del Player e l'audio resta allineato al tempo.
+    // The core runs at 59.7275 Hz: the frames are counted, not the loop. A long
+    // pause (a menu, a slow draw) is caught up, but never more than a dozen
+    // frames at once: a flood would freeze the glass.
+    uint8_t speed = speedMultiplier_;
+    if ((int32_t)(nowMs - turboUntil_) < 0 && turboMult_ > speed) speed = turboMult_;
+    emuAccumMs_ += (double)dt * (double)speed;
+    const double maxBacklog = kFrameMs * 12.0;
+    if (emuAccumMs_ > maxBacklog) emuAccumMs_ = maxBacklog;
+
     uint32_t _t0 = micros();
-    const uint32_t audioDt = dt / speedMultiplier_;
-    const uint32_t audioExtra = dt % speedMultiplier_;
-    for (uint8_t i = 0; i < speedMultiplier_; i++) {
+    int frames = 0;
+    while (emuAccumMs_ >= kFrameMs && frames < 12) {
+      emuAccumMs_ -= kFrameMs;
       gb_run_frame(sGb);
-#if !defined(EMULATOR)
-      apuRender(audioDt + (i < audioExtra ? 1 : 0));
-#endif
+      frames++;
     }
+    // The audio follows the real time, not the emulated one: at 3x the game runs
+    // faster but the speaker does not produce three times the samples.
+#if !defined(EMULATOR)
+    apuRender(dt);
+#endif
     const uint32_t _emu = micros() - _t0;
 
     static uint32_t emuSum = 0, emuN = 0, emuReport = 0;
@@ -585,14 +797,21 @@ void GbcScreen::update(const SensorState &s, uint32_t nowMs) {
     if (++emuN >= 30) {
       const uint32_t nowUs = micros();
       if (nowUs - emuReport > 2000000u) {
-        Serial.printf("gbc emu: avg %lu us\n", (unsigned long)(emuSum / emuN));
+        Serial.printf("gbc emu: avg %lu us, %d frames\n", (unsigned long)(emuSum / emuN),
+                      frames);
         emuSum = 0;
         emuN = 0;
         emuReport = nowUs;
       }
     }
 
-    if (saveScheduled_) flushSaveIfNeeded();
+    // The save goes to the flash every few seconds, and for sure when the game
+    // is left: nothing is lost when the battery dies.
+    static uint32_t lastSaveMs = 0;
+    if (nowMs - lastSaveMs >= kSavePeriodMs) {
+      lastSaveMs = nowMs;
+      flushSave(false);
+    }
   }
 }
 
@@ -738,6 +957,8 @@ void GbcScreen::drawLoading(Canvas &c, uint32_t now) {
   textPx(c, PANEL_X + PANEL_W / 2, dy + 100, "LOADING", 3, ink, on ? 1.0f : 0.7f);
   if (selRow_ >= 0 && selRow_ < romCount_)
     textPx(c, PANEL_X + PANEL_W / 2, dy + 128, roms_[selRow_].name, 2, 0xC7D2DE);
+  if (error_[0])
+    textPx(c, PANEL_X + PANEL_W / 2, dy + 156, error_, 1, 0xFF8060);
 }
 
 void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
@@ -764,11 +985,13 @@ void GbcScreen::drawSelector(Canvas &c, uint32_t now) {
   }
   if (romCount_ == 0)
     textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H / 2, "NO ROMS", 3, 0xFF5040);
+  else if (error_[0])
+    textPx(c, PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 40, error_, 1, 0xFF8060);
 }
 
 void GbcScreen::backToLibrary() {
   if (!open_ || browsing_) return;
-  flushSaveIfNeeded();
+  flushSave(true);
   if (sPlayer) sPlayer->clear();
   MinigbApu::init(&sApu);
   resetAudioDiagnostics();
@@ -783,6 +1006,7 @@ void GbcScreen::backToLibrary() {
   aFlash_ = bFlash_ = 0;
   selectHeld_ = selectFired_ = false;
   speedMultiplier_ = 1;
+  emuAccumMs_ = 0.0;
   Serial.println("gbc: back to library");
 }
 

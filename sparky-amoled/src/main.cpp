@@ -1070,7 +1070,13 @@ static bool appKeyGallery(AppKey k) {
 static bool appActiveGbc() { return gbcScreen.active(); }
 static void appOpenGbc() { gbcScreen.open(); }
 static void appCloseGbc() { gbcScreen.close(); }
-static void appUpdateGbc(const SensorState &s, uint32_t now) { gbcScreen.update(s, now); }
+static void appUpdateGbc(const SensorState &s, uint32_t now) {
+  gbcScreen.update(s, now);
+  // A game in progress keeps the glass awake. The idle timer would otherwise stop the
+  // emulator (the loop skips a dark screen) and, a few minutes later, the radio would
+  // go off too: the robot would disappear in the middle of the game.
+  if (gbcScreen.running()) screenMgr.noteActivity(now);
+}
 static void appDrawGbc(Canvas &c, uint32_t now) { gbcScreen.draw(c, now); }
 static bool appKeyGbc(AppKey k) {
   // Long press is the shell's "home"; do NOT consume it here.
@@ -1084,23 +1090,10 @@ static bool appKeyGbc(AppKey k) {
     gbcScreen.sideButton(false);
     return true;
   }
-  // In the ROM picker, the three glass thirds steer the cursor and confirm.
-  // While playing, all glass-third keys are swallowed so they cannot trigger the
-  // face's voice path by accident.
-  if (gbcScreen.browsing()) {
-    if (k == KEY_LEFT) {
-      gbcScreen.navKey(-1);
-      return true;
-    }
-    if (k == KEY_RIGHT) {
-      gbcScreen.navKey(1);
-      return true;
-    }
-    if (k == KEY_OK) {
-      gbcScreen.activateSelection();
-      return true;
-    }
-  }
+  // The three glass buttons (LEFT/OK/RIGHT) live UNDER the D-pad of this page:
+  // a finger on the pad would fire them as well, so they are swallowed and the
+  // page reads the touch point itself. The web drives the same page through
+  // the API commands (up/down/load), not through these keys.
   return true;
 }
 #endif
@@ -1291,6 +1284,17 @@ static void openApp(AppId id) {
   const App *app = AppRegistry::find(id);
   if (app && app->onOpen) app->onOpen();
 }
+
+#ifdef EMULATOR
+// A hook for the host emulator's script: open a page by its API path ("gbc"),
+// so the automated runs reach it without touching the face.
+bool emuOpenApp(const char *apiPath) {
+  const App *app = AppRegistry::find(apiPath);
+  if (!app) return false;
+  openApp(app->id);
+  return true;
+}
+#endif
 
 // Every frame goes out through here: the status bar (battery, network, activity, power)
 // is on top of whatever page is being drawn.
@@ -1584,12 +1588,33 @@ static void appJson(const App &app, JsonObject out) {
 #endif
 #if GAMEBOY_ENABLE
     case APP_GBC:
-      out["state"] = gbcScreen.browsing() ? "browsing" : "playing";
-      out["title"] = gbcScreen.title();
+      // The state is the one word every app answers: the page is either looking
+      // for a ROM, reading one, or running it.
+      out["state"] = gbcScreen.state();
+      // The web tab reads this state a few times a second while its preview runs:
+      // that is a live session, so it counts as activity and the glass does not
+      // go dark (a dark glass stops the emulator, and a few minutes later the
+      // radio goes off too: the robot would disappear in the middle of a game).
+      screenMgr.noteActivity(millis());
+      // The title of the ROM (not "title": that is the name of the app).
+      out["gameTitle"] = gbcScreen.title();
+      out["sel"] = gbcScreen.selectedRom();
+      out["count"] = gbcScreen.romCount();
+      out["error"] = gbcScreen.error();
       out["apu"] = gbcScreen.apuEnabled();
       out["audioFrames"] = gbcScreen.audioFrames();
       out["audioNonZeroFrames"] = gbcScreen.audioNonZeroFrames();
       out["audioPeak"] = gbcScreen.audioPeak();
+      // The library: the name and the size of every ROM on the card. The files
+      // themselves are not read: a card can hold hundreds of games.
+      {
+        JsonArray arr = out["roms"].to<JsonArray>();
+        for (int i = 0; i < gbcScreen.romCount(); i++) {
+          JsonObject r = arr.add<JsonObject>();
+          r["name"] = gbcScreen.romNameAt(i);
+          r["size"] = (uint32_t)gbcScreen.romSizeAt(i);
+        }
+      }
       break;
 #endif
     case APP_ASSISTANT:
@@ -1627,6 +1652,97 @@ static void appJson(const App &app, JsonObject out) {
 // "inspect"): they all run in a task, so the web is answered at once and the glass
 // keeps drawing while the radio works.
 static bool appCommandHook(const char *id, const char *cmd, const String &arg, String &result) {
+#if GAMEBOY_ENABLE
+  // The Game Boy: the library and the buttons. Everything here is a REQUEST: the
+  // loop task does the work (the card is slow, the web must not wait for it).
+  if (id && cmd && strcmp(id, "gbc") == 0) {
+    // The web is a remote control of the glass: a command wakes it. Without this the
+    // command is silently ignored while the glass is dark (the loop task skips a dark
+    // screen, so the request would never be consumed) and, some minutes later, the
+    // radio would go off and the robot would answer no more.
+    screenMgr.wake(millis(), "web gbc");
+
+    // A command for a page that is not on the glass brings it back: the web is a
+    // remote control, not a shortcut that leaves the glass somewhere else.
+    if (!gbcScreen.active()) openApp(APP_GBC);
+
+    const bool browsing = gbcScreen.browsing();
+    // "load" is the spelling of the new API; "left/right + index" is the old one
+    // and keeps working (the web of the first version used it).
+    const bool oldPick = browsing && arg.length() &&
+                         (strcmp(cmd, "left") == 0 || strcmp(cmd, "right") == 0);
+    if (strcmp(cmd, "load") == 0 || oldPick) {
+      // The index of the ROM: without one, the one that is selected.
+      int idx = gbcScreen.selectedRom();
+      if (arg.length()) idx = arg.toInt();
+      const bool ok = gbcScreen.loadRom(idx);
+      result = ok ? (String("{\"ok\":true,\"action\":\"load\",\"index\":") + String(idx) + "}")
+                  : String("{\"ok\":false,\"error\":\"no such rom\"}");
+      return true;
+    }
+    if (strcmp(cmd, "library") == 0) {
+      // Back to the ROM list: on the glass it is a long press on SELECT, from the web
+      // there is no "hold", so the command does the same work. The name is NOT "back":
+      // "back" belongs to the shell (it closes the app, like the long press on the
+      // side buttons), and the shell answers before the page is asked.
+      gbcScreen.requestBack();
+      result = "{\"ok\":true,\"action\":\"library\"}";
+      return true;
+    }
+    if (strcmp(cmd, "rescan") == 0 || strcmp(cmd, "refresh") == 0) {
+      // The card read again: the games that arrived since the last scan.
+      gbcScreen.rescan();
+      result = "{\"ok\":true,\"action\":\"rescan\"}";
+      return true;
+    }
+    if (strcmp(cmd, "open") == 0) {
+      // The page on the glass: the line above has already opened it. If the game was
+      // already running it stays running (the page is not reset).
+      result = "{\"ok\":true,\"action\":\"open\"}";
+      return true;
+    }
+    if (strcmp(cmd, "back") == 0) {
+      // The emulator and the old web know this name; on the device the shell takes
+      // it first (it closes the app), so this branch is the fallback.
+      gbcScreen.requestBack();
+      result = "{\"ok\":true,\"action\":\"back\"}";
+      return true;
+    }
+    if (strcmp(cmd, "speed") == 0) {
+      // The fast-forward: 1, 3 or 6 times. Without an argument, back to normal.
+      int mult = 1;
+      if (arg.length()) mult = arg.toInt();
+      if (mult < 1) mult = 1;
+      if (mult > 6) mult = 6;
+      gbcScreen.setTurbo(mult, 2000);
+      result = (String("{\"ok\":true,\"action\":\"speed\",\"speed\":") + String(mult) + "}");
+      return true;
+    }
+    // The buttons: a pulse, like a click on the glass. The browser sends a
+    // click, not a held finger, so the button lasts a moment and is released.
+    struct GbcCmd { const char *name; GbcButton btn; };
+    static const GbcCmd kGbcButtons[] = {
+      {"a", GBC_BTN_A},         {"b", GBC_BTN_B},
+      {"start", GBC_BTN_START}, {"select", GBC_BTN_SELECT},
+      {"up", GBC_BTN_UP},       {"down", GBC_BTN_DOWN},
+      {"left", GBC_BTN_LEFT},   {"right", GBC_BTN_RIGHT},
+    };
+    for (const GbcCmd &b : kGbcButtons) {
+      if (strcmp(cmd, b.name) == 0) {
+        // In the library the four arrows move the cursor; in a game they are the
+        // buttons of the cart.
+        if (browsing && (b.btn == GBC_BTN_UP || b.btn == GBC_BTN_DOWN ||
+                         b.btn == GBC_BTN_LEFT || b.btn == GBC_BTN_RIGHT)) {
+          gbcScreen.navKey((b.btn == GBC_BTN_UP || b.btn == GBC_BTN_LEFT) ? -1 : 1);
+        } else {
+          gbcScreen.pulseButton(b.btn);
+        }
+        result = (String("{\"ok\":true,\"action\":\"") + b.name + "\"}");
+        return true;
+      }
+    }
+  }
+#endif
 #if BRUCE_APPS_ENABLE
   if (id && cmd && strcmp(id, "ble") == 0) {
     if (strcmp(cmd, "scan") == 0) {
@@ -1658,6 +1774,26 @@ static bool appCommandHook(const char *id, const char *cmd, const String &arg, S
   return false;
 }
 
+#ifdef EMULATOR
+// A hook for the host emulator's script: the same commands the web sends
+// ("gbc:load:0", "gbc:a"), so the automated runs drive the real paths instead
+// of a copy of them. The answer goes to the console, like the web's would.
+// The page is named like in the web URL ("/api/app/gbc"): an empty name means
+// the page that is on the glass. The lookup is by the api path, NOT by the
+// active app: the launcher is the active app most of the time and a command
+// meant for the Game Boy would land on it.
+bool emuAppCommand(const char *apiPath, const char *cmd, const char *arg) {
+  const App *app = nullptr;
+  if (apiPath && apiPath[0]) app = AppRegistry::find(apiPath);
+  if (!app) app = AppRegistry::active();
+  if (!app || !app->apiPath || !cmd) return false;
+  String result;
+  const bool ok = appCommandHook(app->apiPath, cmd, String(arg ? arg : ""), result);
+  if (ok) Serial.printf("emu: %s %s -> %s\n", app->apiPath, cmd, result.c_str());
+  return ok;
+}
+#endif
+
 // The loop task carries the pages, the status bar and the web handlers: the core's 8 KB
 // were enough until the status bar joined the chain (the canary fired a second after
 // boot). The core's function is weak, so this override is the whole fix.
@@ -1687,7 +1823,7 @@ void setup() {
 // Note: SD_CS is controlled by TCA9554 expander (pin 7), set HIGH in hwBoardInit
 // Must set pins first for custom pinout
 #ifndef EMULATOR
-SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
+  SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
   if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
     Serial.println("SD card mount failed (card may be absent)");
   } else {
@@ -1702,7 +1838,24 @@ SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
     Serial.printf("LittleFS ready: %u bytes free\n", (unsigned)LittleFS.totalBytes());
   }
   Metrics::begin();
+#else  // EMULATOR
+  // On the desktop the "card" and the "internal flash" are two directories next to the
+  // executable (sdcard/ and littlefs/, or the paths of SPARKY_EMU_SD / SPARKY_EMU_LFS).
+  // Mounting them here gives the emulator the same filesystem the robot has: the games,
+  // the photos and the settings are real files, and they survive a restart of the exe.
+  if (!SD_MMC.begin("/sdcard", true, true, SDMMC_FREQ_DEFAULT, 5)) {
+    Serial.println("sdcard/ mount failed");
+  } else {
+    Serial.printf("sdcard/ mounted: %llu MB\n", SD_MMC.cardSize() / (1024 * 1024));
+  }
+  gFsOk = LittleFS.begin(true);
+  if (!gFsOk) {
+    Serial.println("littlefs/ mount failed");
+  } else {
+    Serial.printf("littlefs/ ready: %u bytes free\n", (unsigned)LittleFS.totalBytes());
+  }
 #endif  // EMULATOR
+
 
   // A different personality on every start.
 #ifdef EMULATOR
