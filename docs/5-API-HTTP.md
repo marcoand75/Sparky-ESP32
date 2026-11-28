@@ -125,22 +125,57 @@ Le coordinate del tap sono in face unit. BOOT breve = A, PWR breve = B; una pres
 lunga di almeno 1000 ms su BOOT o PWR torna alla home. Le ROM sono cercate nella SD in
 `/sparky/gbc`; i save sono scritti su LittleFS in `/sparky/gbc/<title>.sav`.
 
-La stessa app si pilota anche a parole chiave (`cmd`), senza toccare il vetro: nel picker
-`right`/`left` spostano la selezione (`arg` = quanti passi, max 20) e `up` conferma la ROM
-scelta (è il pulsante A).
+La stessa app si pilota anche a parole chiave (`cmd`), senza toccare il vetro. I comandi
+sono risposti dalla pagina stessa (`appCommandHook` in `src/main.cpp`), con una eccezione:
+`open`, `close`, `back` e `home` appartengono alla **shell**, che li risponde prima (sono
+la "chiusura" e il "torna alla home") e quindi la pagina non li vede mai.
+
+| `cmd` | `arg` | Cosa |
+|---|---|---|
+| `load` | indice della ROM (0..) | carica e avvia la ROM scelta |
+| `library` | — | torna alla lista delle ROM (la pressione lunga di SELECT sul vetro) |
+| `rescan` | — | rilegge la scheda (le ROM arrivate dopo l'ultima scansione); **non** interrompe un gioco in corso |
+| `open` | — | porta la pagina sul vetro; **non** resetta il gioco in corso |
+| `speed` | `1`, `3`, `6` | la velocità per un po' (2 s) |
+| `a` `b` `start` `select` `up` `down` `left` `right` | — | i pulsanti del joypad: un impulso breve, perché il browser manda un click e non un dito fermo |
+| `back` | — | come `library`: è il nome che l'emulatore e la prima versione del web usano (sul device arriva prima la shell, che chiude la pagina) |
+
+Nel picker le frecce (`up`/`down`/`left`/`right`) spostano la selezione invece di premere i
+tasti del gioco; `arg` conta i passi (max 20) per i comandi che ripetono.
 
 ```powershell
-# sceglie la 15ª ROM (indice 0) e la avvia
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=right&arg=14" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=up" -Method Post
+# sceglie la 1ª ROM (indice 0) e la avvia
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=load&arg=0" -Method Post
+# torna alla libreria (la pagina resta sul vetro)
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=library" -Method Post
+# rilegge la scheda
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=rescan" -Method Post
+# la shell: chiude la pagina (come la pressione lunga sui tasti laterali)
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=back" -Method Post
 ```
+
+La risposta è sempre un JSON piccolo: `{"ok":true,"action":"load","index":0}`.
+
+Ogni comando Game Boy **sveglia il vetro**: il firmware chiama `screenMgr.wake()` prima di
+eseguire il comando, quindi accende il display e riattiva la radio Wi-Fi. Senza questo, un
+comando arriverebbe a un device in standby e sembrerebbe non fare nulla (HTTP 200 senza
+effetti). Anche la sola lettura dello stato (`GET /api/app/gbc`) vale come attività: una
+scheda Game Boy aperta nel browser tiene viva la radio con la lettura periodica, senza
+richieste di keep-alive aggiuntive. Dettagli in `1-Architettura.md` §1.16.
+
+Lo stato della pagina (`GET /api/app/gbc`) vale `closed` quando la pagina non è sul vetro,
+`browsing` quando è aperta sul picker delle ROM e `playing` quando un gioco gira. La
+libreria (`roms[]`, con nome e dimensione di ogni ROM) arriva **solo** con la pagina aperta:
+a pagina chiusa il device risponde `{"ok":true,...,"state":"closed"}` e nient'altro.
 
 L'audio è diagnosticabile dagli stessi campi dell'app:
 
 ```json
 GET /api/app/gbc
-{"ok":true,"id":11,"title":"TETRIS DX","api":"gbc","active":true,"state":"playing",
- "apu":true,"audioFrames":403536,"audioNonZeroFrames":50272,"audioPeak":14322}
+{"ok":true,"id":11,"title":"Game Boy","api":"gbc","active":true,"state":"playing",
+ "gameTitle":"ALIENS","sel":0,"count":15,"error":"",
+ "apu":true,"audioFrames":403536,"audioNonZeroFrames":50272,"audioPeak":14322,
+ "roms":[{"name":"Aliens.Thanatos.Encounter","size":1048576}, ...]}
 ```
 
 `apu` è il bit 7 di NR52 (l'APU è accesa), `audioFrames` i campioni resi,
@@ -161,8 +196,12 @@ codec) leggere `/api/diag` → `pPushed`, `i2sWritten`, `i2sTimeouts`, `codecOk`
 `/api/screen.bmp` è lo strumento di verifica del layout (si apre con un editor di immagini o
 si analizza con `tools/shot.py`). `/api/screen.vlq` costruisce il frame in PSRAM e lo invia
 **in un solo `sendContent`**: 230–600 ms per frame (l'invio riga per riga costava 1,5 s).
+Entrambe le risposte sono a lunghezza fissa: dopo il corpo **non** deve uscire nessun altro
+byte, altrimenti il browser segnala `ERR_CONTENT_LENGTH_MISMATCH` (è successo con una
+`println()` di troppo: il file è già completo, ma la lunghezza dichiarata non coincide).
 Il tap accetta valori float e viene rifiutato (400) solo fuori dal pannello: prima la
 validazione era in pixel e la metà alta del vetro non era iniettabile.
+
 
 ## 5.5 Config, liste e livelli
 
@@ -340,13 +379,34 @@ firmware, quindi non si mette in cache.
 | `app.css` | il sistema di design: variabili, pannelli, campi, switch, chip, stati, tema chiaro/scuro |
 | `app.js` | il nucleo: router delle schede, client dell'API, toast, icone, livelli rapidi |
 | `tabs/index.js` | l'elenco delle schede (l'ordine del rail) |
-| `tabs/<nome>.js` | **una scheda per file**: brain, assistant, chat, info, settings, stats, mp3, tools, news, streams, files, conn, api |
+| `tabs/<nome>.js` | **una scheda per file**: brain, assistant, chat, info, settings, stats, mp3, gbc, tools, news, streams, files, conn, api |
 | `face/face.js` | il viso: port riga per riga del renderer del firmware |
 
 Ogni scheda è un modulo che si registra con `App.register({id, label, icon, group, hint,
-render(), mount(root), unmount()})`: `render()` restituisce l'HTML, `mount()` aggancia gli
-eventi e carica i dati, `unmount()` ferma i timer. Nessuna scheda sa come è fatta la
-pagina, e `app.js` non sa cosa fa una scheda.
+render(), mount(root), unmount(), resume()})`: `render()` restituisce l'HTML, `mount()` aggancia
+gli eventi e carica i dati, `unmount()` ferma i timer, `resume()` li riaccende quando la
+scheda torna in primo piano. `app.js` chiama `unmount()` sulla scheda che esce e `resume()`
+sull'ospite già montato: senza `resume()` una scheda viva (Control, Game Boy) resterebbe ferma
+dopo un cambio di scheda. Nessuna scheda sa come è fatta la pagina, e `app.js` non sa cosa
+fa una scheda.
+
+### La scheda Game Boy
+
+`tabs/gbc.js` è una sotto-scheda del gruppo Media: mostra **il vetro intero** (368×448) in
+anteprima (`GET /api/screen.vlq?step=3`, cioè il frame campionato a 122 px), il D-pad, i
+tasti A/B, START/SELECT, la velocità (1×/3×/6×) e la libreria delle ROM.
+
+- Un solo client alla volta: il device serve una connessione, quindi la scheda serializza
+  tutto (coda dei comandi → frame → stato ogni 4 giri) e non tiene due richieste aperte.
+- I comandi (`cmd=…`) sono accodati e inviati prima del frame successivo: quello che si
+  preme è ciò che il vetro vede al giro dopo.
+- I tasti sono **impulsi** (`cmd=a`, `cmd=start`…): il browser conosce il click, non il dito
+  fermo sul vetro; per tenere premuto si ripete ogni 200 ms.
+- La libreria arriva da `GET /api/app/gbc` (`roms[]`) e serve solo con la pagina aperta: a
+  pagina chiusa la scheda lo dice ("il Game Boy non è sul vetro") invece di far credere che
+  la scheda SD sia vuota.
+- `unmount()` ferma il ciclo di richieste e `resume()` lo riaccende: la scheda non continua a
+  interrogare il device mentre si guarda un'altra scheda.
 
 ### Il viso nella pagina
 

@@ -364,10 +364,71 @@ l'emulatore viene aggiornato e disegnato nel loop, con le ROM e i buffer in PSRA
   legacy `/sparky/saves/<title>.sav`.
 - Stato API: `state=closed` quando l'app non è aperta, `state=browsing` quando è
   aperta sul picker delle ROM e `state=playing` quando un gioco è in esecuzione.
+  I campi dell'app (`gameTitle`, `sel`, `count`, `roms[]`, `apu`, `audio*`) arrivano
+  **solo con la pagina aperta**: a pagina chiusa il device risponde `state=closed` e basta.
 - Apertura: `POST /api/app/gbc?action=open`; stato: `GET /api/app/gbc`.
 - Controlli esterni: `POST /api/input/tap?x=&y=` e
   `POST /api/input/button?btn=boot|pwr&kind=short|long`; quest'ultima via è pensata per
   test e automazione, non sostituisce la lettura dei tasti fisici.
+
+### I comandi dal web
+
+La shell (`WebService::handleApiAppCommand`) risponde prima alle sue quattro parole
+(`open`, `close`, `back`, `home`) e solo dopo chiama l'hook della pagina
+(`appCommandHook`). È una precedenza deliberata: `back` e `home` sono azioni della shell
+(chiudere la pagina, tornare alla home), non della pagina.
+
+Per questo la pagina Game Boy ha dei comandi propri, che la shell non conosce:
+
+| Comando | Effetto |
+|---|---|
+| `load` (con `arg` = indice) | carica e avvia la ROM scelta |
+| `library` | torna al picker delle ROM (la pressione lunga di SELECT sul vetro) |
+| `rescan` | rilegge la scheda (le ROM arrivate dopo l'ultima scansione); **non** interrompe un gioco in corso |
+| `open` | porta la pagina sul vetro, **senza** resettare il gioco in corso |
+| `speed` (1/3/6) | la velocità per 2 s |
+| `a`, `b`, `start`, `select`, `up`, `down`, `left`, `right` | i pulsanti del joypad |
+
+`library` non può essere un semplice richiamo dal web: il comando arriva dal thread del
+server HTTP, mentre la pagina vive nel loop. `GbcScreen::requestBack()` mette un flag
+(`backRequested_`) e il loop lo consuma al giro dopo → `backToLibrary()`. Così il web non
+tocca mai l'emulatore fuori dal suo thread.
+
+`GbcScreen::open()` è idempotente: se la pagina è già aperta non resetta niente. Senza
+questa guardia il comando `open` (che arriva dalla shell quando si torna sul vetro)
+avrebbe scaricato il gioco in corso, perdendo la partita.
+
+### Il sonno e la sveglia
+
+Il Game Boy ha una caratteristica che le altre pagine non hanno: **il vetro si spegne
+quando il robot è fermo**. Senza unaccordo, la pagina web diventerebbe inutile: il
+comando arriverebbe a un device "addormentato" e sembrerebbe non fare nulla.
+
+Tre punti risolvono il problema, tutti nel firmware:
+
+- **Il comando web sveglia il vetro.** Nell'hook dei comandi (`appCommandHook`) ogni
+  comando Game Boy chiama `screenMgr.wake(millis(), "web gbc")` prima di aprire la
+  pagina: `wake()` accende il display e riattiva la radio Wi-Fi (`Net::radioOn()`),
+  diversamente da `noteActivity()` che azzera solo il timer di inattività.
+- **La lettura dello stato è attività.** `GET /api/app/gbc` chiama `noteActivity()`:
+  una scheda Game Boy aperta nel browser tiene viva la radio con la semplice
+  lettura periodica dello stato, senza richieste aggiuntive. Per questo il client
+  web **non** manda più un keep-alive `POST /api/screen {"on":true}`: quella richiesta
+  aveva già fatto fallire il frame HTTP dell'endpoint `/api/screen`.
+- **Un gioco in corso tiene il vetro acceso.** Mentre l'emulatore gira, il loop chiama
+  `noteActivity()` a ogni frame (`gbcScreen.running()`): il display non va in standby
+  durante la partita e la radio resta disponibile per i comandi.
+
+Verifica sul device: con la pagina aperta e un gioco avviato, dopo 515 s di uptime
+(oltre la soglia di 300 s di inattività) `/api/info` risponde ancora `screenOn:true`,
+`lowPower:false`, `netOk:true`.
+
+### Il costo dell'emulatore
+
+Il core gira nel loop, quindi un gioco veloce mangia il frame del robot. Misure sul device:
+~284 ms per frame dell'emulatore (12 frame emulati per frame del robot, ~23.7 ms ciascuno)
+e loop a 2–3 fps con il gioco in esecuzione, contro i 15 fps a riposo. Il backlog è limitato
+a 12 frame emulati: oltre, il gioco rallenta invece di far accumulare il ritardo.
 
 I tasti touch sono divisi in zone: D-pad laterale per LEFT/RIGHT e centrale per UP/DOWN,
 A e B in basso, START e SELECT in alto. Il D-pad mantiene lo stato premuto finché il

@@ -235,14 +235,13 @@ mono a 16 kHz finiscono nella coda del `Player` e l'I2S li scrive nel codec. I n
 nell'API dicono se la catena funziona.
 
 ```powershell
-# 1. avvia una ROM dal picker (14 = Tetris DX nell'elenco del device)
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=right&arg=14" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=up" -Method Post
+# 1. avvia la ROM (indice 0 = Aliens, 14 = Tetris DX nell'elenco del device)
+Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=load&arg=0" -Method Post
 Start-Sleep -Seconds 12
 
 # 2. la ROM suona?
 (Invoke-RestMethod "http://192.168.100.79/api/app/gbc") |
-  Select-Object state,title,apu,audioFrames,audioNonZeroFrames,audioPeak
+  Select-Object state,gameTitle,apu,audioFrames,audioNonZeroFrames,audioPeak
 
 # 3. i campioni sono usciti davvero?
 (Invoke-RestMethod "http://192.168.100.79/api/diag") |
@@ -265,6 +264,100 @@ Nel rilascio del 2026-11-20 sono stati verificati: API GBC, screenshot, BOOT bre
 lungo, rilascio touch via test host e audio (APU, catena I2S, codec). La verifica manuale
 del dito sul vetro, dei pulsanti fisici e dell'udibilità sullo speaker resta una prova
 distinta.
+
+### I comandi della pagina Game Boy (regressione)
+
+La precedenza tra la shell e la pagina è la cosa fragile di questa API: `open`, `close`,
+`back` e `home` sono della shell, tutto il resto è della pagina. La sequenza sotto verifica
+che ogni comando arrivi a chi gli spetta e che nessuno azzeri il gioco in corso.
+
+```powershell
+$b = "http://192.168.100.79/api/app/gbc"
+Invoke-RestMethod "$b?cmd=library" -Method Post   # -> {"ok":true,"action":"library"}
+(Invoke-RestMethod $b).state                      # browsing
+Invoke-RestMethod "$b?cmd=load&arg=0" -Method Post # -> {"ok":true,"action":"load","index":0}
+Start-Sleep -Seconds 3
+(Invoke-RestMethod $b) | Select-Object state,gameTitle   # playing ALIENS
+Invoke-RestMethod "$b?cmd=open" -Method Post     # -> {"ok":true,"action":"open"}
+(Invoke-RestMethod $b).state                      # playing: open NON azzera il gioco
+Invoke-RestMethod "$b?cmd=library" -Method Post  # -> {"ok":true,"action":"library"}
+(Invoke-RestMethod $b).state                      # browsing (la pagina resta sul vetro)
+Invoke-RestMethod "$b?cmd=rescan" -Method Post    # -> {"ok":true,"action":"rescan"}
+Invoke-RestMethod "$b?cmd=back" -Method Post      # -> {"ok":true,"action":"close"} (è la shell)
+```
+
+I criteri sono: `library` → `browsing`, `load` → `playing` con il titolo della ROM,
+`open` **non** cambia lo stato né il titolo, `rescan` rilegge la scheda **senza** fermare un
+gioco in corso (con il gioco avviato lo stato resta `playing`), `back` → `closed`.
+Il seriale deve dire `gbc: back to library` e `gbc: scanned N ROMs total` (N = le ROM
+presenti in `/sparky/gbc`: 16 con la ROM di prova staged, 15 senza).
+
+### Il vetro spento e la sveglia (regressione)
+
+Il Game Boy è l'unica pagina che si trova con il display spento: senza l'accordo con la
+gestione del risparmio energetico, i comandi web arriverebbero a un device addormentato e
+sembrerebbero non fare nulla. La prova copre i tre punti dell'accordo.
+
+```powershell
+$b = "http://192.168.100.79/api/app/gbc"
+# 1. display spento (attendere la soglia di inattività, o spegnerlo a mano)
+(Invoke-RestMethod "http://192.168.100.79/api/info").screenOn   # False
+# 2. un comando qualunque sveglia il vetro e la radio
+Invoke-RestMethod "$b?cmd=load&arg=0" -Method Post
+(Invoke-RestMethod "http://192.168.100.79/api/info") |
+  Select-Object screenOn,netOk,lowPower        # screenOn True, netOk True
+# 3. la lettura dello stato è attività: la pagina aperta tiene vivo il device
+#    (con la scheda Game Boy aperta nel browser, oltre i 300 s di inattività)
+(Invoke-RestMethod "http://192.168.100.79/api/info") |
+  Select-Object uptime,screenOn,netOk,lowPower  # uptime > 300, screenOn True
+```
+
+I criteri sono: dopo il comando `screenOn=True` e `netOk=True`; con la pagina aperta e un
+gioco avviato, a oltre 300 s di uptime il device è ancora `screenOn:true`, `lowPower:false`.
+Il client web **non** deve mandare un keep-alive `POST /api/screen {"on":true}`: la
+lettura periodica dello stato basta e quella richiesta aggiuntiva ha fatto fallire il
+frame HTTP dell'endpoint `/api/screen`.
+
+Attenzione: `POST /api/screen {"on":false}` **non** va usato dai test remoti: spegnere il
+pannello dalla rete lascia la richiesta appesa e il device sparisce dalla rete (recuperabile
+riavviando il chip via `esptool chip-id`, che resetta il chip). Il wake via comando
+dell'app Game Boy è il percorso sicuro.
+
+Attenzione: **aprire la porta seriale (`COM10`) può riavviare il device**: l'ESP32-S3 è
+sulla USB-UART e il reset automatico della porta (DTR/RTS) arriva al chip
+(`rst:0x15 (USB_UART_CHIP_RESET)`). Il banner di avvio che si vede nel log non è quindi un
+crash: è il reset del monitor. Per guardare il seriale mentre il device lavora serve un
+terminale che non tocchi DTR/RTS (o un `pyserial` con `dtr=0`).
+
+### La scheda Game Boy del web
+
+La prova end-to-end della scheda (`src/web/assets/tabs/gbc.js`) si fa sul device vero, non
+sul mock: aprire `http://192.168.100.79/` → Media → Game Boy → Start. I criteri sono: lo
+stato diventa "connesso", l'anteprima mostra il vetro (ms e dimensione del fotogramma),
+la libreria elenca le ROM della scheda e premere una ROM la avvia. Il comando si vede nel
+seriale (`gbc: loaded '…'`) e in `/api/app/gbc` (`state=playing`).
+
+Nella console del browser non devono comparire errori di rete dopo l'avvio della scheda:
+`ERR_CONTENT_LENGTH_MISMATCH` su `/api/screen.vlq` significa che il server ha scritto un
+byte in più della lunghezza dichiarata (vedi `5-API-HTTP.md` §5.4), `ERR_EMPTY_RESPONSE`
+su `/api/screen` che una richiesta è stata interrotta a metà. La console del browser va
+controllata **dopo** il ricaricamento della pagina: le schede servono `Cache-Control:
+no-store`, quindi un reload prende sempre il JS nuovo.
+
+### I dati di prova sulla scheda
+
+```sh
+# i media generati (ROM di prova, toni, immagini): non serve nessuna ROM commerciale
+py testdata/stage_testdata.py --set smoke --base-url http://192.168.100.79
+
+# il set demo del robot vero (foto + streams.json con la password redatta)
+py testdata/stage_testdata.py --set device --base-url http://192.168.100.79
+```
+
+Lo script rilegge ogni file e confronta il checksum con `testdata/manifest.json`: la
+lista delle cartelle non basta, perché nasconde le immagini (`.jpg`/`.png` vengono
+filtrate come copertine). Il set `device` **non** va caricato sul robot che ha quelle
+telecamere: `streams.json` ha la password redatta.
 
 ## 7.13 Checklist di accettazione
 
