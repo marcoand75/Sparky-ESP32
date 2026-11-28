@@ -1,7 +1,7 @@
 // Mock of the Arduino/ESP32 API surface the firmware needs to build and run on the
 // desktop. Everything here is inert or, where it matters for the picture (the I2C
 // devices: touch, IMU, PMU, RTC), backed by EmuHw so the sketch sees a plausible
-// robot. It is included at the end of Arduino.h, so every file that includes
+// robot. It is included at the TOP of Arduino.h, so every file that includes
 // <Arduino.h> (directly or through a device header) gets it.
 #ifndef EMU_EMUMOCKS_H
 #define EMU_EMUMOCKS_H
@@ -12,6 +12,12 @@
 #include <string.h>
 #include <ctype.h>
 #include <string>
+#include <memory>
+#include <vector>
+#include <filesystem>
+
+// The reason of the last boot (the diagnostics page shows it).
+#include "esp_system.h"
 
 // ---- Arduino String (WString) ----------------------------------------------------
 class String {
@@ -19,6 +25,17 @@ class String {
   String() {}
   String(const char *s) { if (s) buf_ = s; }
   String(char c) { buf_ += c; }
+  // The numbers: without them "String(idx)" would silently become a char and
+  // the JSON of the host would show an empty field where the device shows the
+  // number.
+  String(int v) { buf_ = std::to_string(v); }
+  String(unsigned int v) { buf_ = std::to_string(v); }
+  String(long v) { buf_ = std::to_string(v); }
+  String(unsigned long v) { buf_ = std::to_string(v); }
+  String(long long v) { buf_ = std::to_string(v); }
+  String(unsigned long long v) { buf_ = std::to_string(v); }
+  String(float v) { buf_ = std::to_string(v); }
+  String(double v) { buf_ = std::to_string(v); }
   const char *c_str() const { return buf_.c_str(); }
   unsigned int length() const { return (unsigned)buf_.size(); }
   bool empty() const { return buf_.empty(); }
@@ -29,6 +46,12 @@ class String {
   String &operator+=(const String &s) { buf_ += s.buf_; return *this; }
   String &operator+=(int v) { buf_ += std::to_string(v); return *this; }
   String &operator+=(unsigned int v) { buf_ += std::to_string(v); return *this; }
+  String &operator+=(long v) { buf_ += std::to_string(v); return *this; }
+  String &operator+=(unsigned long v) { buf_ += std::to_string(v); return *this; }
+  String &operator+=(long long v) { buf_ += std::to_string(v); return *this; }
+  String &operator+=(unsigned long long v) { buf_ += std::to_string(v); return *this; }
+  String &operator+=(float v) { buf_ += std::to_string(v); return *this; }
+  String &operator+=(double v) { buf_ += std::to_string(v); return *this; }
 
   bool operator==(const char *s) const { return buf_ == (s ? s : ""); }
   bool operator==(const String &s) const { return buf_ == s.buf_; }
@@ -39,6 +62,14 @@ class String {
 
   char operator[](unsigned int i) const { return i < buf_.size() ? buf_[i] : 0; }
   char charAt(unsigned int i) const { return (*this)[i]; }
+  // Arduino's WString: copies at most size-1 chars and always NUL-terminates.
+  void toCharArray(char *dst, size_t size) const {
+    if (!dst || size == 0) return;
+    size_t n = buf_.size();
+    if (n > size - 1) n = size - 1;
+    if (n) memcpy(dst, buf_.data(), n);
+    dst[n] = '\0';
+  }
 
   int indexOf(char c) const { size_t p = buf_.find(c); return p == std::string::npos ? -1 : (int)p; }
   int indexOf(const char *s) const { size_t p = buf_.find(s ? s : ""); return p == std::string::npos ? -1 : (int)p; }
@@ -100,60 +131,159 @@ class String {
   friend String operator+(const String &a, const String &b) { String r(a); r += b; return r; }
   friend String operator+(const char *a, const String &b) { String r(a); r += b; return r; }
   friend String operator+(const String &a, int b) { String r(a); r += b; return r; }
+  friend String operator+(const String &a, unsigned int b) { String r(a); r += b; return r; }
+  friend String operator+(const String &a, long b) { String r(a); r += b; return r; }
+  friend String operator+(const String &a, unsigned long b) { String r(a); r += b; return r; }
+  friend String operator+(const String &a, long long b) { String r(a); r += b; return r; }
+  friend String operator+(const String &a, unsigned long long b) { String r(a); r += b; return r; }
 
  private:
   std::string buf_;
 };
 
-// ---- File / SD_MMC / LittleFS ----------------------------------------------------
-struct File {
-  bool valid_ = false;
-  File() {}
-  File(bool v) : valid_(v) {}
-  operator bool() const { return valid_; }
-  bool operator!() const { return !valid_; }
-  size_t size() const { return 0; }
-  size_t read(uint8_t *buf, size_t n) {
-    (void)buf; (void)n; return 0;
+// ---- Print: the base of every output stream (ESP32 core 3.x) ---------------------
+// The firmware wraps the real serial port in a tee (LogSerial in main.cpp), so every
+// byte must go through the virtual write(): print/println/printf are built on it.
+class Print {
+ public:
+  virtual ~Print() {}
+  virtual size_t write(uint8_t c) = 0;
+  virtual size_t write(const uint8_t *buffer, size_t size) {
+    size_t n = 0;
+    while (size--) n += write(*buffer++);
+    return n;
   }
-  int read() { return -1; }
-  size_t write(const uint8_t *, size_t n) { return n; }
-  bool seek(size_t pos) { (void)pos; return true; }
-  size_t position() const { return 0; }
-  void rewind() {}
-  void close() {}
-  void flush() {}
-  String name() const { return String(""); }
-  File openNextFile() { return File(); }
-  bool isDirectory() const { return false; }
+  size_t write(const uint8_t *buffer) {
+    return write(buffer, strlen(reinterpret_cast<const char *>(buffer)));
+  }
+
+  size_t print(const char *s);
+  size_t print(char c);
+  size_t print(int v);
+  size_t print(unsigned int v);
+  size_t print(long v);
+  size_t print(unsigned long v);
+  size_t print(long long v);
+  size_t print(unsigned long long v);
+  size_t print(const String &s);
+  size_t print(float v, int digits = 2);
+  size_t print(double v, int digits = 2);
+
+  size_t println();
+  size_t println(const char *s);
+  size_t println(char c);
+  size_t println(int v);
+  size_t println(unsigned int v);
+  size_t println(long v);
+  size_t println(unsigned long v);
+  size_t println(long long v);
+  size_t println(unsigned long long v);
+  size_t println(const String &s);
+  size_t println(float v, int digits = 2);
+  size_t println(double v, int digits = 2);
+
+  size_t printf(const char *fmt, ...);
 };
 
+// ---- SD card / SDMMC constants ---------------------------------------------------
+#ifndef SDMMC_FREQ_DEFAULT
+#define SDMMC_FREQ_DEFAULT 400000
+#endif
+#ifndef SDMMC_FREQ_HIGHSPEED
+#define SDMMC_FREQ_HIGHSPEED 40000000
+#endif
+
+// ---- File / SD_MMC / LittleFS ----------------------------------------------------
+// The firmware sees a REAL filesystem on the desktop: the SD card and the LittleFS
+// partition are two directories of the host, with the same paths the device uses
+// (/sparky/gbc/...). The implementation (std::filesystem) lives in EmuStubs.cpp.
+class FileImpl;
+
+class File {
+ public:
+  File();
+  File(std::shared_ptr<FileImpl> impl);
+  File(const File &other);
+  File &operator=(const File &other);
+  ~File();
+
+  operator bool() const { return impl_ != nullptr; }
+  bool operator!() const { return impl_ == nullptr; }
+
+  size_t size() const;
+  size_t read(uint8_t *buf, size_t n);
+  int read();
+  size_t write(const uint8_t *buf, size_t n);
+  size_t write(const uint8_t *buf);
+  size_t write(uint8_t b);
+  bool seek(size_t pos);
+  size_t position() const;
+  void rewind();
+  void close();
+  void flush();
+  String name() const;
+  File openNextFile();
+  bool isDirectory() const;
+
+ private:
+  std::shared_ptr<FileImpl> impl_;
+};
+
+// The Arduino ESP32 headers put the file in the fs namespace and alias it globally.
+namespace fs {
+using File = ::File;
+}
+
+// The mode strings of the Arduino FS API.
+#define FILE_READ "r"
+#define FILE_WRITE "w"
+#define FILE_APPEND "a"
+
 struct SDFSClass {
-  void setPins(...) {}
-  bool begin(...) { return false; }
-  void end() {}
-  uint64_t cardSize() { return 0; }
-  uint64_t totalBytes() { return 0; }
-  uint64_t usedBytes() { return 0; }
-  File open(const char *) { return File(); }
-  File open(const char *, const char *) { return File(); }
-  File open(const String &) { return File(); }
-  bool exists(const char *) { return false; }
-  bool exists(const String &) { return false; }
-  bool mkdir(const char *) { return false; }
-  bool remove(const char *) { return false; }
+  void setPins(int8_t clk = -1, int8_t cmd = -1, int8_t d0 = -1);
+  bool begin(const char *mountpoint = "/sdcard", bool formatIfMountFailed = false,
+             bool mountAtNextBoot = false, uint32_t frequency = SDMMC_FREQ_DEFAULT,
+             uint8_t maxOpenFiles = 5);
+  void end();
+  uint64_t cardSize();
+  uint64_t totalBytes();
+  uint64_t usedBytes();
+  File open(const char *path);
+  File open(const char *path, const char *mode);
+  File open(const String &path);
+  File open(const String &path, const char *mode);
+  bool exists(const char *path);
+  bool exists(const String &path);
+  bool mkdir(const char *path);
+  bool mkdir(const String &path);
+  bool remove(const char *path);
+  bool remove(const String &path);
+  bool rmdir(const char *path);
+  bool rename(const char *from, const char *to);
+  bool rename(const String &from, const String &to);
 };
 
 extern SDFSClass SD_MMC;
 
 struct LittleFSClass {
-  bool begin(bool) { return false; }
-  void end() {}
-  uint64_t totalBytes() { return 0; }
-  uint64_t usedBytes() { return 0; }
-  File open(const char *) { return File(); }
-  File open(const char *, const char *) { return File(); }
-  bool exists(const char *) { return false; }
+  bool begin(bool formatOnFail = false, const char *basePath = "/littlefs",
+             uint8_t maxOpenFiles = 10, const char *partitionLabel = "littlefs");
+  void end();
+  uint64_t totalBytes();
+  uint64_t usedBytes();
+  File open(const char *path);
+  File open(const char *path, const char *mode);
+  File open(const String &path);
+  File open(const String &path, const char *mode);
+  bool exists(const char *path);
+  bool exists(const String &path);
+  bool mkdir(const char *path);
+  bool mkdir(const String &path);
+  bool remove(const char *path);
+  bool remove(const String &path);
+  bool rmdir(const char *path);
+  bool rename(const char *from, const char *to);
+  bool rename(const String &from, const String &to);
 };
 
 extern LittleFSClass LittleFS;
@@ -181,6 +311,7 @@ struct EspClass {
   uint32_t getFreePsram() const { return 4000000; }
   uint32_t getPsramSize() const { return 8000000; }
   uint8_t getCpuFreqMhz() const { return 240; }
+  uint32_t getCpuFrequencyMhz() const { return 240; }
   void setCpuFrequencyMhz(int mhz) { (void)mhz; }
   void restart() { /* on the desktop a reboot does nothing */ }
   void deepSleep(uint64_t) {}
@@ -207,14 +338,6 @@ void *ps_calloc(size_t n, size_t size);
 void *ps_realloc(void *ptr, size_t size);
 
 uint32_t esp_random();
-
-// ---- SD card / SDMMC constants ---------------------------------------------------
-#ifndef SDMMC_FREQ_DEFAULT
-#define SDMMC_FREQ_DEFAULT 400000
-#endif
-#ifndef SDMMC_FREQ_HIGHSPEED
-#define SDMMC_FREQ_HIGHSPEED 40000000
-#endif
 
 // ---- Preferences -----------------------------------------------------------------
 struct Preferences {
@@ -244,16 +367,33 @@ struct JsonVariant {
   JsonVariant &operator=(unsigned int) { return *this; }
   JsonVariant &operator=(long) { return *this; }
   JsonVariant &operator=(unsigned long) { return *this; }
+  JsonVariant &operator=(long long) { return *this; }
+  JsonVariant &operator=(unsigned long long) { return *this; }
   JsonVariant &operator=(bool) { return *this; }
   JsonVariant &operator=(float) { return *this; }
   JsonVariant &operator=(double) { return *this; }
+  // The cast to a nested container: the host only compiles this, never reads it.
+  template <typename T>
+  T to() { return T(); }
+  template <typename T>
+  T as() { return T(); }
 };
+
+struct JsonArray;
 
 struct JsonObject {
   JsonVariant operator[](const char *) const { return JsonVariant(); }
   JsonVariant operator[](const String &) const { return JsonVariant(); }
   bool containsKey(const char *) const { return false; }
   void clear() {}
+};
+
+// The nested array of the app JSON (the Game Boy library): the host only needs
+// it to compile, the values are never read here.
+struct JsonArray {
+  template <typename T>
+  T add() { return T(); }
+  size_t size() const { return 0; }
 };
 
 struct JsonDocument {
@@ -318,7 +458,7 @@ void vTaskDelayUntil(TickType_t *prev, TickType_t inc);
 TaskHandle_t xTaskCreate(void (*)(void *), const char *, uint32_t, void *, UBaseType_t,
                          TaskHandle_t *);
 BaseType_t xTaskCreatePinnedToCore(void (*)(void *), const char *, uint32_t, void *, UBaseType_t,
-                                  TaskHandle_t *, BaseType_t);
+                                   TaskHandle_t *, BaseType_t);
 BaseType_t xSemaphoreTake(SemaphoreHandle_t, TickType_t);
 BaseType_t xSemaphoreGive(SemaphoreHandle_t);
 SemaphoreHandle_t xSemaphoreCreateMutex();
@@ -350,6 +490,7 @@ inline struct tm *emu_localtime_r(const time_t *t, struct tm *out) {
 int setenv(const char *name, const char *value, int overwrite);
 void configTime(long gmtOffset_sec, int daylightOffset_sec, const char *ntpServer1, ...);
 inline void setCpuFrequencyMhz(int mhz) { (void)mhz; }
+inline uint32_t getCpuFrequencyMhz() { return 240; }
 
 // ---- PNGdec (the emulator draws the JPG path with its own stubs) ------------------
 // (PNGdec.h is an empty shim: the emulator AmoledLcd returns false from decodeThumb.)

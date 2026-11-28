@@ -1,2 +1,15 @@
 *.o
+*.d
 robot_emu.exe
+
+# the virtual SD card and the LittleFS of the host emulator: local demo content
+# (the real photos, the ROMs pulled from the device, the save files)
+sdcard/
+littlefs/
+roms/
+saves/
+build/
+
+# assets/device.png: the optional photo of the device used as the background of the
+# emulator (local file, it replaces the drawn shell)
+assets/

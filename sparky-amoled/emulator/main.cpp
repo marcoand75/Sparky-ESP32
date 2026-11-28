@@ -10,7 +10,7 @@
 //        "2:expr=Happy; 4:shot=C:/tmp/happy.png; 5:tap=90,160; 8:quit"
 //     steps are time:command[=value]; commands: expr act say tap=x,y stroke
 //     hold noise voice=deg wake hour battery charging auto states info
-//     shot record quit
+//     app=id (gbc, music...) cmd=gbc:load:0 (the command of the page) shot record quit
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +50,10 @@ extern void loop();
 extern FaceEngine face;
 extern Brain brain;
 extern Sensors sensors;
+// The firmware's hooks for the scripts: open a page by its API path ("gbc")
+// and send it the same commands the web sends ("gbc:load:0", "gbc:a").
+extern bool emuOpenApp(const char *apiPath);
+extern bool emuAppCommand(const char *apiPath, const char *cmd, const char *arg);
 
 // ---- layout ------------------------------------------------------------------------
 static const int WIN_W = 1380, WIN_H = 900;
@@ -73,6 +77,23 @@ static const Color VOICE = {178, 140, 255, 255};
 static const Color MOOD_COLOR[6] = {
   {150, 200, 255, 255}, {255, 214, 102, 255}, {122, 150, 255, 255},
   {255, 104, 104, 255}, {255, 160, 84, 255},  {178, 140, 255, 255}};
+
+// the shell of the watch: a black rounded case with the glass in the middle and the two
+// physical buttons on the RIGHT edge (BOOT above, PWR below, the USB-C in between)
+static const Color CASE_COL = {24, 26, 32, 255};
+static const Color CASE_EDGE = {54, 59, 70, 255};
+static const Color GLASS_OFF = {9, 10, 13, 255};
+static const Color SIDE_COL = {46, 50, 60, 255};
+
+// A photo of the real device can be used as the background of the case: put it in
+// emulator/assets/device.png and it is drawn instead of the drawn shell. The four
+// numbers below say where the display is inside that photo, in percent of its size.
+static const float PHOTO_SCREEN_X = 15.0f;  // left edge of the glass
+static const float PHOTO_SCREEN_Y = 7.0f;   // top edge of the glass
+static const float PHOTO_SCREEN_W = 70.0f;  // width of the glass
+static const float PHOTO_SCREEN_H = 85.0f;  // height of the glass
+static Texture2D caseTex;
+static bool caseHasPhoto = false;
 
 // ---- state of the emulator -----------------------------------------------------------
 struct ScriptTouch {
@@ -168,9 +189,27 @@ static void applyInputs() {
   emuHw.batteryMv = 3300 + (int)(sim.batteryPct * 9.0f);
 }
 
+// The glass of the real device has rounded corners: the pixels outside the rounded
+// rectangle belong to the black shell around the display, so the emulator cuts them
+// off in the framebuffer (the same shape you see on the hardware).
+static const int LCD_CORNER_PX = 40;
+
+static bool insideRounded(int x, int y, int w, int h, int r) {
+  if (x >= r && x < w - r) return true;
+  if (y >= r && y < h - r) return true;
+  int cx = (x < r) ? r : w - 1 - r;
+  int cy = (y < r) ? r : h - 1 - r;
+  int dx = x - cx, dy = y - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+
 static void lcdToRgb(Color *out) {
   for (int y = 0; y < LCD_H; y++)
     for (int x = 0; x < LCD_W; x++) {
+      if (!insideRounded(x, y, LCD_W, LCD_H, LCD_CORNER_PX)) {
+        out[y * LCD_W + x] = GLASS_OFF;
+        continue;
+      }
       uint16_t c = emuHw.lcd[y * LCD_W + x];
       out[y * LCD_W + x] = {(unsigned char)(((c >> 11) & 31) * 255 / 31),
                             (unsigned char)(((c >> 5) & 63) * 255 / 63),
@@ -242,64 +281,134 @@ static void section(const char *title, int x, int y, int w) {
   DrawLine(x + tw + 8, y + 5, x + w, y + 5, LINE);
 }
 
-// ---- the robot: its glass and the ring of directions ---------------------------------------------
-static float ringR() { return fminf(lcdRect.width, lcdRect.height) * 0.5f + 42.0f; }
+// ---- the device: the case, the glass and the two physical buttons --------------------------------
+// The real board (Waveshare ESP32-S3-Touch-AMOLED-1.8) sits in a black rounded case: the glass
+// in the middle and, on the RIGHT edge, the two physical buttons - BOOT on top (GPIO0) and PWR
+// below (IO expander) - with the USB-C in between. The emulator draws the same shape, so what
+// you see here is what the hardware looks like.
+struct DeviceGeom {
+  Rectangle body;   // the black case
+  Rectangle glass;  // the glass of the display
+  Rectangle boot;   // hit zone of the BOOT button (right edge, upper)
+  Rectangle pwr;    // hit zone of the PWR button (right edge, lower)
+  Rectangle usb;    // the USB-C slot on the edge
+};
+static DeviceGeom dev;
 
-static Vector2 ringPoint(float dirDeg, float r) {
-  // the robot looks at the viewer: its right is the viewer's left; "in front" is at the bottom
-  float a = (90.0f + dirDeg) * DEG2RAD;
-  return {lcdRect.x + lcdRect.width * 0.5f + cosf(a) * r, lcdRect.y + lcdRect.height * 0.5f + sinf(a) * r};
+// how long the mouse stays on a button for the long press (same rule as the firmware)
+static const float SIDE_LONG_S = 1.0f;
+
+struct SidePress { bool down = false; float hold = 0.0f; };
+static SidePress gBootPress, gPwrPress;
+
+static void layoutDevice(int viewW, int viewH) {
+  // the case is a square that fits the view; the glass keeps the 368x448 ratio of the panel
+  float S = fminf((float)viewW - 230.0f, (float)viewH - 130.0f);
+  if (S < 260.0f) S = 260.0f;
+  float bx = ((float)viewW - S) * 0.5f - 18.0f;  // a little left: the buttons need room on the right
+  float by = ((float)viewH - S) * 0.5f + 2.0f;
+  dev.body = {bx, by, S, S};
+
+  float gw = S * (caseHasPhoto ? PHOTO_SCREEN_W / 100.0f : 0.70f);
+  float gh = caseHasPhoto ? S * (PHOTO_SCREEN_H / 100.0f) : gw * (float)LCD_H / (float)LCD_W;
+  float gx = caseHasPhoto ? bx + S * (PHOTO_SCREEN_X / 100.0f) : bx + (S - gw) * 0.5f;
+  float gy = caseHasPhoto ? by + S * (PHOTO_SCREEN_Y / 100.0f) : by + (S - gh) * 0.5f;
+  dev.glass = {gx, gy, gw, gh};
+
+  // the panel of the device (the touch area), with the rounding of the real glass
+  lcdScale = gw / (float)LCD_W;
+  lcdRect = dev.glass;
+
+  // the physical buttons on the right edge: BOOT (upper), USB-C (middle), PWR (lower)
+  float nubW = S * 0.030f, nubH = S * 0.070f;
+  float edge = bx + S;
+  float bootY = by + S * 0.30f, pwrY = by + S * 0.70f;
+  dev.boot = {edge - nubW, bootY - 13.0f, nubW + 62.0f, 26.0f};
+  dev.pwr = {edge - nubW, pwrY - 13.0f, nubW + 62.0f, 26.0f};
+  dev.usb = {edge - 3.0f, by + S * 0.5f - nubH * 0.55f, nubW * 0.85f, nubH * 1.1f};
 }
 
-static void drawRobot(int viewW, int viewH) {
-  // fit the glass (portrait 368x448) in the view: the height drives the size, so the
-  // panel is never taller than the window (the old size ignored the aspect ratio and
-  // the glass overflowed the bottom, looking wrong / rotated).
-  float size = (float)fminf(viewW - 170.0f, (viewH - 150.0f) * LCD_W / LCD_H);
-  if (size < 200.0f) size = 200.0f;
-  float h = size * (float)LCD_H / (float)LCD_W;
-  lcdScale = size / (float)LCD_W;
-  lcdRect = {(viewW - size) * 0.5f, (viewH - h) * 0.5f + 6.0f, size, h};
-  Vector2 c = {lcdRect.x + lcdRect.width * 0.5f, lcdRect.y + lcdRect.height * 0.5f};
-
-  // the ring of directions
-  float rr = ringR();
-  DrawRing(c, rr - 14.0f, rr + 14.0f, 0, 360, 96, Fade(PANEL_2, 0.8f));
-  DrawRing(c, rr - 14.0f, rr - 13.0f, 0, 360, 96, LINE);
-  DrawRing(c, rr + 13.0f, rr + 14.0f, 0, 360, 96, LINE);
-  for (int d = -180; d < 180; d += 30) {
-    Vector2 p0 = ringPoint((float)d, rr - 10.0f), p1 = ringPoint((float)d, rr + (d % 90 == 0 ? 10.0f : 4.0f));
-    DrawLineEx(p0, p1, 1.0f, d % 90 == 0 ? DIM : LINE);
-  }
-  {
-    Vector2 p = ringPoint(0.0f, rr + 26.0f);
-    label("front", (int)p.x - 12, (int)p.y - 5, DIM);
-    p = ringPoint(180.0f, rr + 26.0f);
-    label("behind", (int)p.x - 16, (int)p.y - 5, DIM);
-    p = ringPoint(90.0f, rr + 26.0f);
-    label("robot's right", (int)p.x - 60, (int)p.y - 5, DIM);
-    p = ringPoint(-90.0f, rr + 26.0f);
-    label("robot's left", (int)p.x + 6, (int)p.y - 5, DIM);
-  }
-  // the pretend speaker
-  {
-    bool talking = sim.time < sim.voiceUntil;
-    Vector2 p = ringPoint(sim.voiceDir, rr);
-    DrawCircleV(p, talking ? 13.0f : 9.0f, talking ? VOICE : Fade(VOICE, 0.5f));
-    if (talking) {
-      float k = (float)fmod(sim.time * 1.6, 1.0);
-      DrawRing(p, 14.0f + 16.0f * k, 16.0f + 16.0f * k, 0, 360, 32, Fade(VOICE, 1.0f - k));
+// press = short, keep the mouse down = long (the firmware counts 1 s, same here)
+static void deviceInput(float dt) {
+  auto press = [&](Rectangle z, bool boot, SidePress &st) {
+    if (hit(z) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+      st.down = true;
+      st.hold = 0.0f;
+      sensors.injectSide(boot, false);
     }
-    if (sim.time < sim.wakeUntil) label("\"Hi ESP\"", (int)p.x - 20, (int)p.y - 30, WHITE);
-    label(TextFormat("%+.0f deg", sim.voiceDir), (int)p.x - 18, (int)p.y + 16, talking ? WHITE : DIM);
+    if (!st.down) return;
+    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+      st.down = false;
+      st.hold = 0.0f;
+      return;
+    }
+    st.hold += dt;
+    if (st.hold >= SIDE_LONG_S) {
+      st.down = false;
+      st.hold = 0.0f;
+      sensors.injectSide(boot, true);
+    }
+  };
+  press(dev.boot, true, gBootPress);
+  press(dev.pwr, false, gPwrPress);
+}
+
+static void drawSideButton(Rectangle zone, const char *name, bool pressed) {
+  float S = dev.body.width;
+  float nubW = S * 0.030f, nubH = S * 0.070f;
+  float edge = dev.body.x + dev.body.width;
+  float cy = zone.y + zone.height * 0.5f;
+  Rectangle nub = {edge - nubW * 0.4f, cy - nubH * 0.5f, nubW, nubH};
+  DrawRectangleRounded(nub, 0.5f, 8, pressed ? Color{92, 100, 116, 255} : SIDE_COL);
+  DrawRectangleRoundedLines(nub, 0.5f, 8, CASE_EDGE);
+  // the name next to the button, so it is clear what you are pressing
+  Rectangle chip = {nub.x + nub.width + 8.0f, cy - 9.0f, 40.0f, 18.0f};
+  DrawRectangleRounded(chip, 0.3f, 6, Fade(PANEL_2, 0.92f));
+  DrawRectangleRoundedLines(chip, 0.3f, 6, LINE);
+  int tw = MeasureText(name, 10);
+  DrawText(name, (int)(chip.x + (chip.width - tw) * 0.5f), (int)(chip.y + 4), 10, TXT);
+}
+
+// draw a texture filling a rectangle, keeping its aspect (the overflow is cropped)
+static void drawCover(Texture2D tex, Rectangle dest) {
+  float ta = (float)tex.width / (float)tex.height;
+  float da = dest.width / dest.height;
+  Rectangle src = {0, 0, (float)tex.width, (float)tex.height};
+  if (ta > da) {
+    float w = (float)tex.height * da;
+    src.x = ((float)tex.width - w) * 0.5f;
+    src.width = w;
+  } else {
+    float h = (float)tex.width / da;
+    src.y = ((float)tex.height - h) * 0.5f;
+    src.height = h;
   }
-  if (sim.time < sim.noiseUntil) {
-    Vector2 p = ringPoint(sim.voiceDir, rr);
-    DrawRing(p, 18.0f, 30.0f, 0, 360, 12, WARN);
+  DrawTexturePro(tex, src, dest, {0, 0}, 0.0f, WHITE);
+}
+
+static void drawDevice(int viewH) {
+  float S = dev.body.width;
+  const float radius = 0.16f;
+
+  // the shadow on the table
+  DrawRectangleRounded({dev.body.x + 5.0f, dev.body.y + 9.0f, S, S}, radius, 10, Fade(BLACK, 0.45f));
+
+  if (caseHasPhoto) {
+    // the photo of the real device replaces the drawn shell
+    drawCover(caseTex, dev.body);
+  } else {
+    // the case
+    DrawRectangleRounded(dev.body, radius, 10, CASE_COL);
+    DrawRectangleRoundedLines(dev.body, radius, 10, CASE_EDGE);
+
+    // the black glass around the display
+    float pad = S * 0.022f;
+    Rectangle bez = {dev.glass.x - pad, dev.glass.y - pad, dev.glass.width + 2 * pad,
+                     dev.glass.height + 2 * pad};
+    DrawRectangleRounded(bez, 0.13f, 10, GLASS_OFF);
   }
 
-  // the glass, lit by the backlight
-  DrawRectangle(lcdRect.x - 10, lcdRect.y - 10, lcdRect.width + 20, lcdRect.height + 20, {8, 9, 12, 255});
+  // the panel, lit by the backlight
   float light = 0.15f + 0.85f * emuHw.backlight / 255.0f;
   unsigned char k = (unsigned char)(255 * light);
   DrawTexturePro(lcdTex, (Rectangle){0, 0, (float)LCD_W, (float)LCD_H}, lcdRect, (Vector2){0, 0},
@@ -309,19 +418,14 @@ static void drawRobot(int viewW, int viewH) {
     DrawCircleV(p, 16, Fade(WHITE, 0.18f));
     DrawCircleLinesV(p, 16, Fade(WHITE, 0.6f));
   }
-  label("click screen = tap   drag = pet   hold = clock   click ring = talk from there", 18, viewH - 36, DIM);
 
-  // the physical side buttons: BOOT (left) and PWR (right), short or long (2 s)
-  {
-    const float bw = 48, bh = 34;
-    float lx = lcdRect.x - bw - 12;
-    float rx = lcdRect.x + lcdRect.width + 12;
-    float cy = lcdRect.y + lcdRect.height * 0.5f - bh - 3;
-    if (button({lx, cy, bw, bh}, "BOOT")) sensors.injectSide(true, false);
-    if (button({lx, cy + bh + 6, bw, bh}, "BOOT 2s")) sensors.injectSide(true, true);
-    if (button({rx, cy, bw, bh}, "PWR")) sensors.injectSide(false, false);
-    if (button({rx, cy + bh + 6, bw, bh}, "PWR 2s")) sensors.injectSide(false, true);
-  }
+  // the USB-C slot and the two buttons on the edge
+  DrawRectangleRounded(dev.usb, 0.5f, 8, Color{6, 7, 10, 255});
+  drawSideButton(dev.boot, "BOOT", gBootPress.down);
+  drawSideButton(dev.pwr, "PWR", gPwrPress.down);
+
+  label("click screen = tap   drag = pet   hold = clock   BOOT/PWR: press = short, hold = long",
+        18, viewH - 36, DIM);
 }
 
 static void drawPanel(int x0, int winH) {
@@ -433,15 +537,12 @@ static void drawPanel(int x0, int winH) {
   y += 13;
   label("B BOOT  N PWR  (Shift = long)   I clock  C charger  Q states  R record  P shot  F fast  ENTER pause", x, y, DIM);
   y += 13;
-  label("LEFT/RIGHT: move voice dir  UP/DOWN: speed  SHIFT+TAB: prev face", x, y, DIM);
+  label("UP/DOWN: speed  SHIFT+TAB: prev face  (voice direction: the slider in SENSORS)", x, y, DIM);
 }
 
-// ---- mouse: touch the screen, place the speaker on the ring ------------------------------------
+// ---- mouse: touch the screen ---------------------------------------------------------------------
 static void mouse() {
   Vector2 m = GetMousePosition();
-  float cx = lcdRect.x + lcdRect.width * 0.5f, cy = lcdRect.y + lcdRect.height * 0.5f;
-  float dx = m.x - cx, dy = m.y - cy;
-  float d2 = dx * dx + dy * dy;
   bool inside = m.x >= lcdRect.x && m.x <= lcdRect.x + lcdRect.width &&
                 m.y >= lcdRect.y && m.y <= lcdRect.y + lcdRect.height;
   if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && inside) sim.mouseTouch = true;
@@ -453,14 +554,6 @@ static void mouse() {
     emuHw.touchDown = true;
     emuHw.touchX = (int)Clamp((m.x - lcdRect.x) / lcdScale, 0.0f, LCD_W - 1.0f);
     emuHw.touchY = (int)Clamp((m.y - lcdRect.y) / lcdScale, 0.0f, LCD_H - 1.0f);
-  }
-  float rr = ringR();
-  bool onRing = d2 >= (rr - 16.0f) * (rr - 16.0f) && d2 <= (rr + 16.0f) * (rr + 16.0f);
-  if (onRing && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && dragId == 0) {
-    float dir = atan2f(dy, dx) * RAD2DEG - 90.0f;
-    while (dir > 180.0f) dir -= 360.0f;
-    while (dir < -180.0f) dir += 360.0f;
-    talk(dir);
   }
 }
 
@@ -530,7 +623,28 @@ static void runStep(const Step &st) {
   else if (st.cmd == "auto") brain.setAutonomous(atoi(v) != 0);
   else if (st.cmd == "states") sim.stateView = atoi(v) != 0;
   else if (st.cmd == "info") brain.requestInfo();
-  else if (st.cmd == "shot") pendingShot = st.val;
+  else if (st.cmd == "app") {
+    if (!emuOpenApp(v)) fprintf(stderr, "script: unknown app %s\n", v);
+  } else if (st.cmd == "cmd") {
+    // The command of a page: "gbc:load:0" (the page, the command, the argument) or
+    // "a" (the command for the page that is on the glass). The page is named like
+    // in the web URL ("/api/app/gbc").
+    std::string page, cmd = st.val, arg;
+    size_t colon = st.val.find(':');
+    if (colon != std::string::npos) {
+      page = st.val.substr(0, colon);
+      std::string rest = st.val.substr(colon + 1);
+      colon = rest.find(':');
+      if (colon != std::string::npos) {
+        cmd = rest.substr(0, colon);
+        arg = rest.substr(colon + 1);
+      } else {
+        cmd = rest;
+      }
+    }
+    if (!emuAppCommand(page.c_str(), cmd.c_str(), arg.c_str()))
+      fprintf(stderr, "script: command failed: %s\n", st.val.c_str());
+  } else if (st.cmd == "shot") pendingShot = st.val;
   else if (st.cmd == "quit") wantQuit = true;
   else fprintf(stderr, "script: unknown command %s\n", st.cmd.c_str());
 }
@@ -570,10 +684,17 @@ static void handleKeys() {
     strftime(name, sizeof(name), "captures/shot_%Y%m%d_%H%M%S.png", localtime(&t));
     pendingShot = name;
   }
-  if (IsKeyPressed(KEY_F)) sim.speed = sim.speed >= 8.0f ? 1.0f : sim.speed * 2.0f;
+  // the speed of the simulation: F cycles it, UP/DOWN step it
+  static const float SPEEDS[] = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
+  auto stepSpeed = [&](int dir) {
+    int i = 0;
+    for (int k = 0; k < 6; k++)
+      if (fabsf(SPEEDS[k] - sim.speed) < 0.01f) i = k;
+    sim.speed = SPEEDS[(i + dir + 6) % 6];
+  };
+  if (IsKeyPressed(KEY_F) || IsKeyPressed(KEY_UP)) stepSpeed(1);
+  if (IsKeyPressed(KEY_DOWN)) stepSpeed(-1);
   if (IsKeyPressed(KEY_ENTER)) sim.paused = !sim.paused;
-  if (IsKeyPressed(KEY_LEFT)) talk(sim.voiceDir - 30.0f < -180.0f ? sim.voiceDir + 330.0f : sim.voiceDir - 30.0f, 0.8);
-  if (IsKeyPressed(KEY_RIGHT)) talk(sim.voiceDir + 30.0f > 180.0f ? sim.voiceDir - 330.0f : sim.voiceDir + 30.0f, 0.8);
   // the physical side buttons: B = BOOT, N = PWR; hold Shift for the long press
   if (IsKeyPressed(KEY_B)) sensors.injectSide(true, IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
   if (IsKeyPressed(KEY_N)) sensors.injectSide(false, IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
@@ -587,6 +708,9 @@ static void frameOnce() {
   int winW = GetScreenWidth(), winH = GetScreenHeight();
   int viewW = winW - PANEL_W;
   int viewH = winH;
+  // the case, the glass and the buttons: computed before the input, so the mouse
+  // knows where the screen and the physical buttons are
+  layoutDevice(viewW, viewH);
 
   if (scripted) {
     double until = sim.time + 1.0 / 30.0;
@@ -610,6 +734,7 @@ static void frameOnce() {
   } else {
     handleKeys();
     mouse();
+    deviceInput(GetFrameTime());
     if (!sim.paused) stepSim(fmin(GetFrameTime(), 0.05f) * sim.speed);
   }
 
@@ -625,7 +750,7 @@ static void frameOnce() {
   BeginDrawing();
   ClearBackground(BG_BOT);
   DrawRectangleGradientV(0, 0, viewW, winH, BG_TOP, BG_BOT);
-  drawRobot(viewW, viewH);
+  drawDevice(viewH);
   if (GetTime() < sim.toastUntil) {
     int tw = MeasureText(sim.toast.c_str(), 20);
     DrawRectangleRounded({(float)(viewW - tw) / 2 - 14, (float)viewH - 70, (float)tw + 28, 34}, 0.4f, 6, Fade(BLACK, 0.7f));
@@ -663,6 +788,14 @@ int main(int argc, char **argv) {
   UnloadImage(img);
   SetTextureFilter(lcdTex, TEXTURE_FILTER_BILINEAR);
 
+  // optional: a photo of the real device (assets/device.png next to the exe) is used as
+  // the background of the case, with the glass drawn on top of it
+  if (FileExists("assets/device.png")) {
+    caseTex = LoadTexture("assets/device.png");
+    caseHasPhoto = true;
+    SetTextureFilter(caseTex, TEXTURE_FILTER_BILINEAR);
+  }
+
   // the clock of the robot starts at the time of the PC
   {
     time_t t = time(nullptr);
@@ -679,6 +812,7 @@ int main(int argc, char **argv) {
   while (!WindowShouldClose() && !wantQuit) frameOnce();
 
   UnloadTexture(lcdTex);
+  if (caseHasPhoto) UnloadTexture(caseTex);
   CloseWindow();
   return 0;
 }

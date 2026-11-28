@@ -31,15 +31,6 @@ const int Settings::WIFI_OFF_COUNT = 7;
 const char *const Settings::DEFAULT_FEED_NAME = "Hacker News";
 const char *const Settings::DEFAULT_FEED_URL = "https://hnrss.org/frontpage";
 
-#ifdef EMULATOR
-void Settings::load() {
-  volume = SPEAKER_VOLUME;
-  wakeWord = WAKE_WORD != 0;
-  for (int i = 0; i < VOICE_COUNT; i++)
-    if (!strcmp(VOICES[i], GEMINI_VOICE)) voice = (uint8_t)i;
-}
-void Settings::save() const { Serial.println("settings: saved (emulator: in memory only)"); }
-#else
 void Settings::load() {
   // Back to the compiled defaults first: Config::loadSystem() overlays /system.json on top
   // of what it is given, so without this a second load (the web settings reload) would
@@ -47,12 +38,14 @@ void Settings::load() {
   *this = Settings();
   // One-time: the previous firmware kept everything in a single file (or in a single
   // binary blob); it is split into the four JSON files before the system group is read.
+  // On the desktop the same call reads the plain "key=value" file of the emulator, so
+  // the volume and the brightness survive a restart of the emulator too.
   Config::migrateLegacy();
   Config::loadSystem(*this);
 }
 
 void Settings::save() const { Config::saveSystem(*this); }
-#endif
+
 
 // ---- the screen ---------------------------------------------------------------------------
 // The page is one cursor-driven list, exactly like the launcher: the entries are

@@ -10,17 +10,22 @@
 # Run:    robot_emu.exe
 # Test:   robot_emu.exe --script "2:quit"
 
-CXX      := g++
+CXX      ?= g++
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -I../src -I. -DEMULATOR -DEMU_LCD_W=368 -DEMU_LCD_H=448
+CXXFLAGS += -DGAMEBOY_ENABLE=1 -DMUSIC_ENABLE=1 -DGALLERY_ENABLE=1 -DNEWS_ENABLE=1 -DSTREAM_ENABLE=1
+CXXFLAGS += -DBRUCE_APPS_ENABLE=0
+# The .d files: a change in a header rebuilds every object that includes it (the mock
+# Arduino.h changes often, and a stale object silently links against the old class).
+CXXFLAGS += -MMD -MP
 LDFLAGS  := -static -static-libgcc -static-libstdc++
 
 # raylib (the window, the input and the audio playback)
-RAYLIB   := C:/Users/marco/AppData/Local/Temp/kilo/raylib/raylib-5.5_win64_mingw-w64
+RAYLIB   ?= C:/Users/marco/AppData/Local/Temp/kilo/emu-tools/raylib/raylib-6.2_win64_mingw-w64
 CXXFLAGS += -I"$(RAYLIB)/include"
 LDLIBS   := -L"$(RAYLIB)/lib" -lraylib -lopengl32 -lgdi32 -lwinmm
 
 # ---- the emulator itself ------------------------------------------------------------
-SRCS := main.cpp Arduino.cpp EmuStubs.cpp
+SRCS := main.cpp Arduino.cpp EmuStubs.cpp EmuNotifier.cpp EmuConfig.cpp
 
 # ---- the firmware (the visual / logic parts) ----------------------------------------
 FW   := ../src
@@ -29,7 +34,8 @@ SRCS += \
   $(FW)/hw/AmoledLcd.cpp $(FW)/hw/Touch.cpp $(FW)/hw/Imu.cpp $(FW)/hw/Battery.cpp $(FW)/hw/Rtc.cpp \
   $(FW)/audio/Codec.cpp $(FW)/audio/AudioIo.cpp $(FW)/audio/Player.cpp $(FW)/audio/Listener.cpp \
   $(FW)/audio/WakeWord.cpp $(FW)/audio/Spectrum.cpp \
-  $(FW)/core/Canvas.cpp \
+  $(FW)/core/Canvas.cpp $(FW)/core/LogBuffer.cpp \
+  $(FW)/core/I18n.cpp $(FW)/core/lang/en.cpp $(FW)/core/lang/it.cpp \
   $(FW)/face/FaceRenderer.cpp $(FW)/face/FaceEngine.cpp $(FW)/face/Expressions.cpp \
   $(FW)/face/ExpressionGraph.cpp $(FW)/face/Decor.cpp $(FW)/face/Acts.cpp $(FW)/face/ActsProps.cpp \
   $(FW)/face/ActsMotion.cpp $(FW)/face/ActsLife.cpp $(FW)/face/ActsGames.cpp \
@@ -44,6 +50,7 @@ SRCS += \
   $(FW)/app/Registry.cpp $(FW)/app/InputMap.cpp
 
 OBJS := $(SRCS:.cpp=.o)
+DEPS := $(OBJS:.o=.d)
 TARGET := robot_emu.exe
 
 all: $(TARGET)
@@ -54,7 +61,9 @@ $(TARGET): $(OBJS)
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+-include $(DEPS)
+
 clean:
-	@powershell -NoProfile -Command "Get-ChildItem -LiteralPath '.' -Filter *.o -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath '..\src' -Recurse -Filter *.o -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'robot_emu.exe' -Force -ErrorAction SilentlyContinue"
+	@powershell -NoProfile -Command "Remove-Item -Path '*.o','*.d' -Force -ErrorAction SilentlyContinue; Remove-Item -Path '..\src\*.o','..\src\*.d' -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'robot_emu.exe' -Force -ErrorAction SilentlyContinue"
 
 .PHONY: all clean

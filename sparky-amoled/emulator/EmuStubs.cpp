@@ -8,6 +8,10 @@
 #include <string.h>
 #include <math.h>
 
+#include <algorithm>
+#include <fstream>
+#include <filesystem>
+
 #include "EmuHw.h"
 
 #include "../src/net/Net.h"
@@ -26,6 +30,275 @@ SDFSClass SD_MMC;
 LittleFSClass LittleFS;
 WiFiClass WiFi;
 EspClass ESP;
+
+// =====================================================================================
+// The filesystem of the emulator.
+//
+// The SD card and the LittleFS partition are two directories of the host, with the
+// same paths the device uses: a ROM on "/sparky/gbc/x.gb" of the robot is the file
+// "sdcard/sparky/gbc/x.gb" here. The roots can be moved with the SPARKY_EMU_SD and
+// SPARKY_EMU_LFS environment variables.
+// =====================================================================================
+namespace fsys {
+using P = std::filesystem::path;
+
+P root(bool sd) {
+  const char *env = getenv(sd ? "SPARKY_EMU_SD" : "SPARKY_EMU_LFS");
+  if (env && *env) return P(env);
+  return P(sd ? "sdcard" : "littlefs");
+}
+
+// "/sparky/gbc/x.gb" -> "<root>/sparky/gbc/x.gb"
+// The device paths start with '/': on Windows that root would REPLACE the root of
+// the host (the path would become "E:/sparky/gbc/x.gb"), so the leading slash is
+// removed by hand and the path stays inside the root of the card.
+P resolve(bool sd, const char *path) {
+  std::string s = path ? path : "";
+  while (!s.empty() && (s[0] == '/' || s[0] == '\\')) s.erase(s.begin());
+  return root(sd) / P(s);
+}
+
+uint64_t usedBytes(const P &dir) {
+  uint64_t total = 0;
+  std::error_code ec;
+  std::filesystem::recursive_directory_iterator it(dir, ec);
+  std::filesystem::recursive_directory_iterator end;
+  while (!ec && it != end) {
+    std::error_code ec2;
+    if (it->is_regular_file(ec2)) {
+      const auto sz = it->file_size(ec2);
+      if (!ec2) total += (uint64_t)sz;
+    }
+    it.increment(ec);
+  }
+  return total;
+}
+}  // namespace fsys
+
+// The handle behind a File: a real stream for the files, a listing for the folders.
+struct FileImpl {
+  std::fstream fs;
+  std::filesystem::path path;
+  std::string name;
+  bool isDir = false;
+  size_t size = 0;
+  std::vector<std::filesystem::path> entries;
+  size_t entryIdx = 0;
+};
+
+namespace {
+std::shared_ptr<FileImpl> emuOpen(bool sd, const char *path, const char *mode) {
+  if (!path || !*path) return nullptr;
+  const std::filesystem::path fp = fsys::resolve(sd, path);
+  std::error_code ec;
+  auto impl = std::make_shared<FileImpl>();
+  impl->path = fp;
+  impl->name = path;  // like the ESP32: a directly opened file keeps its path
+
+  if (std::filesystem::is_directory(fp, ec)) {
+    impl->isDir = true;
+    std::error_code ec2;
+    for (auto &e : std::filesystem::directory_iterator(fp, ec2)) impl->entries.push_back(e.path());
+    std::sort(impl->entries.begin(), impl->entries.end());
+    return impl;
+  }
+
+  const char *m = mode ? mode : "r";
+  std::ios::openmode om = std::ios::binary;
+  if (strchr(m, '+')) om |= std::ios::in | std::ios::out;
+  if (strchr(m, 'w')) om |= std::ios::out | std::ios::trunc;
+  else if (strchr(m, 'a')) om |= std::ios::out | std::ios::app;
+  else om |= std::ios::in;
+
+  if ((om & std::ios::out) && !std::filesystem::exists(fp, ec)) {
+    std::error_code ec3;
+    std::filesystem::create_directories(fp.parent_path(), ec3);
+  }
+  impl->fs.open(fp, om);
+  if (!impl->fs.is_open()) return nullptr;
+  std::error_code ec4;
+  const auto sz = std::filesystem::file_size(fp, ec4);
+  impl->size = ec4 ? 0 : (size_t)sz;
+  return impl;
+}
+}  // namespace
+
+File::File() {}
+File::File(std::shared_ptr<FileImpl> impl) : impl_(std::move(impl)) {}
+File::File(const File &other) = default;
+File &File::operator=(const File &other) = default;
+File::~File() = default;
+
+size_t File::size() const { return impl_ ? impl_->size : 0; }
+size_t File::read(uint8_t *buf, size_t n) {
+  if (!impl_ || !buf || !n) return 0;
+  impl_->fs.read(reinterpret_cast<char *>(buf), (std::streamsize)n);
+  return (size_t)impl_->fs.gcount();
+}
+int File::read() {
+  uint8_t c = 0;
+  if (read(&c, 1) != 1) return -1;
+  return c;
+}
+size_t File::write(const uint8_t *buf, size_t n) {
+  if (!impl_ || !buf || !n) return 0;
+  impl_->fs.write(reinterpret_cast<const char *>(buf), (std::streamsize)n);
+  impl_->fs.flush();
+  return n;
+}
+size_t File::write(const uint8_t *buf) {
+  if (!buf) return 0;
+  return write(buf, strlen(reinterpret_cast<const char *>(buf)));
+}
+size_t File::write(uint8_t b) { return write(&b, 1); }
+bool File::seek(size_t pos) {
+  if (!impl_) return false;
+  impl_->fs.clear();
+  impl_->fs.seekg((std::streamoff)pos);
+  impl_->fs.seekp((std::streamoff)pos);
+  return !impl_->fs.fail();
+}
+size_t File::position() const {
+  if (!impl_) return 0;
+  const std::streampos p = impl_->fs.tellg();
+  return p < 0 ? 0 : (size_t)p;
+}
+void File::rewind() { seek(0); }
+void File::close() {
+  if (!impl_) return;
+  impl_->fs.flush();
+  impl_->fs.close();
+  impl_.reset();
+}
+void File::flush() { if (impl_) impl_->fs.flush(); }
+String File::name() const { return impl_ ? String(impl_->name.c_str()) : String(""); }
+File File::openNextFile() {
+  if (!impl_ || !impl_->isDir) return File();
+  if (impl_->entryIdx >= impl_->entries.size()) return File();
+  const std::filesystem::path child = impl_->entries[impl_->entryIdx++];
+  auto ci = std::make_shared<FileImpl>();
+  ci->path = child;
+  ci->name = child.filename().string();
+  std::error_code ec;
+  ci->isDir = std::filesystem::is_directory(child, ec);
+  if (!ci->isDir) {
+    ci->fs.open(child, std::ios::binary | std::ios::in);
+    const auto sz = std::filesystem::file_size(child, ec);
+    ci->size = ec ? 0 : (size_t)sz;
+  }
+  return File(ci);
+}
+bool File::isDirectory() const { return impl_ && impl_->isDir; }
+
+void SDFSClass::setPins(int8_t, int8_t, int8_t) {}
+bool SDFSClass::begin(const char *, bool, bool, uint32_t, uint8_t) {
+  std::error_code ec;
+  std::filesystem::create_directories(fsys::root(true), ec);
+  return std::filesystem::is_directory(fsys::root(true), ec);
+}
+void SDFSClass::end() {}
+uint64_t SDFSClass::cardSize() {
+  std::error_code ec;
+  if (!std::filesystem::is_directory(fsys::root(true), ec)) return 0;
+  return 8ULL * 1024ULL * 1024ULL * 1024ULL;  // the fake size of the card
+}
+uint64_t SDFSClass::totalBytes() { return cardSize(); }
+uint64_t SDFSClass::usedBytes() { return fsys::usedBytes(fsys::root(true)); }
+File SDFSClass::open(const char *path) { return open(path, "r"); }
+File SDFSClass::open(const char *path, const char *mode) {
+  return File(emuOpen(true, path, mode));
+}
+File SDFSClass::open(const String &path) { return open(path.c_str(), "r"); }
+File SDFSClass::open(const String &path, const char *mode) { return open(path.c_str(), mode); }
+bool SDFSClass::exists(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  return std::filesystem::exists(fsys::resolve(true, path), ec);
+}
+bool SDFSClass::exists(const String &path) { return exists(path.c_str()); }
+bool SDFSClass::mkdir(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  std::filesystem::create_directories(fsys::resolve(true, path), ec);
+  return !ec;
+}
+bool SDFSClass::mkdir(const String &path) { return mkdir(path.c_str()); }
+bool SDFSClass::remove(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  const bool ok = std::filesystem::remove(fsys::resolve(true, path), ec);
+  return ok && !ec;
+}
+bool SDFSClass::remove(const String &path) { return remove(path.c_str()); }
+bool SDFSClass::rmdir(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  const bool ok = std::filesystem::remove_all(fsys::resolve(true, path), ec);
+  return ok && !ec;
+}
+bool SDFSClass::rename(const char *from, const char *to) {
+  if (!from || !to) return false;
+  std::error_code ec;
+  std::filesystem::rename(fsys::resolve(true, from), fsys::resolve(true, to), ec);
+  return !ec;
+}
+bool SDFSClass::rename(const String &from, const String &to) {
+  return rename(from.c_str(), to.c_str());
+}
+
+bool LittleFSClass::begin(bool, const char *, uint8_t, const char *) {
+  std::error_code ec;
+  std::filesystem::create_directories(fsys::root(false), ec);
+  return std::filesystem::is_directory(fsys::root(false), ec);
+}
+void LittleFSClass::end() {}
+uint64_t LittleFSClass::totalBytes() {
+  const uint64_t used = usedBytes();
+  const uint64_t capacity = 1536ULL * 1024ULL;  // the size of the real partition
+  return used > capacity ? used + 65536ULL : capacity;
+}
+uint64_t LittleFSClass::usedBytes() { return fsys::usedBytes(fsys::root(false)); }
+File LittleFSClass::open(const char *path) { return open(path, "r"); }
+File LittleFSClass::open(const char *path, const char *mode) {
+  return File(emuOpen(false, path, mode));
+}
+File LittleFSClass::open(const String &path) { return open(path.c_str(), "r"); }
+File LittleFSClass::open(const String &path, const char *mode) { return open(path.c_str(), mode); }
+bool LittleFSClass::exists(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  return std::filesystem::exists(fsys::resolve(false, path), ec);
+}
+bool LittleFSClass::exists(const String &path) { return exists(path.c_str()); }
+bool LittleFSClass::mkdir(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  std::filesystem::create_directories(fsys::resolve(false, path), ec);
+  return !ec;
+}
+bool LittleFSClass::mkdir(const String &path) { return mkdir(path.c_str()); }
+bool LittleFSClass::remove(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  const bool ok = std::filesystem::remove(fsys::resolve(false, path), ec);
+  return ok && !ec;
+}
+bool LittleFSClass::remove(const String &path) { return remove(path.c_str()); }
+bool LittleFSClass::rmdir(const char *path) {
+  if (!path) return false;
+  std::error_code ec;
+  const bool ok = std::filesystem::remove_all(fsys::resolve(false, path), ec);
+  return ok && !ec;
+}
+bool LittleFSClass::rename(const char *from, const char *to) {
+  if (!from || !to) return false;
+  std::error_code ec;
+  std::filesystem::rename(fsys::resolve(false, from), fsys::resolve(false, to), ec);
+  return !ec;
+}
+bool LittleFSClass::rename(const String &from, const String &to) {
+  return rename(from.c_str(), to.c_str());
+}
 
 // =====================================================================================
 // heap_caps / ps_malloc
@@ -287,6 +560,15 @@ NetworkSaveResult setCredentials(const char *ssid, const char *pass) {
 void retry() {}
 void reloadFromSettings() {}
 void clearCredentials() {}
+// The radio does not exist on the PC: the calls are accepted and ignored, but the
+// "is it off?" query answers the truth (there is no radio, so it is never off).
+void radioOff(const char *why) { (void)why; }
+void radioOn() {}
+bool radioOff() { return false; }
+bool connectSaved(const char *ssid) {
+  (void)ssid;
+  return false;
+}
 NetState state() { return NetState::IDLE; }
 bool connected() { return false; }
 const char *ssid() { return ""; }
@@ -330,6 +612,7 @@ void configGet(JsonObject out) { (void)out; }
 bool configPost(const String &body, bool &sd) { (void)body; sd = false; return false; }
 void setAppJson(AppJsonFn fn) { (void)fn; }
 void setAppControl(AppOpenFn open, AppCloseFn close) { (void)open; (void)close; }
+void setAppCommand(AppCmdFn fn) { (void)fn; }
 void attach(Player *player, Listener *listener) { (void)player; (void)listener; }
 void musicWarm() {}
 void musicRelease() {}
@@ -378,7 +661,7 @@ bool pendingPhoto(char *out, int n) { (void)out; (void)n; return false; }
 void musicProgress(uint32_t &posSec, uint32_t &durSec) { posSec = 0; durSec = 0; }
 bool musicEnded() { return false; }
 bool screenshot(uint8_t *&png, size_t &len) { png = nullptr; len = 0; return false; }
-void injectTap(int px, int py) { (void)px; (void)py; }
+void injectTap(int px, int py, int holdMs) { (void)px; (void)py; (void)holdMs; }
 void injectSideButton(bool boot, bool longPress) { (void)boot; (void)longPress; }
 void injectCommand(const char *line) { (void)line; }
 }  // namespace WebService
@@ -388,7 +671,7 @@ void injectCommand(const char *line) { (void)line; }
 // =====================================================================================
 namespace Ble {
 bool begin() { return false; }
-void end() {}
+bool end() { return false; }
 bool started() { return false; }
 bool startAdvertising() { return false; }
 bool stopAdvertising() { return false; }
@@ -406,6 +689,7 @@ int scanResults(ScanResult *out, int max) { (void)out; (void)max; return 0; }
 int scanCount() { return 0; }
 char *inspect(const char *addr, uint32_t timeoutMs) { (void)addr; (void)timeoutMs; return nullptr; }
 void disconnect() {}
+void poll() {}
 }  // namespace Ble
 
 // =====================================================================================

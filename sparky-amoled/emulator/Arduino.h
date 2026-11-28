@@ -9,6 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// ---- device mocks (String, Print, File, Wire, SD_MMC, ESP, heap_caps, ...) --------
+// Pulled in FIRST: the HWCDC below derives from Print, and Print needs String.
+#include "EmuMocks.h"
+
 #define HIGH 0x1
 #define LOW 0x0
 #define INPUT 0x01
@@ -45,42 +49,29 @@ bool ledcDetach(uint8_t pin);
 bool ledcWrite(uint8_t pin, uint32_t duty);
 uint32_t ledcWriteTone(uint8_t pin, uint32_t freq);
 
-class HardwareSerial {
+// The USB-CDC serial of the ESP32-S3: on the device the firmware's `Serial` IS a
+// HWCDC, and the emulator mirrors that (main.cpp wraps it in a tee for the log).
+class HWCDC : public Print {
  public:
   void begin(unsigned long baud);
   int available();
   int read();
-  size_t print(const char *s);
-  size_t print(char c);
-  size_t print(int v);
-  size_t print(unsigned int v);
-  size_t print(long v);
-  size_t print(unsigned long v);
-  size_t print(float v, int digits = 2);
-  size_t print(double v, int digits = 2);
-  size_t println();
-  size_t printf(const char *fmt, ...);
-  template <typename T>
-  size_t println(T v) {
-    size_t n = print(v);
-    return n + println();
-  }
-  size_t println(float v, int digits) { return print(v, digits) + println(); }
-  size_t println(double v) { return println((float)v); }
-
+  int peek();
+  void flush();
   void setTxTimeoutMs(uint32_t) {}  // no blocking writes on the desktop console
+
+  size_t write(uint8_t c) override;
+  size_t write(const uint8_t *buffer, size_t size) override;
 
  private:
   void out(const char *s);
 };
 
-extern HardwareSerial Serial;
+extern HWCDC Serial;
+// The old name of the class, kept for the code that still mentions it.
+typedef HWCDC HardwareSerial;
 
 // The emulator's monotonic clock (Arduino.cpp).
 uint64_t emuMillis();
-
-// ---- device mocks (String, Wire, SD_MMC, ESP, heap_caps, ...) ---------------------
-// Pulled in last so every <Arduino.h> consumer sees the whole surface.
-#include "EmuMocks.h"
 
 #endif

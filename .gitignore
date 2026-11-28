@@ -63,11 +63,17 @@ Thumbs.db
 # screenshot e analisi del framebuffer (generati)
 tools/out/
 
+# cache dei byte-code Python (generata)
+__pycache__/
+*.pyc
+
 # screenshot di revisione del sito (artefatti locali della revisione)
 site-review/
 
 # --- Emulator desktop (build artifacts) ---
 *.o
+# i file di dipendenza generati dal compilatore (elenco degli header inclusi)
+*.d
 sparky-amoled/emulator/robot_emu.exe
 
 # --- Strumenti Windows locali (non fanno parte del progetto) ------------------

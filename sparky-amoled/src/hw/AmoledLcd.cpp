@@ -46,6 +46,14 @@ uint32_t AmoledLcd::push(const Canvas &c) {
 bool AmoledLcd::drawJpg(const uint8_t *, size_t) { return false; }
 bool AmoledLcd::decodeThumb(const uint8_t *, size_t, uint16_t *, int, int, int *, int *) { return false; }
 
+// The panel of the PC is a memory buffer: "power off" only stops the drawing (the
+// window keeps showing the last frame), which is enough for the sleep cycle.
+void AmoledLcd::setPanelPower(bool on) { panelOn_ = on; }
+
+// The photo decoder of the robot (JPEGDEC + PNGdec) is not compiled on the PC:
+// the gallery therefore shows its placeholders. Everything else of the screen works.
+bool AmoledLcd::decodeFile(const char *, uint16_t *, int, int, int *, int *) { return false; }
+
 #else
 // ---- The robot: Arduino_GFX drives the CO5300 through the QSPI bus -------------------
 #include <Arduino_GFX_Library.h>

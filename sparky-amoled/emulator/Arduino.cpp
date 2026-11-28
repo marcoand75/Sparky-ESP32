@@ -1,9 +1,11 @@
 #include "Arduino.h"
 
+#include <stdarg.h>
+
 #include "EmuHw.h"
 
 EmuHw emuHw;
-HardwareSerial Serial;
+HWCDC Serial;
 
 static bool pinOk(int pin) { return pin >= 0 && pin < EMU_PINS; }
 
@@ -73,69 +75,105 @@ int emuServoAngle(int pin) {
   return a < 0 ? 0 : (a > 180 ? 180 : a);
 }
 
-// ---- Serial -------------------------------------------------------------------------
-void HardwareSerial::begin(unsigned long) {}
-int HardwareSerial::available() { return (int)emuHw.serialIn.size(); }
-int HardwareSerial::read() {
-  if (emuHw.serialIn.empty()) return -1;
-  int c = (unsigned char)emuHw.serialIn[0];
-  emuHw.serialIn.erase(0, 1);
-  return c;
+// ---- the boot reason ----------------------------------------------------------------
+esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }
+
+// ---- Print: the formatting layer shared by every stream -----------------------------
+size_t Print::print(const char *s) {
+  if (!s) return 0;
+  return write(reinterpret_cast<const uint8_t *>(s), strlen(s));
 }
-void HardwareSerial::out(const char *s) {
-  fputs(s, stdout);
-  emuHw.serialOut += s;
-  if (emuHw.serialOut.size() > 4000) emuHw.serialOut.erase(0, emuHw.serialOut.size() - 2000);
-}
-size_t HardwareSerial::print(const char *s) {
-  out(s);
-  return strlen(s);
-}
-size_t HardwareSerial::print(char c) {
-  char b[2] = {c, 0};
-  out(b);
-  return 1;
-}
-size_t HardwareSerial::print(int v) {
+size_t Print::print(char c) { return write((uint8_t)c); }
+size_t Print::print(int v) {
   char b[24];
   snprintf(b, sizeof(b), "%d", v);
   return print(b);
 }
-size_t HardwareSerial::print(unsigned int v) {
+size_t Print::print(unsigned int v) {
   char b[24];
   snprintf(b, sizeof(b), "%u", v);
   return print(b);
 }
-size_t HardwareSerial::print(long v) {
+size_t Print::print(long v) {
   char b[24];
   snprintf(b, sizeof(b), "%ld", v);
   return print(b);
 }
-size_t HardwareSerial::print(unsigned long v) {
+size_t Print::print(unsigned long v) {
   char b[24];
   snprintf(b, sizeof(b), "%lu", v);
   return print(b);
 }
-size_t HardwareSerial::print(float v, int digits) { return print((double)v, digits); }
-size_t HardwareSerial::print(double v, int digits) {
-  char b[40];
+size_t Print::print(long long v) {
+  char b[32];
+  snprintf(b, sizeof(b), "%lld", v);
+  return print(b);
+}
+size_t Print::print(unsigned long long v) {
+  char b[32];
+  snprintf(b, sizeof(b), "%llu", v);
+  return print(b);
+}
+size_t Print::print(const String &s) { return print(s.c_str()); }
+size_t Print::print(float v, int digits) { return print((double)v, digits); }
+size_t Print::print(double v, int digits) {
+  char b[48];
   snprintf(b, sizeof(b), "%.*f", digits, v);
   return print(b);
 }
-size_t HardwareSerial::println() {
-  out("\n");
-  fflush(stdout);
-  return 1;
-}
 
-#include <stdarg.h>
-size_t HardwareSerial::printf(const char *fmt, ...) {
-  char buf[256];
+size_t Print::println() {
+  size_t n = write((uint8_t)'\n');
+  return n;
+}
+size_t Print::println(const char *s) { return print(s) + println(); }
+size_t Print::println(char c) { return print(c) + println(); }
+size_t Print::println(int v) { return print(v) + println(); }
+size_t Print::println(unsigned int v) { return print(v) + println(); }
+size_t Print::println(long v) { return print(v) + println(); }
+size_t Print::println(unsigned long v) { return print(v) + println(); }
+size_t Print::println(long long v) { return print(v) + println(); }
+size_t Print::println(unsigned long long v) { return print(v) + println(); }
+size_t Print::println(const String &s) { return print(s) + println(); }
+size_t Print::println(float v, int digits) { return print(v, digits) + println(); }
+size_t Print::println(double v, int digits) { return print(v, digits) + println(); }
+
+size_t Print::printf(const char *fmt, ...) {
+  if (!fmt) return 0;
+  char buf[512];
   va_list ap;
   va_start(ap, fmt);
   int n = vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
   if (n < 0) return 0;
-  out(buf);
-  return (size_t)n;
+  if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
+  return write(reinterpret_cast<const uint8_t *>(buf), (size_t)n);
+}
+
+// ---- Serial (the USB-CDC of the ESP32-S3) --------------------------------------------
+void HWCDC::begin(unsigned long) {}
+int HWCDC::available() { return (int)emuHw.serialIn.size(); }
+int HWCDC::read() {
+  if (emuHw.serialIn.empty()) return -1;
+  int c = (unsigned char)emuHw.serialIn[0];
+  emuHw.serialIn.erase(0, 1);
+  return c;
+}
+int HWCDC::peek() { return emuHw.serialIn.empty() ? -1 : (unsigned char)emuHw.serialIn[0]; }
+void HWCDC::flush() { fflush(stdout); }
+void HWCDC::out(const char *s) {
+  fputs(s, stdout);
+  emuHw.serialOut += s;
+  if (emuHw.serialOut.size() > 4000) emuHw.serialOut.erase(0, emuHw.serialOut.size() - 2000);
+}
+size_t HWCDC::write(uint8_t c) {
+  char b[2] = {(char)c, 0};
+  out(b);
+  return 1;
+}
+size_t HWCDC::write(const uint8_t *buffer, size_t size) {
+  if (!buffer || !size) return 0;
+  std::string s(reinterpret_cast<const char *>(buffer), size);
+  out(s.c_str());
+  return size;
 }
