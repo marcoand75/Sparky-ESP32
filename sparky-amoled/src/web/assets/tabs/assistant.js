@@ -92,6 +92,23 @@ export default App.register({
           <div class="msg" id="asMsg"></div>
         </div>
       </section>
+
+      <section class="panel span-2" id="asDiscovery">
+        <div class="panel-h"><span class="h-icon">${icon('conn')}</span><h2>Auto discovery (mDNS)</h2>
+          <span class="h-actions"><span class="pill" id="asDiscoveryState">—</span><button class="sm" id="btnDiscoveryScan">Cerca ora</button></span>
+        </div>
+        <div class="panel-b">
+          <div class="rows">
+            <div class="row">
+              <span class="r-label">Scoperta automatica <small>i server trovati sulla rete subentrano quando i profili salvati non rispondono</small></span>
+              <label class="switch"><input id="asDiscovery" type="checkbox"><i></i></label>
+            </div>
+          </div>
+          <div class="list" id="asDiscovered"><p class="muted">nessuna ricerca fatta</p></div>
+          <p class="small muted" style="margin:12px 0 0">Il robot cerca ogni 30 secondi i server che annunciano <code>_ailocalvoiceserver._tcp</code> (AiLocalVoiceServer su PC o Android). Se un profilo salvato è attivo e risponde, resta quello: altrimenti subentra il server scoperto, per la chat, la voce, la trascrizione e la chat vocale.</p>
+          <div class="msg" id="asDiscoveryMsg"></div>
+        </div>
+      </section>
     </div>`;
   },
 
@@ -99,6 +116,7 @@ export default App.register({
     const $id = (id) => root.querySelector('#' + id);
     const msg = $id('asMsg');
     const gemMsg = $id('asGemMsg');
+    const discMsg = $id('asDiscoveryMsg');
     let data = null;
     let editId = null;
 
@@ -106,6 +124,69 @@ export default App.register({
       if (!el) return;
       el.className = 'msg' + (kind ? ' ' + kind : '');
       el.textContent = text || '';
+    };
+
+    // The servers found on the network: the name, the address and the platform.
+    const renderDiscovered = (list) => {
+      const box = $id('asDiscovered');
+      if (!box) return;
+      box.innerHTML = '';
+      if (!list || !list.length) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = 'nessun server trovato';
+        box.appendChild(p);
+        return;
+      }
+      for (const s of list) {
+        const row = document.createElement('div');
+        row.className = 'item';
+        const nm = document.createElement('span');
+        nm.className = 'nm';
+        nm.textContent = s.name || s.host || s.ip || 'server';
+        const sub = document.createElement('span');
+        sub.className = 'small muted';
+        sub.textContent = ` ${s.ip || ''}:${s.port || ''}`
+          + (s.platform ? ` · ${s.platform}` : '')
+          + (s.version ? ` ${s.version}` : '');
+        nm.appendChild(sub);
+        const btns = document.createElement('span');
+        btns.className = 'btns';
+        const use = document.createElement('button');
+        use.className = 'sm';
+        use.textContent = 'Usa';
+        use.title = 'Crea un profilo con questo indirizzo';
+        use.addEventListener('click', () => useDiscovered(s));
+        btns.appendChild(use);
+        row.append(nm, btns);
+        box.appendChild(row);
+      }
+    };
+
+    // A discovered server becomes a normal profile: the URL is the one the server
+    // published, so the robot talks to it exactly as it talks to a saved profile.
+    // The same base is used for the chat, the voice and the transcription: the
+    // firmware picks the endpoint (/v1/chat/completions, /generate, /transcribe).
+    const useDiscovered = async (s) => {
+      const list = ((data && data.profiles) || []).slice();
+      list.push({
+        id: 'disco-' + Date.now(),
+        name: s.name || 'Auto discovery',
+        chatUrl: s.api || '',
+        chatKey: '',
+        model: '',
+        sttUrl: s.api || '',
+        sttModel: '',
+        ttsUrl: s.api || '',
+        ttsModel: '',
+        enabled: true,
+        prio: list.length,
+      });
+      try {
+        await App.post('/api/assistant', { profiles: list });
+        App.toast('profilo creato: ' + (s.name || s.ip), 'ok');
+        load();
+      } catch (e) { App.toast('errore: ' + e.message, 'err'); }
     };
 
     const load = async () => {
@@ -151,6 +232,16 @@ export default App.register({
       const mg = $id('asModeGemini'), ma = $id('asModeAlts');
       if (mg) mg.classList.toggle('active', gmode);
       if (ma) ma.classList.toggle('active', !gmode);
+      // The auto discovery: the switch and the servers found on the network.
+      const dsw = $id('asDiscovery');
+      if (dsw) dsw.checked = !!data.discovery;
+      const dst = $id('asDiscoveryState');
+      const dn = (data.discovered || []).length;
+      if (dst) {
+        dst.textContent = data.discovery ? (dn ? dn + ' server(i)' : 'attiva, nessun server') : 'disattivata';
+        dst.className = 'pill' + (data.discovery ? (dn ? ' on' : '') : ' off');
+      }
+      renderDiscovered(data.discovered || []);
       const persist = async (list) => {
         try { await App.post('/api/assistant', { profiles: list }); } catch (e) { App.toast('errore: ' + e.message, 'err'); }
         load();
@@ -401,6 +492,49 @@ export default App.register({
       const r = await vb($id('asChatUrl').value, 'models');
       const arr = (r && Array.isArray(r.data)) ? r.data : ((Array.isArray(r)) ? r : []);
       setSel('asSttModel', arr.map((m) => String(m.id || m.name || '')).filter(Boolean));
+    });
+
+    // ---- the auto discovery ----
+    // The scan runs in a task of the firmware (the mDNS query blocks): the page asks for
+    // it and waits for the new scan.
+    const scan = async () => {
+      say(discMsg, 'cerco i server sulla rete...');
+      let r = null;
+      try {
+        r = await App.post('/api/assistant/discover');
+      } catch (e) { say(discMsg, 'errore: ' + e.message, 'err'); return; }
+      if (!r || !r.asked) {
+        say(discMsg, 'la ricerca non parte ancora: la scoperta si avvia con il Wi-Fi, riprova tra un momento', 'err');
+        return;
+      }
+      const before = r.lastScanMs || 0;
+      for (let i = 0; i < 12; i++) {
+        await new Promise((res) => setTimeout(res, 600));
+        let s = null;
+        try { s = await App.get('/api/assistant/discover'); } catch (e) { break; }
+        if (s && (s.lastScanMs || 0) !== before) {
+          renderDiscovered(s.servers || []);
+          say(discMsg, s.count ? s.count + ' server(i) trovati' : 'nessun server trovato',
+              s.count ? 'ok' : 'err');
+          load();
+          return;
+        }
+      }
+      say(discMsg, 'la ricerca non ha risposto', 'err');
+    };
+
+    $id('btnDiscoveryScan').addEventListener('click', scan);
+    $id('asDiscovery').addEventListener('change', async (ev) => {
+      const on = ev.target.checked;
+      try {
+        await App.post('/api/assistant', { discovery: on });
+        say(discMsg, on ? 'scoperta automatica attivata' : 'scoperta automatica disattivata', 'ok');
+        load();
+        if (on) scan();
+      } catch (e) {
+        say(discMsg, 'errore: ' + e.message, 'err');
+        ev.target.checked = !on;
+      }
     });
 
     await load();

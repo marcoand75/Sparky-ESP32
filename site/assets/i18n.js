@@ -87,8 +87,8 @@ const DICT = {
     "webpage.group.system.en": "System",
 
     // ---------------- api ----------------
-    "api.title": "Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3",
-    "api.meta": "Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
+    "api.title": "Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3",
+    "api.meta": "Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
     "api.sub.it": "Endpoint del robot. I gruppi sono espandibili; 'Prova' chiama il device direttamente dal browser.",
     "api.sub.en": "Robot endpoints. Groups are expandable; 'Try' calls the device directly from the browser.",
     "api.base.it": "URL base",
@@ -257,8 +257,8 @@ const DICT = {
     "webpage.group.system.en": "System",
 
     // ---------------- api ----------------
-    "api.title": "Sparky-ESP32 API: the 113 HTTP routes of the ESP32-S3 robot",
-    "api.meta": "Complete reference of the 113 HTTP routes of the Sparky-ESP32 robot, grouped by functional area, with method, path, conventions, examples, and status codes.",
+    "api.title": "Sparky-ESP32 API: the 115 HTTP routes of the ESP32-S3 robot",
+    "api.meta": "Complete reference of the 115 HTTP routes of the Sparky-ESP32 robot, grouped by functional area, with method, path, conventions, examples, and status codes.",
     "api.sub.it": "Endpoint del robot. I gruppi sono espandibili; 'Prova' chiama il device direttamente dal browser.",
     "api.sub.en": "Robot endpoints. Groups are expandable; 'Try' calls the device directly from the browser.",
     "api.base.it": "Base URL",

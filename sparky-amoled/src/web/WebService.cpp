@@ -36,6 +36,7 @@
 #include "../ble/VideoStream.h"
 #include "../core/Canvas.h"
 #include "../net/Net.h"
+#include "../net/Mdns.h"
 
 // The framebuffer and the power state are owned by the shell (main.cpp).
 extern Canvas canvas;
@@ -3388,6 +3389,8 @@ struct ChatProfile {
   String ttsUrl, ttsModel, sttUrl, sttModel;
   bool google = false;
   bool ok = false;
+  bool discovered = false;  // the auto discovery chose it (no configured profile answered)
+  String name;              // the name of the server (the discovered one)
 };
 
 // ---- fast availability of a profile (cached) ---------------------------------------
@@ -3446,6 +3449,38 @@ static bool profileAvailable(const String &id, const String &url) {
   return ok;
 }
 
+// ---- the auto discovery (mDNS) --------------------------------------------------------
+// The configured profiles come first: they are used when they are there and they answer.
+// When they are not (or when there is none), the servers found on the network take over:
+// the robot asks them the same way it asks a profile (the chat, the voice, the STT and
+// the voice chat all speak the same contract).
+static bool discoveredProfile(ChatProfile &p) {
+  if (!Mdns::enabled()) return false;
+  int n = Mdns::count();
+  for (int i = 0; i < n; i++) {
+    Mdns::Server s;
+    if (!Mdns::get(i, s)) continue;
+    String base = s.api;
+    if (!base.length()) continue;
+    // The first server that answers wins (the others are the fallback): a server that
+    // is on the network but closed must not eat the request.
+    if (!profileAvailable("disco" + String(i), base)) continue;
+    p.url = base + "/v1";   // the chat: /v1/chat/completions
+    p.key = "";
+    p.model = "";           // the server decides the model
+    p.ttsUrl = base;        // the voice: /generate and /v1/voice/chat
+    p.sttUrl = base;        // the transcription: /transcribe
+    p.google = false;
+    p.ok = true;
+    p.discovered = true;
+    p.name = s.name;
+    Serial.printf("assistant: the discovered server '%s' takes over (%s)\n", s.name,
+                  base.c_str());
+    return true;
+  }
+  return false;
+}
+
 static void fillChatProfile(ChatProfile &p, JsonObject o) {
   p.url = String(o["chatUrl"] | "");
   p.key = String(o["chatKey"] | "");
@@ -3475,7 +3510,14 @@ static ChatProfile activeChatProfile() {
     }
     return g;
   };
-  if (active.length() == 0 || active == "gemini") return useGemini();
+  if (active.length() == 0 || active == "gemini") {
+    ChatProfile g = useGemini();
+    // Gemini is the configured choice: when it has a key it is used, when it has none
+    // the discovery (if it is on) is the fallback.
+    if (g.ok) return g;
+    if (!discoveredProfile(p)) return g;
+    return p;
+  }
 
   JsonDocument d;
   if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return p;  // alternatives mode: fail
@@ -3520,7 +3562,9 @@ static ChatProfile activeChatProfile() {
     Serial.printf("chat: profile '%s' available -> %s\n", id.c_str(), p.url.c_str());
     return p;
   }
-  // None available: in alternatives mode this is a fail (Gemini is a separate mode).
+  // None available: in alternatives mode this is a fail (Gemini is a separate mode),
+  // unless the auto discovery is on: then the servers found on the network take over.
+  if (discoveredProfile(p)) return p;
   Serial.println("chat: no available profile -> fail (alternatives mode)");
   return p;
 }
@@ -3673,6 +3717,10 @@ static void chatTask(void *) {
       // The chat URL is the base (e.g. http://host:1234/v1): the endpoint is
       // /chat/completions, otherwise the server answers "unexpected endpoint".
       path = "/chat/completions";
+      // A unified base URL (http://host:17500, the form the page and the discovery use)
+      // needs the /v1 of the OpenAI-compatible API: a profile that already carries it
+      // keeps it, so both forms work.
+      if (!p.url.endsWith("/v1")) p.url += "/v1";
     }
     String payload;
     serializeJson(req, payload);
@@ -3935,7 +3983,12 @@ static ChatProfile voiceProfile() {
   ChatProfile act = activeChatProfile();
   if (act.ttsUrl.length()) return act;
   JsonDocument d;
-  if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) return act;
+  if (deserializeJson(d, nvsGet("assist", "prof", "[]"))) {
+    // The configured profiles are unreadable: the discovery (if it is on) is the fallback.
+    ChatProfile disc;
+    if (discoveredProfile(disc)) return disc;
+    return act;
+  }
   // The first enabled profile (in priority order) that carries a voicebox URL.
   for (JsonObject o : d.as<JsonArray>()) {
     bool en = o["enabled"].is<bool>() ? o["enabled"].as<bool>() : true;
@@ -3946,6 +3999,10 @@ static ChatProfile voiceProfile() {
     act.ttsModel = String(o["ttsModel"] | "");
     return act;
   }
+  // No profile has a voice URL: the discovered server (if the auto discovery is on) has
+  // one (the AiLocalVoiceServer speaks /generate and /v1/voice/chat).
+  ChatProfile disc;
+  if (discoveredProfile(disc)) return disc;
   return act;
 }
 
@@ -5407,6 +5464,8 @@ static void handleApiChatProfile() {
       }
     }
   }
+  // The auto discovery took over: the name is the one of the server on the network.
+  if (p.discovered) name = p.name.length() ? p.name : String("Auto discovery");
   JsonDocument doc;
   doc["active"] = active;
   doc["name"] = name;
@@ -5415,15 +5474,38 @@ static void handleApiChatProfile() {
   doc["keyLen"] = (int)p.key.length();
   doc["model"] = p.model;
   doc["profLen"] = (int)prof.length();
+  doc["discovered"] = p.discovered;
   String out;
   serializeJson(doc, out);
   sendJson(200, out);
+}
+
+// The discovered servers, as JSON (the list the page shows under the setting).
+static void fillDiscovered(JsonArray arr) {
+  int n = Mdns::count();
+  for (int i = 0; i < n; i++) {
+    Mdns::Server s;
+    if (!Mdns::get(i, s)) continue;
+    JsonObject o = arr.add<JsonObject>();
+    o["name"] = s.name;
+    o["host"] = s.host;
+    o["ip"] = s.ip;
+    o["port"] = s.port;
+    o["api"] = s.api;
+    o["platform"] = s.platform;
+    o["version"] = s.version;
+    o["seenMs"] = (uint32_t)(millis() - s.seenMs);
+  }
 }
 
 static void handleAssistantGet() {
   String gk = nvsGet("assist", "gkey");
   String profs = nvsGet("assist", "prof", "[]");
   String active = nvsGet("assist", "active", "gemini");
+  JsonDocument dd;
+  fillDiscovered(dd.to<JsonArray>());
+  String djson;
+  serializeJson(dd, djson);
   String out = "{";
   out += "\"geminiConfigured\":" + String(gk.length() ? "true" : "false");
   out += ",\"geminiKey\":\"";
@@ -5433,6 +5515,12 @@ static void handleAssistantGet() {
   out += ",\"geminiConnected\":" + String((gemini_ && gemini_->connected()) ? "true" : "false");
   out += ",\"activeId\":\"" + active + "\"";
   out += ",\"profiles\":" + profs;
+  out += ",\"discovery\":" + String(Mdns::enabled() ? "true" : "false");
+  out += ",\"discovered\":" + djson;
+  String derr;
+  Mdns::lastError(derr);
+  out += ",\"discoveryError\":\"" + derr + "\"";
+  out += ",\"lastScanMs\":" + String((uint32_t)Mdns::lastScanMs());
   out += "}";
   sendJson(200, out);
 }
@@ -5459,7 +5547,29 @@ static void handleAssistantSave() {
     nvsSet("assist", "prof", pj);
   }
   if (doc["activeId"].is<const char *>()) nvsSet("assist", "active", doc["activeId"].as<const char *>());
+  // The auto discovery: the configured profiles are used when they answer, the servers
+  // found on the network take over when they do not.
+  if (doc["discovery"].is<bool>()) Mdns::setEnabled(doc["discovery"].as<bool>());
   sendJson(200, "{\"ok\":true}");
+}
+
+// The discovery on demand: the page asks for a scan and reads the list.
+static void handleAssistantDiscover() {
+  NetActivity::wifi();
+  bool asked = Mdns::scanNow();
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["asked"] = asked;
+  doc["enabled"] = Mdns::enabled();
+  doc["count"] = Mdns::count();
+  String derr;
+  Mdns::lastError(derr);
+  doc["error"] = derr;
+  doc["lastScanMs"] = (uint32_t)Mdns::lastScanMs();
+  fillDiscovered(doc["servers"].to<JsonArray>());
+  String out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 static void handleAssistantVerify() {
@@ -5740,6 +5850,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/assistant/verify", HTTP_POST, handleAssistantVerify);
   server->on("/api/assistant/models", HTTP_POST, handleAssistantModels);
   server->on("/api/assistant/voicebox", HTTP_POST, handleAssistantVoicebox);
+  server->on("/api/assistant/discover", HTTP_GET, handleAssistantDiscover);
+  server->on("/api/assistant/discover", HTTP_POST, handleAssistantDiscover);
   server->on("/api/assistant/start", HTTP_POST, handleAssistantStart);
   server->on("/api/assistant/stop", HTTP_POST, handleAssistantStop);
   server->on("/api/settings", HTTP_GET, handleApiSettingsGet);

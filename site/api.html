@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="api.title">Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3</title>
-<meta name="description" data-i18n-description="api.meta" content="Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<title data-i18n-title="api.title">Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3</title>
+<meta name="description" data-i18n-description="api.meta" content="Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/api.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sparky-ESP32">
 <meta property="og:locale" content="it_IT">
 <meta property="og:locale:alternate" content="en_US">
-<meta property="og:title" content="Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3">
-<meta property="og:description" content="Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<meta property="og:title" content="Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3">
+<meta property="og:description" content="Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
 <meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/api.html">
 <meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
 <meta property="og:image:type" content="image/png">
@@ -20,8 +20,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3">
-<meta name="twitter:description" content="Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<meta name="twitter:title" content="Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3">
+<meta name="twitter:description" content="Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
 <meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
 <meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
 <script src="assets/theme-init.js"></script>
@@ -30,8 +30,8 @@
 {
   "@context": "https://schema.org",
   "@type": "WebPage",
-  "name": "Sparky-ESP32 API: i 113 route HTTP del robot ESP32-S3",
-  "description": "Riferimento completo dei 113 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
+  "name": "Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3",
+  "description": "Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/api.html",
   "inLanguage": "it",
   "about": {
@@ -80,8 +80,8 @@
     <div>
       <h1>HTTP<span class="accent">-API</span></h1>
       <p class="lead">
-        <span class="it">La superficie HTTP del robot: stato, configurazione, rete, apps, viso, voce, notifiche, media e file. Il firmware registra 113 route; molteplici metodi sullo stesso percorso contano come registrazioni separate.</span>
-        <span class="en">The robot's HTTP surface: status, configuration, network, apps, face, voice, notifications, media, and files. The firmware registers 113 routes; multiple methods on the same path count as separate registrations.</span>
+        <span class="it">La superficie HTTP del robot: stato, configurazione, rete, apps, viso, voce, notifiche, media e file. Il firmware registra 115 route; molteplici metodi sullo stesso percorso contano come registrazioni separate.</span>
+        <span class="en">The robot's HTTP surface: status, configuration, network, apps, face, voice, notifications, media, and files. The firmware registers 115 routes; multiple methods on the same path count as separate registrations.</span>
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
@@ -96,7 +96,7 @@
   </section>
 
   <div class="kpis wrap reveal">
-    <div class="kpi accent"><span class="it">Route registrati</span><span class="en">Registered routes</span><b>113</b></div>
+    <div class="kpi accent"><span class="it">Route registrati</span><span class="en">Registered routes</span><b>115</b></div>
     <div class="kpi ok"><span class="it">Gruppi</span><span class="en">Groups</span><b>9</b></div>
     <div class="kpi"><span class="it">Metodi</span><span class="en">Methods</span><b>GET · POST · DELETE</b></div>
     <div class="kpi warn"><span class="it">Formato</span><span class="en">Format</span><b>JSON</b></div>
@@ -262,6 +262,8 @@ curl -X POST "http://<robot-ip>/api/screen?on=false"</code></pre>
         <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/verify</td><td><span class="it">Verifica la raggiungibilità di un endpoint LLM.</span><span class="en">Verifies the reachability of an LLM endpoint.</span></td></tr>
         <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/models</td><td><span class="it">Elenco dei modelli disponibili su un endpoint.</span><span class="en">List of models available on an endpoint.</span></td></tr>
         <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/voicebox</td><td><span class="it">Gestione dei profili vocali Voicebox.</span><span class="en">Voicebox voice-profile management.</span></td></tr>
+<tr><td><span class="method get">GET</span></td><td class="mono">/api/assistant/discover</td><td><span class="it">I server voce trovati con mDNS e l'errore dell'ultima ricerca.</span><span class="en">The voice servers found through mDNS and the error of the last search.</span></td></tr>
+<tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/discover</td><td><span class="it">Forza una ricerca mDNS dei server voce.</span><span class="en">Forces an mDNS search for the voice servers.</span></td></tr>
         <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/start</td><td><span class="it">Avvia l'attività dell'assistente.</span><span class="en">Starts the assistant activity.</span></td></tr>
         <tr><td><span class="method post">POST</span></td><td class="mono">/api/assistant/stop</td><td><span class="it">Arresta l'attività dell'assistente.</span><span class="en">Stops the assistant activity.</span></td></tr>
       </table>
@@ -355,7 +357,7 @@ curl -X POST "http://<robot-ip>/api/screen?on=false"</code></pre>
 <footer>
   <div class="row wrap">
     <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">113 route</span> <span class="pill">JSON</span></span>
+    <span><span class="pill">MIT</span> <span class="pill">115 route</span> <span class="pill">JSON</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>

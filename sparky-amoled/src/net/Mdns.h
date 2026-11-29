@@ -1,0 +1,61 @@
+// The mDNS client: finds the AiLocalVoiceServer (the desktop .NET app or the Android
+// app) on the same Wi-Fi network without a hard-coded IP.
+//
+// The server announces the DNS-SD service _ailocalvoiceserver._tcp with a TXT record
+// (name, port, ip, version, platform, api). The firmware browses that service with the
+// mDNS support already in the Arduino core (ESPmDNS.h): no extra library.
+//
+// WHY A TASK OF ITS OWN
+// MDNS.queryService() blocks for up to 3 s (it waits for the answers of the network):
+// on the main loop it would freeze the glass, the decoder and the web server. The scan
+// therefore runs in a task, and everything else only reads the cached list.
+//
+// WHAT THE DISCOVERY IS FOR
+// The auto discovery is a FALLBACK, not a replacement: the configured profiles are used
+// when they are there and they answer; the discovered servers take over when they do not
+// (the laptop closed, the phone changed IP, the profile was never written).
+#ifndef NET_MDNS_H
+#define NET_MDNS_H
+
+#include <Arduino.h>
+
+namespace Mdns {
+
+// A server found on the network.
+struct Server {
+  char name[48] = {0};      // the device name in operation (the TXT "name", else the instance name)
+  char host[64] = {0};      // the mDNS host (e.g. "android-xyz.local")
+  char ip[16] = {0};        // the IPv4 address of the server
+  uint16_t port = 0;        // the HTTP port
+  char api[96] = {0};       // the base URL (http://ip:port)
+  char platform[16] = {0};  // windows | android
+  char version[16] = {0};   // the version of the server
+  uint32_t seenMs = 0;      // when it was seen for the last time
+};
+
+constexpr int kMaxServers = 4;
+
+// The lifecycle and the periodic scan: call it from the main loop (it never blocks).
+void poll(uint32_t nowMs);
+
+// The setting: the auto discovery is on (saved in the NVS, namespace "assist").
+bool enabled();
+void setEnabled(bool on);
+
+// Asks for a scan right away (the web button). The scan itself runs in the task.
+bool scanNow();
+
+// The servers of the last scan.
+int count();
+bool get(int i, Server &out);
+
+// Why the last scan found nothing ("" when it found something). The text is copied into
+// the caller's buffer: the scan task may be writing it.
+bool lastError(String &out);
+
+// When the last scan ran (0 = never).
+uint32_t lastScanMs();
+
+}  // namespace Mdns
+
+#endif  // NET_MDNS_H

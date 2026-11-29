@@ -167,6 +167,7 @@ consuma più della radio spenta ma non scollega. Non taglia conversazioni o musi
 | – | stream da webcam snapshot (polling) | aperto |
 | – | assistente: il giro completo ~25 s | da misurare di nuovo |
 | – | voce: server locale self-hosted (AiLocalVoiceServer) come percorso offline e senza costi | documentato in [10-Sintesi-vocale-locale.md](10-Sintesi-vocale-locale.md); da provare sul device |
+| – | scoperta automatica del server voce (mDNS) | implementata e compilata (`src/net/Mdns.cpp`, pannello «Auto discovery (mDNS)»): la verifica sul device e il giro end-to-end con un server che annuncia `_ailocalvoiceserver._tcp` restano da fare |
 | – | OTA (oggi solo USB) | aperto |
 
 ### Risolti il 2026-11-17 (voce e sync del pallone)

@@ -11,6 +11,7 @@
 #include "../audio/Player.h"
 #include "../face/Acts.h"
 #include "../ui/Settings.h"
+#include "../net/Mdns.h"
 
 extern Settings settings;  // the one configuration (app/Config.cpp)
 
@@ -105,7 +106,27 @@ void ttsProfile(String &base, String &key, String &model) {
     if (base.endsWith("/v1/")) base = base.substring(0, base.length() - 4);
     return;
   }
-  // No enabled custom profile: Gemini, if it is the one with a key.
+  // No enabled custom profile: the servers found on the network (the auto discovery) are
+  // the voice, and Gemini is the last resort (it cannot synthesize here).
+  if (Mdns::enabled()) {
+    int cnt = Mdns::count();
+    for (int i = 0; i < cnt; i++) {
+      Mdns::Server s;
+      if (!Mdns::get(i, s)) continue;
+      if (!s.api[0]) continue;
+      // A server that is announced but closed must not eat the notification: the first
+      // one that answers wins (a short probe, the notification is not a real-time task).
+      WiFiClient probe;
+      if (!probe.connect(s.ip, s.port, 300)) continue;
+      probe.stop();
+      base = s.api;
+      key = "";
+      model = "";
+      if (!base.endsWith("/")) base += "/";
+      Serial.printf("notifier: the discovered server takes over (%s)\n", base.c_str());
+      return;
+    }
+  }
   if (active == "gemini" || n == 0) {
     key = nvsStr("assist", "gkey");
     base = "https://generativelanguage.googleapis.com/v1beta";

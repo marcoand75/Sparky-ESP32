@@ -253,17 +253,44 @@ Le password Wi-Fi e stream non vengono mai restituite nelle risposte JSON.
 
 | Route | Metodo | Cosa |
 |---|---|---|
-| `/api/assistant` | GET | `geminiConfigured, geminiKey, geminiActive, geminiConnected, activeId, profiles` |
-| `/api/assistant` | POST | salva chiave Gemini, profili e `activeId` |
+| `/api/assistant` | GET | `geminiConfigured, geminiKey, geminiActive, geminiConnected, activeId, profiles, discovery, discovered, discoveryError, lastScanMs` |
+| `/api/assistant` | POST | salva chiave Gemini, profili, `activeId` e `discovery` (la scoperta automatica) |
 | `/api/assistant/models` | POST | `{"url":"https://…","key":"…","path":"/v1/models"}` — catalogo OpenAI/Google |
 | `/api/assistant/voicebox` | POST | `{"base":"https://…","what":"profiles\|models"}` |
 | `/api/assistant/verify` | POST | `{"url":"…","key":"…","path":"…"}` — prova server e credenziali |
+| `/api/assistant/discover` | GET/POST | la lista dei server trovati (`servers`) e chiede una ricerca (`asked`) |
 | `/api/assistant/start` / `stop` | POST | avvia/ferma l'assistente |
 
 La pagina Assistente mostra il profilo attivo due volte: una pillola "in uso: NOME" nel
 titolo del pannello Profili e il contrassegno **IN USO** sulla riga (i profili in NVS
 non hanno un campo `active`: è la pagina che confronta `activeId`). Il pulsante **Usa** di una
 riga scrive `{"activeId":...}` e ricarica; la riga attiva non ha il pulsante.
+
+### 5.7.1 La scoperta automatica (mDNS)
+
+Il pannello **Auto discovery (mDNS)** della pagina Assistente accende la ricerca dei server
+che annunciano il servizio DNS-SD `_ailocalvoiceserver._tcp` (AiLocalVoiceServer su PC o
+Android). Con l'interruttore acceso:
+
+- i **profili configurati** hanno la precedenza: se sono attivi e rispondono, il robot li
+  usa (chat, voce, STT, PTT) e non cambia nulla (per Gemini la chiave è la prova: con la
+  chiave salvata Gemini resta la scelta, senza chiave subentra la scoperta);
+- se non ce ne sono, se sono disattivati o se non rispondono, **subentra il server
+  scoperto**: il robot prova in ordine i server trovati e usa il primo che accetta la
+  connessione;
+- il server scoperto parla lo stesso contratto di un profilo (`/v1/chat/completions`,
+  `/generate`, `/transcribe`, `/v1/voice/chat`, `/v1/audio/speech`), quindi la catena
+  voce funziona senza toccare nulla.
+
+La ricerca gira in un task dedicato (`src/net/Mdns.cpp`): la query mDNS blocca fino a 3
+secondi e non può fermare il vetro. Il browser della rete viene ogni 30 secondi; il
+pulsante **Cerca ora** (`POST /api/assistant/discover`) forza una ricerca e la pagina
+aspetta il risultato. L'elenco (`GET /api/assistant/discover`) riporta per ogni server
+`name, host, ip, port, api, platform, version` e l'età dell'ultima vista.
+
+Il pulsante **Usa** accanto a un server scoperto crea un profilo con quell'indirizzo: la
+scoperta resta comoda, il profilo resta esplicito.
+
 | `/api/chat` | GET/POST | `?text=` (o `{"text":…}`) — una domanda all'LLM |
 | `/api/chat/status` | GET | `busy, seq, ok, reply, error, assistant` |
 | `/api/chat/profile` | GET | il profilo attivo |
@@ -298,6 +325,11 @@ rotte — `/v1/chat/completions`, `/v1/audio/speech`, `/v1/voice/chat`, `/genera
 servizi a pagamento**. Il robot non va modificato: basta l'URL del profilo
 (`http://<ip-del-server>:17500`) e la chiave API vuota. Istruzioni, verifica e limiti in
 **10-Sintesi-vocale-locale.md**.
+
+**L'URL del profilo può essere la base senza `/v1`.** Il firmware aggiunge da solo il
+`/v1` dell'API OpenAI-compatible quando manca: `http://<ip>:17500` e
+`http://<ip>:17500/v1` funzionano entrambi, e la stessa base vale per `/generate`,
+`/transcribe` e `/v1/voice/chat`.
 
 **Sincronia del pallone.** `sayBalloon()` calcola `cps = caratteri / (audioSec - 0.25)` e
 `sync = (millis() - audioStartMs)/1000` (mai oltre `audioMs`): le lettere seguono la voce

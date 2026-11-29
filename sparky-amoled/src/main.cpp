@@ -70,6 +70,7 @@
 #endif
 #include "web/WebService.h"
 #include "net/Net.h"
+#include "net/Mdns.h"
 #include "ble/BleManager.h"
 #include "ble/VideoStream.h"
 #include "app/Registry.h"
@@ -2023,6 +2024,9 @@ void loop() {
   // chat, the assistant) asks it whether the link is up. It never blocks: the join
   // is a state machine, and the radio is off when it gives up.
   Net::poll(millis());
+  // The auto discovery of the voice server (mDNS): it browses the network in a task of
+  // its own, so here there is only the lifecycle (the responder follows the link).
+  Mdns::poll(millis());
   // A link that is not coming back must not leave the badge blinking for the whole
   // backoff (up to 300 s) while the user is looking at the glass: retry every 60 s.
   // The screen-off path returns before this, so it only runs with the glass on.

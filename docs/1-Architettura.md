@@ -110,6 +110,8 @@ if (app) {
 pushFrame(canvas, chrome) → NetBadge + NetActivity + lcd.push (S_PUSH)
 updateBacklight(s)
 talk.update(now)          → la conversazione continua dietro ogni schermata
+Net::poll(now)            → la rete (stato macchina, mai bloccante)
+Mdns::poll(now)           → la scoperta del server voce (solo il lifecycle: la query è in un task)
 ```
 
 Misure reali (2026-11-15, `/api/perf` e seriale, pagina faccia):
@@ -141,6 +143,7 @@ launcher il draw scende e si arriva a 24 fps.
 | `gemini` (Live) | 24576 | 0 | 3 | su richiesta |
 | `mp3conv` (conversione audio) | 32768 | 1 | 3 | conversione temporanea |
 | `ble_scan` / `ble_insp` | 6144 / 8192 | 0 | 2 | BLE attivo |
+| `mdns` (scoperta del server voce) | 6144 | 1 | 3 | solo con la scoperta automatica accesa |
 
 Il loop Arduino usa 16 KB perché il firmware sovrascrive la funzione weak
 `getArduinoLoopTaskStackSize()`; gli 8 KB del core fanno scattare il canary quando status
@@ -498,7 +501,22 @@ servizi a pagamento**. Configurazione, verifica e limiti sono in
 **10-Sintesi-vocale-locale.md**; le route del robot sono in `5-API-HTTP.md` §5.7.
 
 La conseguenza architetturale: le spese di memoria e CPU del device restano quelle di
-oggi (il task `voice` è 24 KB e un-shot), mentre **il costo, la privacy e la disponibilità
+oggi (il task `voice` è 24 KB e one-shot), mentre **il costo, la privacy e la disponibilità
 del servizio voce dipendono da chi risponde sulla porta 17500**. Se quel server è spento o
 irraggiungibile, il robot degrada: la notifica resta testo, la chat scrive l'errore, il
 firmware non si blocca.
+
+### 1.18.1 La scoperta del server (mDNS)
+
+L'URL del profilo è un indirizzo: se il telefono cambia IP o il PC si spegne, il link si
+spezza. Per questo il firmware sa **cercare** il server sulla rete: `src/net/Mdns.cpp`
+interroga il servizio DNS-SD `_ailocalvoiceserver._tcp` (il nome che annuncia
+AiLocalVoiceServer, con il record TXT `name`, `port`, `ip`, `version`, `platform`, `api`).
+
+| Decisione | Come |
+|---|---|
+| **Quando** | la query gira in un task dedicato (`mdns`, 6 KB): blocca fino a 3 s e non deve fermare il vetro. Il browser della rete parte e finisce con il link Wi-Fi (`Net::connected()`) |
+| **Ogni quanto** | ogni 30 s, più la ricerca forzata dal web (`POST /api/assistant/discover`) |
+| **Chi risponde** | prima i **profili configurati** (se sono attivi e rispondono restano loro), altrimenti il **server scoperto**: il robot prova in ordine i server trovati e usa il primo che accetta la connessione (una prova TCP di 300 ms, cache 12 s) |
+| **Dove si inserisce** | `activeChatProfile()` (chat), `voiceProfile()` (voce, STT, PTT) e `Notifier::ttsProfile()` (notifiche): il server scoperto parla lo stesso contratto di un profilo, quindi basta la base (`http://<ip>:<porta>`) |
+| **L'interruttore** | NVS `assist/discover`, mostrato nella pagina Assistente (pannello **Auto discovery (mDNS)**) |

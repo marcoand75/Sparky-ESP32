@@ -145,6 +145,33 @@ l'host: va fatto a mano o con la variabile).
 5. **Salva profilo** → **Verifica** (il robot prova il server e le credenziali) → **Usa**
    (il profilo diventa quello attivo: la pillola "in uso" lo conferma).
 
+### 3.4 Sul robot (la scoperta automatica, mDNS)
+
+Il server può **annunciarsi sulla rete**: quando il broadcast del servizio è attivo, il
+robot lo trova da solo e non serve più scrivere l'IP a mano.
+
+1. Il server annuncia il servizio DNS-SD **`_ailocalvoiceserver._tcp`** con un record TXT
+   (`name`, `port`, `ip`, `version`, `platform`, `api`).
+2. Nel web del robot: **Conversazione → Assistente → Auto discovery (mDNS)** → accendi
+   **Scoperta automatica**.
+3. **Cerca ora** mostra subito i server trovati (nome, indirizzo, piattaforma, versione).
+
+La regola è semplice: **i server configurati hanno la precedenza**. Se un profilo salvato è
+attivo e risponde, il robot continua a usarlo e la scoperta non cambia nulla. Se non ci
+sono profili, se sono disattivati o se non rispondono (il telefono è spento, il PC ha
+cambiato IP), **subentra il server scoperto** e parla lo stesso contratto: chat, voce,
+trascrizione, push-to-talk e notifiche.
+
+Il pulsante **Usa** accanto a un server scoperto crea un profilo con quell'indirizzo: la
+scoperta resta comoda, il profilo resta esplicito.
+
+Come funziona dentro il firmware: `src/net/Mdns.cpp` fa la query mDNS in un task
+dedicato (la query blocca fino a 3 s e non deve fermare il vetro), rilegge la rete ogni
+30 secondi e tiene in memoria la lista; il browser della rete parte e finisce con il
+link, e l'interruttore decide se la lista viene usata. Le route sono
+`GET/POST /api/assistant/discover` e il campo `discovery` di `GET/POST /api/assistant`
+(dettagli in **5-API-HTTP.md**, §5.7.1).
+
 ## 4. Verifica sul device
 
 ```powershell
@@ -161,12 +188,19 @@ Invoke-RestMethod "http://192.168.100.79/api/voice/tts?text=Buongiorno" -Method 
 
 # chat sul robot
 Invoke-RestMethod "http://192.168.100.79/api/chat?text=Sai leggere i tuoi sensori?" -Method Post
+
+# la scoperta: la lista dei server trovati e una ricerca forzata
+Invoke-RestMethod "http://192.168.100.79/api/assistant/discover" -Method Post | Format-List
 ```
 
 I criteri sono: `ok:true` nella verifica, `voice/status` con `ok:true` e nessun errore, e
 l'audio sullo speaker. Se il server non risponde, il robot **non si blocca**: la notifica
 resta testo e la pagina Voce scrive l'errore (`connection refused` è il sintomo tipico di
 un server spento o non raggiungibile dalla rete).
+
+Con la scoperta attiva gli stessi criteri valgono per il server scoperto: in
+`/api/assistant/discover` la lista deve essere popolata e il primo server che risponde
+diventa quello usato per la chat e per la voce.
 
 ## 5. Offline, davvero
 
@@ -181,7 +215,9 @@ un server spento o non raggiungibile dalla rete).
 
 | Limite | Dettaglio |
 |---|---|
-| IP del server non stabile | se il telefono cambia IP il profilo va aggiornato; il robot non fa DNS dinamico sul profilo |
+| IP del server non stabile | se il telefono cambia IP il profilo va aggiornato; il robot non fa DNS dinamico sul profilo (la scoperta mDNS, quando è attiva, copre questo caso) |
+| mDNS può essere filtrato | alcuni router e reti ospiti bloccano i pacchetti multicast: la scoperta non trova nulla e il profilo manuale resta la via |
+| Il robot e il server devono essere sulla stessa rete | la scoperta non attraversa router o VPN |
 | Nessuna autenticazione | il server accetta chiunque raggiunga la porta: rete fidata o reverse proxy con autenticazione |
 | Prima chiamata lenta | il motore può dover caricare il modello: la risposta arriva dopo, non subito |
 | Rate del WAV | il server promette 24 kHz; il firmware legge comunque il rate reale dall'header e ricampiona |
