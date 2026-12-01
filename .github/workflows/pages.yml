@@ -3,6 +3,8 @@ name: Site
 # Controllo automatico del sito (standard 2.0.0) e deploy GitHub Pages.
 # Il deploy è subordinato all'autorizzazione di pubblicazione: senza il
 # repository variable SITE_PUBLISH = "true" il job resta saltato.
+# La pubblicazione del sito di progetto è autorizzata dal 2026-12-01
+# (https://marcoand75.github.io/Sparky-ESP32/).
 # Vedi docs/SITE-PROFILE.md ("Stato di pubblicazione").
 
 on:
@@ -55,6 +57,10 @@ jobs:
         uses: actions/checkout@v7
       - name: Setup Pages
         uses: actions/configure-pages@v6
+        with:
+          # Il sito di progetto viene creato/abilitato se non esiste ancora (repo
+          # pubblico: GitHub Pages e' disponibile anche sul piano Free).
+          enablement: true
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:

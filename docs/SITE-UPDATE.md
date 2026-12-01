@@ -67,14 +67,15 @@ sitemap, canonical e `llms.txt`.
 
 ## Pubblicazione
 
-Repo privato + Free plan → GitHub Pages non disponibile (HTTP 422). L'utente ha scelto di
-**non pubblicare**: non fare push senza esplicita autorizzazione "push". Il workflow
-`.github/workflows/pages.yml` esegue sempre il controllo automatico; il job `deploy` esiste
-ma resta subordinato all'autorizzazione di pubblicazione (vedi `docs/SITE-PROFILE.md`).
-Alternativa: deploy statico su Vercel/Netlify della sola cartella `site/`.
+Il sito è **pubblicato** dal 2026-12-01 su `https://marcoand75.github.io/Sparky-ESP32/`:
+il repository è pubblico, quindi GitHub Pages funziona anche sul piano Free. Il workflow
+`.github/workflows/pages.yml` esegue sempre il controllo automatico e, con la repository
+variable `SITE_PUBLISH = "true"`, pubblica la cartella `site/` a ogni push su `main`
+(per disattivare la pubblicazione basta rimuovere la variabile). Alternativa: deploy
+statico su Vercel/Netlify della sola cartella `site/`.
 
-Il `robots.txt` va nella **radice dell'host** (repository `marcoand75.github.io` o dominio
-proprio), non dentro questo repository: nel progetto non esiste.
+Il `robots.txt` sta nella **radice dell'host** (repository `marcoand75.github.io`), non
+dentro questo repository: nel progetto non esiste.
 
 ---
 

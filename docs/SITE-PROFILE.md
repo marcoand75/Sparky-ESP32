@@ -18,13 +18,13 @@ Dati macchina in `site.config.json` (`standardVersion: 2.0.0`, `conformanceTarge
 | Tipo | Hardware + firmware open source (ESP32-S3 / Arduino / PlatformIO), emulatore desktop, web UI servita dal dispositivo |
 | Pubblico e azione principale | Sviluppatori e hobbisti: leggere come funziona, clonare il repository, compilare e flashare il firmware, aprire issue e contribuire |
 | Lingue e lingua predefinita | `it` (predefinita), `en` — vedi deroga D-001 |
-| URL previsto | Sito di progetto `https://marcoand75.github.io/Sparky-ESP32/` (**non pubblicato**: vedi "Stato di pubblicazione") |
+| URL previsto | Sito di progetto `https://marcoand75.github.io/Sparky-ESP32/` (**pubblicato** dal 2026-12-01: vedi "Stato di pubblicazione") |
 | Sito esistente | Sì: sito statico preesistente in `site/`, senza build, senza framework, bilingue con toggle client-side |
 | Licenza | MIT — https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE |
 | Marchio | Accento ciano `#35e0ff` (tema scuro) / `#0ea5c9` (tema chiaro), favicon `site/assets/favicon.svg`, immagine social `site/assets/og-cover.png` (1200×630) |
 | Natura commerciale | Gratuito e open source; nessuna vendita, nessun SaaS, nessuna donazione integrata (link Ko-fi non inserito: URL non noto) |
 | Analytics, annunci, terze parti | **Nessuno.** Nessun cookie tecnico, nessun tracker, nessun contenuto incorporato di terze parti |
-| Crawler AI per l'addestramento | Nessuna preferenza dichiarata; nessun `robots.txt` presente (si veda "Crawler AI") |
+| Crawler AI per l'addestramento | Nessuna preferenza dichiarata; `robots.txt` con `Allow: /` nella radice dell'host (repository `marcoand75.github.io`, si veda "Crawler AI") |
 | Prove disponibili | Screenshot reali del dispositivo e della console web (`site/img/`), repository con release `v1.1.0`, documentazione firmware bilingue (14 documenti in `docs/`) |
 
 ---
@@ -49,9 +49,8 @@ Dati macchina in `site.config.json` (`standardVersion: 2.0.0`, `conformanceTarge
 Nessuna preferenza espressa e **nessun `robots.txt` in questo repository**: il file in
 `{{REPO}}/robots.txt` viene ignorato da GitHub Pages, vale solo quello alla radice dell'host.
 
-- Stato: `robots.txt` **non creato** — decisione in attesa dell'eventuale pubblicazione.
-- Quando si pubblica: creare il repository `marcoand75.github.io` (o usare un dominio
-  proprio) e inserire **lì** un solo `robots.txt` con `Allow: /` e la riga
+- Stato: `robots.txt` **creato il 2026-12-01** nel repository `marcoand75.github.io` (la
+  radice dell'host), con `Allow: /` e la riga
   `Sitemap: https://marcoand75.github.io/Sparky-ESP32/sitemap.xml` (Allegato A8).
 - Se in futuro si vuole vietare l'addestramento, la variante con `GPTBot`, `ClaudeBot` e
   `Google-Extended` va applicata alla radice dell'host, non a questo progetto.
@@ -105,16 +104,21 @@ resta `index.html`, `device.html`, `webpage.html`, `emulator.html`, `tech.html`,
 
 ## Stato di pubblicazione
 
-- **Non pubblicato.** Repository privato + GitHub Free → GitHub Pages non disponibile (HTTP 422
-  su `POST /repos/marcoand75/Sparky-ESP32/pages`).
+- **Pubblicato** dal 2026-12-01 su `https://marcoand75.github.io/Sparky-ESP32/` (HTTPS
+  enforced, build type "workflow", sorgente `main`).
+- Repository **pubblico** (`marcoand75/Sparky-ESP32`, licenza MIT): GitHub Pages è
+  disponibile anche sul piano Free quando il repository è pubblico, quindi il vincolo
+  422 del repository privato non si applica più.
 - Il workflow `.github/workflows/pages.yml` esegue il controllo automatico a ogni push e a ogni
-  pull request; il job `deploy` è subordinato all'autorizzazione di pubblicazione e va
-  attivato solo dopo decisione esplicita (e dopo aver risolto il vincolo dell'hosting).
-- `baseUrl`, canonical, OG, sitemap e `llms.txt` sono già valorizzati con l'URL previsto
+  pull request (job `check`, obbligatorio) e pubblica con il job `deploy` (autorizzato dalla
+  repository variable `SITE_PUBLISH = "true"`, impostata il 2026-12-01).
+- `baseUrl`, canonical, OG, sitemap e `llms.txt` sono valorizzati con l'URL pubblico
   `https://marcoand75.github.io/Sparky-ESP32/`: se l'hosting cambiasse, aggiornare questi
   file insieme al profilo.
-- Alternativa oggi disponibile: deploy statico della sola cartella `site/` su Vercel/Netlify
-  (non eseguito, richiede autorizzazione).
+- `robots.txt` è nella radice dell'host (repository `marcoand75.github.io`), non in questo
+  repository: vedi la sezione "Crawler AI".
+- Alternativa ancora disponibile: deploy statico della sola cartella `site/` su
+  Vercel/Netlify (non eseguito, richiede autorizzazione).
 
 ---
 

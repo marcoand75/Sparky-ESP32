@@ -207,10 +207,10 @@ Never publish real IP, SSID, or MAC values on the site. Replace them determinist
 
 ## 9. Pubblicazione / Publishing
 
-- **GitHub Pages**: richiede repo pubblico o piano Pro (repo privato Free → HTTP 422). L'utente ha scelto di **non pubblicare**: **non fare push senza esplicita autorizzazione "push"**.
-  **GitHub Pages**: requires a public repository or a Pro plan (private Free repository → HTTP 422). The user chose **not to publish**: **never push without explicit "push" authorisation**.
-- **CI**: `.github/workflows/pages.yml` esegue `tools/check_site.py` a ogni push su `main` e a ogni pull request (job `check`, obbligatorio). Il job `deploy` è subordinato al repository variable `SITE_PUBLISH = "true"`: senza quel variazione resta saltato, quindi il workflow non pubblica nulla finché non viene autorizzato.
-  **CI**: `.github/workflows/pages.yml` runs `tools/check_site.py` on every push to `main` and on every pull request (the `check` job, mandatory). The `deploy` job depends on the repository variable `SITE_PUBLISH = "true"`: without it the job is skipped, so the workflow publishes nothing until it is authorised.
+- **GitHub Pages**: richiede un repository pubblico o un piano Pro. Il repository è **pubblico** dal 2026-12-01, quindi GitHub Pages funziona anche sul piano Free e il sito è online su `https://marcoand75.github.io/Sparky-ESP32/`. Ogni modifica al sito viene pubblicata con un push esplicito autorizzato dall'utente.
+  **GitHub Pages**: it requires a public repository or a Pro plan. The repository has been **public** since 2026-12-01, so GitHub Pages also works on the Free plan and the site is online at `https://marcoand75.github.io/Sparky-ESP32/`. Every site change is published with an explicit push authorised by the user.
+- **CI**: `.github/workflows/pages.yml` esegue `tools/check_site.py` a ogni push su `main` e a ogni pull request (job `check`, obbligatorio). Il job `deploy` è subordinato al repository variable `SITE_PUBLISH = "true"`: la pubblicazione è autorizzata dal 2026-12-01, quindi il deploy gira a ogni push su `main` (per disattivarlo basta rimuovere la variabile).
+  **CI**: `.github/workflows/pages.yml` runs `tools/check_site.py` on every push to `main` and on every pull request (the `check` job, mandatory). The `deploy` job depends on the repository variable `SITE_PUBLISH = "true"`: publication has been authorised since 2026-12-01, so the deploy runs on every push to `main` (remove the variable to disable it).
 - **`robots.txt`**: va nella radice dell'host (repository `marcoand75.github.io` o dominio proprio), non in questo repository. Il file in `{{REPO}}/robots.txt` viene ignorato da GitHub Pages.
   **`robots.txt`**: belongs at the host root (the `marcoand75.github.io` repository or a custom domain), not in this repository. The file in `{{REPO}}/robots.txt` is ignored by GitHub Pages.
 - **Vercel / Netlify**: deploy statico della sola cartella `site/` (nessun build).
@@ -240,7 +240,7 @@ Before every commit that touches the site:
 - [ ] Sito aperto in browser: nessuna console error, immagini caricate, toggle lingua e tema funzionanti / Opened in the browser: no console errors, images loaded, language and theme toggles working
 - [ ] Menu mobile verificato a 360–390 px / Mobile menu verified at 360–390 px
 - [ ] Verifica senza JavaScript: nav, testi e contatori leggibili / No-JavaScript check: navigation, copy, and counters still readable
-- [ ] Commit locale (no push senza autorizzazione "push") / Local commit, no push without authorisation
+- [ ] Commit locale e push autorizzato (dal 2026-12-01 il sito è pubblico: ogni push su `main` pubblica il sito) / Local commit and authorised push (since 2026-12-01 the site is public: every push to `main` publishes it)
 
 ---
 

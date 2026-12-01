@@ -17,7 +17,8 @@
   "deployment": {
     "method": "github-actions",
     "workflow": ".github/workflows/pages.yml",
-    "published": false,
-    "note": "Repository is private: GitHub Pages is not available on the Free plan. Publication is not authorized yet, see docs/SITE-PROFILE.md."
+    "published": true,
+    "publishedAt": "2026-12-01",
+    "note": "Public repository: GitHub Pages is available on the Free plan. The deploy job is authorized by the repository variable SITE_PUBLISH = \"true\" and publishes the site folder on every push to main. See docs/SITE-PROFILE.md."
   }
 }
