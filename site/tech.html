@@ -512,6 +512,11 @@
         </tbody>
       </table>
     </div>
+    <div class="cta reveal" style="margin-top:16px">
+      <a class="btn" href="https://github.com/marcoand75/Sparky-ESP32/releases/latest" target="_blank" rel="noopener noreferrer"><span class="it">Release e firmware</span><span class="en">Release and firmware</span></a>
+      <a class="btn ghost" href="https://github.com/marcoand75/Sparky-ESP32/releases/latest/download/firmware.bin" target="_blank" rel="noopener noreferrer"><span class="it">Scarica firmware.bin</span><span class="en">Download firmware.bin</span></a>
+    </div>
+    <p class="note reveal" style="margin-top:12px"><span class="it">I binari (<code>firmware.bin</code>, <code>bootloader.bin</code>, <code>partitions.bin</code>) sono allegati alla release con i checksum in <code>SHA256SUMS.txt</code>. Su un chip vergine: <code>esptool.py --chip esp32s3 --port <port> write_flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 firmware.bin</code>.</span><span class="en">The binaries (<code>firmware.bin</code>, <code>bootloader.bin</code>, <code>partitions.bin</code>) are attached to the release with the checksums in <code>SHA256SUMS.txt</code>. On a blank chip: <code>esptool.py --chip esp32s3 --port <port> write_flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 firmware.bin</code>.</span></p>
   </section>
 
   <!-- ===== LIMITS ===== -->
