@@ -520,7 +520,8 @@ rifiuta un nome più lungo. Il TXT viaggia in **un solo record** con una stringa
 "chiave=valore" per chiave (la forma standard): l'ESP-IDF ricava un item per ogni
 stringa del record, mentre un record per chiave viene troncato al primo. Il TXT che
 accompagna l'annuncio è già nella risposta del browse: la query TXT dedicata (unicast)
-serve solo quando il server non lo manda.
+serve solo quando il server non lo manda. Il server che risponde alla query lo fa in
+unicast (bit QU): è la via affidabile, l'annuncio periodico è la seconda.
 
 | Decisione | Come |
 |---|---|

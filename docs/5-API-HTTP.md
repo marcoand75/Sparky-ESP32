@@ -285,7 +285,8 @@ Android). Con l'interruttore acceso:
 La ricerca gira in un task dedicato (`src/net/Mdns.cpp`): la query mDNS blocca fino a 10
 secondi e non può fermare il vetro. Il browser della rete va in continuazione (una
 query ogni 10 s: la finestra è più larga del periodo di annuncio dei server, così il
-robot li trova anche quando la sua query non può essere risposta); il
+robot li trova anche quando la sua query non può essere risposta; il server che
+risponde lo fa in unicast, che è la via affidabile); il
 pulsante **Cerca ora** (`POST /api/assistant/discover`) forza una ricerca e la pagina
 aspetta il risultato. L'elenco (`GET /api/assistant/discover`) riporta per ogni server
 `name, host, ip, port, api, platform, version` e l'età dell'ultima vista.

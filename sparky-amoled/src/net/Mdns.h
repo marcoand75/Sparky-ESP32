@@ -28,7 +28,9 @@
 // that arrive while it is open, so a short window would miss the servers whose query
 // cannot be answered (a PC with another mDNS responder on the port 5353 takes the
 // multicast queries). The browse therefore repeats, with a short pause in between, and
-// the window is longer than the period of the announcements.
+// the window is longer than the period of the announcements. The path that always
+// works is the answer of the server to the query (the publisher answers in unicast
+// when the QU bit is set); the announcements are the second way in.
 //
 // WHAT THE DISCOVERY IS FOR
 // The auto discovery is a FALLBACK, not a replacement: the configured profiles are used
