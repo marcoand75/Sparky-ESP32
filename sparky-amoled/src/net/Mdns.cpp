@@ -19,16 +19,19 @@ namespace {
 constexpr const char *kService = "_ailocalvoice";
 constexpr const char *kProto = "_tcp";
 
-// How long the browse waits for the answers of the network.
-constexpr uint32_t kBrowseTimeoutMs = 3000;
+// How long the browse waits for the answers of the network. The window must be
+// LONGER than the period of the announcements of the server (a few seconds): the
+// browse only collects the answers that arrive while it is open, so a short
+// window would miss the servers whose query cannot be answered (a PC with another
+// mDNS responder on the port 5353 takes the multicast queries).
+constexpr uint32_t kBrowseTimeoutMs = 10000;
 
 // How long the TXT query waits: it is a unicast query to the server that answered.
 constexpr uint32_t kTxtTimeoutMs = 1200;
 
-// How often the network is browsed. The servers can restart or change IP, so the list
-// is refreshed: a minute is enough for a house, and the query costs nothing when
-// nothing answers.
-constexpr uint32_t kScanPeriodMs = 30000;
+// The pause between two browses: the list stays fresh and the network is not
+// flooded with queries.
+constexpr uint32_t kScanPauseMs = 500;
 
 // The mDNS stack needs a moment after the link is up before it answers.
 constexpr uint32_t kStartDelayMs = 2000;
@@ -51,7 +54,6 @@ struct State {
   char error[48] = {0};
   uint32_t lastScanMs = 0;
   uint32_t startMs = 0;
-  uint32_t lastPeriodicMs = 0;
 };
 State S;
 
@@ -101,13 +103,35 @@ String instanceLabel(const char *instanceName) {
   return String(instanceName, dot - instanceName);
 }
 
+// Reads the keys of the TXT that the robot uses.
+void applyTxt(const mdns_txt_item_t *items, size_t count, Server &s, String &api) {
+  for (size_t i = 0; i < count; i++) {
+    const char *key = items[i].key;
+    const char *value = items[i].value;
+    if (!key || !value) continue;
+    Serial.printf("mdns:   '%s' = '%s'\n", key, value);
+    if (!strcmp(key, "name")) copyField(s.name, sizeof(s.name), value);
+    else if (!strcmp(key, "platform")) copyField(s.platform, sizeof(s.platform), value);
+    else if (!strcmp(key, "version")) copyField(s.version, sizeof(s.version), value);
+    else if (!strcmp(key, "api")) api = value;
+  }
+}
+
 // The TXT record of an instance (name, port, ip, version, platform, api).
-// The browse of the ESP-IDF does not fill the TXT: the records of the additional
-// section of the PTR answer are ignored, so the TXT is asked for on its own (a unicast
-// query to the server that answered).
+// The browse of the ESP-IDF attaches to the answer the TXT that comes with the
+// announcement: it is used when it is there. If the server did not send it with
+// the announcement, the TXT is asked for on its own (a unicast query to the server
+// that answered).
 void fillTxt(const mdns_result_t *r, Server &s, String &api) {
   const String label = instanceLabel(r->instance_name);
   if (!label.length()) return;
+
+  if (r->txt && r->txt_count) {
+    Serial.printf("mdns: the txt of '%s' -> %u item(s) (from the announcement)\n",
+                  label.c_str(), (unsigned)r->txt_count);
+    applyTxt(r->txt, r->txt_count, s, api);
+    return;
+  }
 
   mdns_result_t *txt = nullptr;
   esp_err_t terr = mdns_query_txt(label.c_str(), kService, kProto, kTxtTimeoutMs, &txt);
@@ -116,16 +140,7 @@ void fillTxt(const mdns_result_t *r, Server &s, String &api) {
   if (terr != ESP_OK || !txt) {
     return;
   }
-  for (size_t i = 0; i < txt->txt_count; i++) {
-    const char *key = txt->txt[i].key;
-    const char *value = txt->txt[i].value;
-    if (!key || !value) continue;
-    Serial.printf("mdns:   '%s' = '%s'\n", key, value);
-    if (!strcmp(key, "name")) copyField(s.name, sizeof(s.name), value);
-    else if (!strcmp(key, "platform")) copyField(s.platform, sizeof(s.platform), value);
-    else if (!strcmp(key, "version")) copyField(s.version, sizeof(s.version), value);
-    else if (!strcmp(key, "api")) api = value;
-  }
+  applyTxt(txt->txt, txt->txt_count, s, api);
   mdns_query_results_free(txt);
 }
 
@@ -187,14 +202,17 @@ void runScan() {
 void scanTask(void *) {
   for (;;) {
     if (S.stop) break;
-    if (!S.wantScan) {
-      vTaskDelay(pdMS_TO_TICKS(200));
-      continue;
-    }
-    S.wantScan = false;
     S.scanning = true;
     runScan();
     S.scanning = false;
+    // The browse goes on and on: the servers announce themselves every few
+    // seconds and the list stays fresh. Between two browses there is a short
+    // pause (and an on-demand scan cuts it short).
+    for (uint32_t i = 0; i * 100 < kScanPauseMs; i++) {
+      if (S.stop || S.wantScan) break;
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    S.wantScan = false;
   }
   // The task ends by itself: the responder goes down with it.
   if (S.responder) {
@@ -244,11 +262,6 @@ void poll(uint32_t nowMs) {
         Serial.println("mdns: the scan task is running");
       }
     }
-    // The periodic scan.
-    if (S.task && (uint32_t)(nowMs - S.lastPeriodicMs) >= kScanPeriodMs) {
-      S.lastPeriodicMs = nowMs;
-      S.wantScan = true;
-    }
   } else {
     // The setting is off or the link is down: the task ends and the responder stops.
     if (S.task) {
@@ -258,7 +271,6 @@ void poll(uint32_t nowMs) {
       S.responder = false;
     }
     S.startMs = 0;
-    S.lastPeriodicMs = 0;
   }
 }
 

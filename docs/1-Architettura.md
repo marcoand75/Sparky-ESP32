@@ -518,12 +518,14 @@ di un tipo DNS-SD può essere lunga al massimo 15 byte ("ailocalvoice" è 13,
 "ailocalvoiceserver" è 18) e ogni publisher vero (NsdManager, zeroconf, Avahi)
 rifiuta un nome più lungo. Il TXT viaggia in **un solo record** con una stringa
 "chiave=valore" per chiave (la forma standard): l'ESP-IDF ricava un item per ogni
-stringa del record, mentre un record per chiave viene troncato al primo.
+stringa del record, mentre un record per chiave viene troncato al primo. Il TXT che
+accompagna l'annuncio è già nella risposta del browse: la query TXT dedicata (unicast)
+serve solo quando il server non lo manda.
 
 | Decisione | Come |
 |---|---|
-| **Quando** | la query gira in un task dedicato (`mdns`, 6 KB): blocca fino a 3 s e non deve fermare il vetro. Il browser della rete parte e finisce con il link Wi-Fi (`Net::connected()`) |
-| **Ogni quanto** | ogni 30 s, più la ricerca forzata dal web (`POST /api/assistant/discover`) |
+| **Quando** | la query gira in un task dedicato (`mdns`, 6 KB): blocca fino a 10 s e non deve fermare il vetro. Il browser della rete parte e finisce con il link Wi-Fi (`Net::connected()`) |
+| **Ogni quanto** | in continuazione: una query ogni 10 s (più la breve pausa tra due query), più la ricerca forzata dal web (`POST /api/assistant/discover`) |
 | **Chi risponde** | prima i **profili configurati** (se sono attivi e rispondono restano loro), altrimenti il **server scoperto**: il robot prova in ordine i server trovati e usa il primo che accetta la connessione (una prova TCP di 300 ms, cache 12 s) |
 | **Dove si inserisce** | `activeChatProfile()` (chat), `voiceProfile()` (voce, STT, PTT) e `Notifier::ttsProfile()` (notifiche): il server scoperto parla lo stesso contratto di un profilo, quindi basta la base (`http://<ip>:<porta>`) |
 | **L'interruttore** | NVS `assist/discover`, mostrato nella pagina Assistente (pannello **Auto discovery (mDNS)**) |

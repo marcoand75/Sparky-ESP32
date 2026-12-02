@@ -19,9 +19,16 @@
 // is the base URL and it wins when the server announces one.
 //
 // WHY A TASK OF ITS OWN
-// MDNS.queryService() blocks for up to 3 s (it waits for the answers of the network):
+// MDNS.queryService() blocks for up to 10 s (it waits for the answers of the network):
 // on the main loop it would freeze the glass, the decoder and the web server. The scan
 // therefore runs in a task, and everything else only reads the cached list.
+//
+// WHY THE BROWSE GOES ON AND ON
+// The servers announce themselves every few seconds: the browse only keeps the answers
+// that arrive while it is open, so a short window would miss the servers whose query
+// cannot be answered (a PC with another mDNS responder on the port 5353 takes the
+// multicast queries). The browse therefore repeats, with a short pause in between, and
+// the window is longer than the period of the announcements.
 //
 // WHAT THE DISCOVERY IS FOR
 // The auto discovery is a FALLBACK, not a replacement: the configured profiles are used
@@ -48,7 +55,7 @@ struct Server {
 
 constexpr int kMaxServers = 4;
 
-// The lifecycle and the periodic scan: call it from the main loop (it never blocks).
+// The lifecycle and the continuous scan: call it from the main loop (it never blocks).
 void poll(uint32_t nowMs);
 
 // The setting: the auto discovery is on (saved in the NVS, namespace "assist").

@@ -171,9 +171,12 @@ Il pulsante **Usa** accanto a un server scoperto crea un profilo con quell'indir
 scoperta resta comoda, il profilo resta esplicito.
 
 Come funziona dentro il firmware: `src/net/Mdns.cpp` fa la query mDNS in un task
-dedicato (la query blocca fino a 3 s e non deve fermare il vetro), rilegge la rete ogni
-30 secondi e tiene in memoria la lista; il browser della rete parte e finisce con il
-link, e l'interruttore decide se la lista viene usata. Le route sono
+dedicato (la query blocca fino a 10 s e non deve fermare il vetro) e la ripete in
+continuo (una ogni 10 s): la finestra della query è più larga del periodo di
+annuncio dei server, così il robot li trova anche quando la sua query non può essere
+risposta (per esempio un PC con un altro responder mDNS sulla porta 5353). La lista
+resta in memoria; il browser della rete parte e finisce con il link, e l'interruttore
+decide se la lista viene usata. Le route sono
 `GET/POST /api/assistant/discover` e il campo `discovery` di `GET/POST /api/assistant`
 (dettagli in **5-API-HTTP.md**, §5.7.1).
 
