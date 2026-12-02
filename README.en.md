@@ -38,6 +38,9 @@ Gemini).
 - **Local voice server**: [AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer)
   — self-hosted, Android capable: chat, STT and TTS **offline, no subscription**
   ([guide](docs/10-Sintesi-vocale-locale.md)).
+- **Automatic discovery (mDNS)**: the robot finds the voice server on the network on its
+  own (`_ailocalvoice._tcp`); the saved profiles come first, the discovered server takes
+  over when they do not answer.
 - Multiple profiles with personality, memory and skills ("Bruce" is the robot's local profile).
 - Push-to-talk on the glass with a configurable maximum duration and an on-screen indicator.
 - Glass language and web language are independent: Italian and English.

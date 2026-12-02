@@ -3,16 +3,27 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <mdns.h>
 
 #include "Net.h"
 
 namespace Mdns {
 namespace {
 
-// The DNS-SD service of the AiLocalVoiceServer: the name and the protocol WITHOUT the
-// leading underscore (the library adds it).
-constexpr const char *kService = "ailocalvoiceserver";
-constexpr const char *kProto = "tcp";
+// The DNS-SD service of the AiLocalVoiceServer: the name and the protocol WITH the
+// leading underscore (the API of the ESP-IDF wants them, the Arduino wrapper adds them
+// when they are missing).
+// The label of a DNS-SD service type can be at most 15 bytes ("ailocalvoice" is 13):
+// "ailocalvoiceserver" is 18 and every real publisher (Android NsdManager, zeroconf,
+// Avahi) refuses it, so the short name is the one that works.
+constexpr const char *kService = "_ailocalvoice";
+constexpr const char *kProto = "_tcp";
+
+// How long the browse waits for the answers of the network.
+constexpr uint32_t kBrowseTimeoutMs = 3000;
+
+// How long the TXT query waits: it is a unicast query to the server that answered.
+constexpr uint32_t kTxtTimeoutMs = 1200;
 
 // How often the network is browsed. The servers can restart or change IP, so the list
 // is refreshed: a minute is enough for a house, and the query costs nothing when
@@ -71,36 +82,81 @@ void nvsSetEnabled(bool v) {
 // Copies a String into a fixed field without overflowing it.
 void copyField(char *dst, size_t n, const String &src) { snprintf(dst, n, "%s", src.c_str()); }
 
+// The IPv4 address of an answer, as a string ("" when the answer has no address).
+String resultIp(const mdns_result_t *r) {
+  for (const mdns_ip_addr_t *a = r->addr; a; a = a->next) {
+    if (a->addr.type == MDNS_IP_PROTOCOL_V4) {
+      return IPAddress(a->addr.u_addr.ip4.addr).toString();
+    }
+  }
+  return String();
+}
+
+// The label of the instance ("NITRO5"), without the domain: the TXT query wants the
+// label, not the full name.
+String instanceLabel(const char *instanceName) {
+  if (!instanceName) return String();
+  const char *dot = strchr(instanceName, '.');
+  if (!dot) return String(instanceName);
+  return String(instanceName, dot - instanceName);
+}
+
+// The TXT record of an instance (name, port, ip, version, platform, api).
+// The browse of the ESP-IDF does not fill the TXT: the records of the additional
+// section of the PTR answer are ignored, so the TXT is asked for on its own (a unicast
+// query to the server that answered).
+void fillTxt(const mdns_result_t *r, Server &s, String &api) {
+  const String label = instanceLabel(r->instance_name);
+  if (!label.length()) return;
+
+  mdns_result_t *txt = nullptr;
+  esp_err_t terr = mdns_query_txt(label.c_str(), kService, kProto, kTxtTimeoutMs, &txt);
+  Serial.printf("mdns: the txt of '%s' -> %s (%u item(s))\n", label.c_str(), esp_err_to_name(terr),
+                txt ? (unsigned)txt->txt_count : 0);
+  if (terr != ESP_OK || !txt) {
+    return;
+  }
+  for (size_t i = 0; i < txt->txt_count; i++) {
+    const char *key = txt->txt[i].key;
+    const char *value = txt->txt[i].value;
+    if (!key || !value) continue;
+    Serial.printf("mdns:   '%s' = '%s'\n", key, value);
+    if (!strcmp(key, "name")) copyField(s.name, sizeof(s.name), value);
+    else if (!strcmp(key, "platform")) copyField(s.platform, sizeof(s.platform), value);
+    else if (!strcmp(key, "version")) copyField(s.version, sizeof(s.version), value);
+    else if (!strcmp(key, "api")) api = value;
+  }
+  mdns_query_results_free(txt);
+}
+
 // The scan: it runs in the task, it blocks for up to 3 s.
 void runScan() {
   int found = 0;
   Server list[kMaxServers];
   char error[48] = {0};
 
-  int n = MDNS.queryService(kService, kProto);
-  Serial.printf("mdns: %d server(s) for _%s._%s\n", n, kService, kProto);
+  mdns_result_t *results = nullptr;
+  esp_err_t err = mdns_query_ptr(kService, kProto, kBrowseTimeoutMs, 20, &results);
+  int n = 0;
+  for (mdns_result_t *r = results; r; r = r->next) n++;
+  Serial.printf("mdns: %d server(s) for %s.%s\n", n, kService, kProto);
 
-  for (int i = 0; i < n && found < kMaxServers; i++) {
-    IPAddress ip = MDNS.address(i);
-    uint16_t port = MDNS.port(i);
-    if ((uint32_t)ip == 0 || port == 0) continue;  // the answer is not resolved yet
+  for (mdns_result_t *r = results; r && found < kMaxServers; r = r->next) {
+    String ip = resultIp(r);
+    uint16_t port = r->port;
+    if (!ip.length() || port == 0) continue;  // the answer is not resolved yet
 
     Server s;
     s.port = port;
-    copyField(s.ip, sizeof(s.ip), ip.toString());
-    copyField(s.host, sizeof(s.host), MDNS.hostname(i));
+    copyField(s.ip, sizeof(s.ip), ip);
+    copyField(s.host, sizeof(s.host), r->hostname ? r->hostname : "");
 
-    String inst = MDNS.instanceName(i);
-    String name = MDNS.hasTxt(i, "name") ? MDNS.txt(i, "name") : String();
-    String api = MDNS.hasTxt(i, "api") ? MDNS.txt(i, "api") : String();
-    String plat = MDNS.hasTxt(i, "platform") ? MDNS.txt(i, "platform") : String();
-    String ver = MDNS.hasTxt(i, "version") ? MDNS.txt(i, "version") : String();
+    String api;
+    fillTxt(r, s, api);
 
-    if (!name.length()) name = inst;
-    if (!name.length()) name = s.host;
-    copyField(s.name, sizeof(s.name), name);
-    copyField(s.platform, sizeof(s.platform), plat);
-    copyField(s.version, sizeof(s.version), ver);
+    // The name: the TXT "name" when the server publishes it, else the instance name.
+    if (!s.name[0]) copyField(s.name, sizeof(s.name), instanceLabel(r->instance_name));
+    if (!s.name[0]) copyField(s.name, sizeof(s.name), s.host);
 
     // The base URL: the TXT "api" when the server publishes a usable one, otherwise the
     // address and the port of the answer.
@@ -113,9 +169,10 @@ void runScan() {
 
     s.seenMs = millis();
     list[found++] = s;
-    Serial.printf("mdns:   [%d] '%s' %s:%u (%s%s)\n", i, s.name, s.ip, s.port, s.platform,
-                  ver.length() ? ver.c_str() : "");
+    Serial.printf("mdns:   '%s' %s:%u (%s%s)\n", s.name, s.ip, s.port, s.platform,
+                  s.version[0] ? s.version : "");
   }
+  if (results) mdns_query_results_free(results);
 
   if (!found) snprintf(error, sizeof(error), "nessun server trovato");
 

@@ -150,8 +150,13 @@ l'host: va fatto a mano o con la variabile).
 Il server può **annunciarsi sulla rete**: quando il broadcast del servizio è attivo, il
 robot lo trova da solo e non serve più scrivere l'IP a mano.
 
-1. Il server annuncia il servizio DNS-SD **`_ailocalvoiceserver._tcp`** con un record TXT
-   (`name`, `port`, `ip`, `version`, `platform`, `api`).
+1. Il server annuncia il servizio DNS-SD **`_ailocalvoice._tcp`** con un record TXT
+   (`name`, `port`, `ip`, `version`, `platform`, `api`). Il nome è corto per una regola
+   di DNS-SD: l'etichetta del tipo può essere lunga al massimo 15 byte
+   (`ailocalvoice` è 13, `ailocalvoiceserver` sarebbe 18 e ogni publisher lo
+   rifiuterebbe). Il TXT sta in **un solo record**, con una stringa `chiave=valore` per
+   chiave: è la forma standard (la stessa di NsdManager) e l'ESP-IDF ricava un item per
+   ogni stringa; un record per chiave, invece, viene troncato al primo.
 2. Nel web del robot: **Conversazione → Assistente → Auto discovery (mDNS)** → accendi
    **Scoperta automatica**.
 3. **Cerca ora** mostra subito i server trovati (nome, indirizzo, piattaforma, versione).

@@ -510,8 +510,15 @@ firmware non si blocca.
 
 L'URL del profilo è un indirizzo: se il telefono cambia IP o il PC si spegne, il link si
 spezza. Per questo il firmware sa **cercare** il server sulla rete: `src/net/Mdns.cpp`
-interroga il servizio DNS-SD `_ailocalvoiceserver._tcp` (il nome che annuncia
+interroga il servizio DNS-SD `_ailocalvoice._tcp` (il nome che annuncia
 AiLocalVoiceServer, con il record TXT `name`, `port`, `ip`, `version`, `platform`, `api`).
+
+Il nome del servizio è `_ailocalvoice._tcp` e non `_ailocalvoiceserver._tcp`: l'etichetta
+di un tipo DNS-SD può essere lunga al massimo 15 byte ("ailocalvoice" è 13,
+"ailocalvoiceserver" è 18) e ogni publisher vero (NsdManager, zeroconf, Avahi)
+rifiuta un nome più lungo. Il TXT viaggia in **un solo record** con una stringa
+"chiave=valore" per chiave (la forma standard): l'ESP-IDF ricava un item per ogni
+stringa del record, mentre un record per chiave viene troncato al primo.
 
 | Decisione | Come |
 |---|---|

@@ -269,7 +269,7 @@ riga scrive `{"activeId":...}` e ricarica; la riga attiva non ha il pulsante.
 ### 5.7.1 La scoperta automatica (mDNS)
 
 Il pannello **Auto discovery (mDNS)** della pagina Assistente accende la ricerca dei server
-che annunciano il servizio DNS-SD `_ailocalvoiceserver._tcp` (AiLocalVoiceServer su PC o
+che annunciano il servizio DNS-SD `_ailocalvoice._tcp` (AiLocalVoiceServer su PC o
 Android). Con l'interruttore acceso:
 
 - i **profili configurati** hanno la precedenza: se sono attivi e rispondono, il robot li

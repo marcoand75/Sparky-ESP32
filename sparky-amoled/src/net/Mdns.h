@@ -1,9 +1,22 @@
 // The mDNS client: finds the AiLocalVoiceServer (the desktop .NET app or the Android
 // app) on the same Wi-Fi network without a hard-coded IP.
 //
-// The server announces the DNS-SD service _ailocalvoiceserver._tcp with a TXT record
+// The server announces the DNS-SD service _ailocalvoice._tcp with a TXT record
 // (name, port, ip, version, platform, api). The firmware browses that service with the
 // mDNS support already in the Arduino core (ESPmDNS.h): no extra library.
+//
+// The label of the service type must be at most 15 bytes (the DNS-SD rule): the
+// publisher registers "_ailocalvoice._tcp", not "_ailocalvoiceserver._tcp" (18 bytes,
+// refused by every real publisher).
+//
+// THE TXT RECORD
+// The TXT travels in ONE record whose rdata is the sequence of the length-prefixed
+// strings "name=...", "port=...", "ip=...", "version=...", "platform=...", "api=..."
+// (one string per key, the standard DNS shape: it is what NsdManager and zeroconf
+// send). The ESP-IDF parses every string of the record into its own item, so all the
+// keys arrive; one record PER key does not work, the first answer wins and the rest
+// are dropped. The IP and the port also come from the A and SRV records: the TXT "api"
+// is the base URL and it wins when the server announces one.
 //
 // WHY A TASK OF ITS OWN
 // MDNS.queryService() blocks for up to 3 s (it waits for the answers of the network):

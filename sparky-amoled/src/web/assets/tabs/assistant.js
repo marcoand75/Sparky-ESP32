@@ -105,7 +105,7 @@ export default App.register({
             </div>
           </div>
           <div class="list" id="asDiscovered"><p class="muted">nessuna ricerca fatta</p></div>
-          <p class="small muted" style="margin:12px 0 0">Il robot cerca ogni 30 secondi i server che annunciano <code>_ailocalvoiceserver._tcp</code> (AiLocalVoiceServer su PC o Android). Se un profilo salvato è attivo e risponde, resta quello: altrimenti subentra il server scoperto, per la chat, la voce, la trascrizione e la chat vocale.</p>
+          <p class="small muted" style="margin:12px 0 0">Il robot cerca ogni 30 secondi i server che annunciano <code>_ailocalvoice._tcp</code> (AiLocalVoiceServer su PC o Android). Se un profilo salvato è attivo e risponde, resta quello: altrimenti subentra il server scoperto, per la chat, la voce, la trascrizione e la chat vocale.</p>
           <div class="msg" id="asDiscoveryMsg"></div>
         </div>
       </section>
