@@ -1,5 +1,10 @@
 # Sparky-ESP32 — the desktop robot
 
+[![CI](https://github.com/marcoand75/Sparky-ESP32/actions/workflows/pages.yml/badge.svg)](https://github.com/marcoand75/Sparky-ESP32/actions/workflows/pages.yml)
+[![Release](https://img.shields.io/github/v/release/marcoand75/Sparky-ESP32?label=release)](https://github.com/marcoand75/Sparky-ESP32/releases/latest)
+[![License](https://img.shields.io/github/license/marcoand75/Sparky-ESP32)](https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE)
+[![ESP32-S3](https://img.shields.io/badge/ESP32--S3-512BD4)](https://www.espressif.com/en/products/socs/esp32-s3)
+
 A small desktop companion built on an **ESP32-S3** with a round AMOLED touch screen: it has a
 face that changes expression, a voice assistant, a push-to-talk, music from the SD, a photo
 gallery, RSS news, a BLE scanner and a full web interface served by the robot itself.
@@ -8,7 +13,7 @@ Everything runs on the device: the firmware is the product, the web page is just
 control. No cloud is required (the assistant can use a local OpenAI-compatible server or
 Gemini).
 
-**Versione italiana: [README.md](README.md)**
+> **Italian version:** [`README.md`](README.md) · **Website:** [marcoand75.github.io/Sparky-ESP32](https://marcoand75.github.io/Sparky-ESP32/) · **Docs:** [`docs/`](docs/) · **Firmware and checksums:** [release v1.1.0](https://github.com/marcoand75/Sparky-ESP32/releases/tag/v1.1.0)
 
 <p align="center">
   <img src="site/img/device-face.png" alt="The robot face on the AMOLED display" width="300">
