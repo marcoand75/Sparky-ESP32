@@ -295,8 +295,8 @@ struct DeviceGeom {
 };
 static DeviceGeom dev;
 
-// how long the mouse stays on a button for the long press (same rule as the firmware)
-static const float SIDE_LONG_S = 1.0f;
+// how long the mouse stays on a button for the long press (matches LAUNCHER_LONG_MS = 500 ms)
+static const float SIDE_LONG_S = 0.5f;
 
 struct SidePress { bool down = false; float hold = 0.0f; };
 static SidePress gBootPress, gPwrPress;
@@ -328,16 +328,16 @@ static void layoutDevice(int viewW, int viewH) {
   dev.usb = {edge - 3.0f, by + S * 0.5f - nubH * 0.55f, nubW * 0.85f, nubH * 1.1f};
 }
 
-// press = short, keep the mouse down = long (the firmware counts 1 s, same here)
+// press & release < 0.5s = short, keep mouse down >= 0.5s = long (matches hardware)
 static void deviceInput(float dt) {
   auto press = [&](Rectangle z, bool boot, SidePress &st) {
     if (hit(z) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
       st.down = true;
       st.hold = 0.0f;
-      sensors.injectSide(boot, false);
     }
     if (!st.down) return;
     if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+      if (st.hold < SIDE_LONG_S) sensors.injectSide(boot, false);
       st.down = false;
       st.hold = 0.0f;
       return;
