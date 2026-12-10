@@ -1322,11 +1322,18 @@ static void pushFrame(Canvas &c, bool chrome = true, const BatteryState *b = nul
 // glyph shows: the song is on (mode 1) or the slideshow is running (mode 2).
 static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, int mode = 0, bool playing = false) {
   if (!visible) return;
-  // A square icon centred in each third of the width; the touch area is the whole
-  // third (see Touch::hitButton), the drawing is only the icon.
+  // Modern dock bar at the bottom: three wide pill buttons matching the three touch
+  // thirds (Touch::hitButton), so the visual target matches the actual tap zone.
+  const float barTop = Canvas::fromPxY((float)(LCD_HEIGHT - BTN_BAR_HEIGHT));
+  const float barH = Canvas::fromPxY((float)LCD_HEIGHT) - barTop;
+  c.fillRect(0.0f, barTop, UiTheme::W, barH, Paint(UiTheme::SURFACE, 0.96f));
+  c.fillRect(0.0f, barTop, UiTheme::W, 0.45f, Paint(UiTheme::LINE, 0.85f));
+
   const float half = BTN_ICON / (2.0f * FU_PX);
-  const float d = half * 0.55f;      // glyph size
-  const float rad = half * 0.24f;    // corner radius
+  const float pillW = 35.0f;
+  const float pillH = 15.6f;
+  const float d = half * 0.52f;      // glyph size
+  const float rad = 4.2f;            // pill corner radius
 
   struct Btn {
     int16_t px;
@@ -1338,10 +1345,12 @@ static void drawTouchButtons(Canvas &c, TouchButton hot, bool visible, int mode 
     float x = Canvas::fromPxX(btns[i].px);
     float y = Canvas::fromPxY(BTN_Y);
     bool on = (hot == btns[i].id);
-    Rgb ink = on ? INK_CYAN : INK_WHITE;
+    Rgb ink = on ? UiTheme::ACCENT : UiTheme::TEXT;
 
-    c.fillRoundRect(x - half, y - half, half * 2.0f, half * 2.0f, rad, Paint(on ? 0x123448 : 0x101722, 0.92f));
-    c.roundRect(x - half, y - half, half * 2.0f, half * 2.0f, rad, half * 0.11f, Paint(ink, on ? 1.0f : 0.55f));
+    c.fillRoundRect(x - pillW * 0.5f, y - pillH * 0.5f, pillW, pillH, rad,
+                    Paint(on ? UiTheme::ROW_SEL : UiTheme::ROW, 0.95f));
+    c.roundRect(x - pillW * 0.5f, y - pillH * 0.5f, pillW, pillH, rad, 0.55f,
+                Paint(on ? UiTheme::ACCENT : UiTheme::LINE, on ? 0.95f : 0.65f));
 
     if (mode == 1) {
       // Transport: |<   play/pause   >|

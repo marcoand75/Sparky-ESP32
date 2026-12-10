@@ -42,7 +42,7 @@ void drawBattery(Canvas &c, const BatteryState &b, float x, float cy) {
   // Dimmer than the percentage: it is a hint ("~"), the charge is the number that counts.
   int eta = batteryEtaMin(b);
   if (eta > 0) {
-    char e[8];
+    char e[12];
     if (eta >= 60) snprintf(e, sizeof(e), "%uh%02u", (unsigned)(eta / 60), (unsigned)(eta % 60));
     else snprintf(e, sizeof(e), "%um", (unsigned)eta);
     c.textDot(tx + 1.6f, cy - 2.45f, e, 2, Paint(ink, a * 0.72f));

@@ -54,18 +54,13 @@ void beginPage(Canvas &c) {
 void header(Canvas &c, const char *title, const char *right) {
   const float y = UiTheme::TOP;
   c.fillRect(0.0f, y, UiTheme::W, UiTheme::HEADER_H, Paint(UiTheme::SURFACE));
-  c.fillRect(0.0f, y + UiTheme::HEADER_H - 0.7f, UiTheme::W, 0.7f, Paint(UiTheme::ACCENT, 0.85f));
-  // Accent tab on the left: the visual "you are here" mark of every page.
-  c.fillRoundRect(UiTheme::MARGIN, y + 4.0f, 2.0f, UiTheme::HEADER_H - 8.0f, 1.0f, Paint(UiTheme::ACCENT));
+  c.fillRect(0.0f, y + UiTheme::HEADER_H - 0.5f, UiTheme::W, 0.5f, Paint(UiTheme::LINE));
+  // Accent pill on the left: the visual "you are here" mark of every page.
+  c.fillRoundRect(UiTheme::MARGIN, y + 3.5f, 2.2f, UiTheme::HEADER_H - 7.0f, 1.1f, Paint(UiTheme::ACCENT));
 
-  // The type scale is 2.875 px per dot: TEXT_MD is 20 px tall (17 px per character), so
-  // "IMPOSTAZIONI" is already 207 px of the 368 available. TEXT_LG (40 px tall, 34 px per
-  // character) is for a two-character word, not for a title: at TEXT_LG the long titles
-  // ran off the glass. The title stays at TEXT_MD, and the size comes from the page
-  // (the cover, the rows), not from the font.
   const float th = Canvas::textHeight(UiTheme::TEXT_MD);
   const float ty = y + (UiTheme::HEADER_H - th) * 0.5f;
-  const float titleX = UiTheme::MARGIN + 17.0f;
+  const float titleX = UiTheme::MARGIN + 15.0f;
   const char *drawTitle = title;
   char titleFit[48];
   if (right && right[0]) {
@@ -73,10 +68,9 @@ void header(Canvas &c, const char *title, const char *right) {
     // the page (pushFrame), so anything here would be hidden behind it.
     float w = Canvas::textWidth(right, UiTheme::TEXT_MD);
     float rx = UiTheme::W - UiTheme::MARGIN - UiTheme::STATUS_RESERVE - w;
-    c.text(rx, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
-    // Long titles used to run under the counter ("INFORMAZIONI" is 65 FU and the
-    // counter starts at 86). The title gives way, never the counter.
-    float titleMax = rx - 2.0f - titleX;
+    c.fillRoundRect(rx - 2.5f, ty - 1.5f, w + 5.0f, th + 3.0f, 2.5f, Paint(UiTheme::ROW, 0.9f));
+    c.text(rx, ty, right, UiTheme::TEXT_MD, Paint(UiTheme::ACCENT, 0.9f));
+    float titleMax = rx - 4.0f - titleX;
     if (Canvas::textWidth(title, UiTheme::TEXT_MD) > titleMax) {
       snprintf(titleFit, sizeof(titleFit), "%s", title);
       fitTail(titleFit, sizeof(titleFit), titleMax, UiTheme::TEXT_MD);
@@ -255,8 +249,10 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
 // ---------------------------------------------------------------------------------
 static void rowBase(Canvas &c, float x, float y, float w, float h, bool selected, float alpha) {
   c.fillRoundRect(x, y, w, h, UiTheme::ROW_R, Paint(selected ? UiTheme::ROW_SEL : UiTheme::ROW, alpha));
+  c.roundRect(x, y, w, h, UiTheme::ROW_R, 0.45f,
+              Paint(selected ? UiTheme::ACCENT : UiTheme::LINE, alpha * (selected ? 0.55f : 0.45f)));
   if (selected) {
-    c.fillRoundRect(x + 0.6f, y + 2.0f, 1.5f, h - 4.0f, 0.75f, Paint(UiTheme::ACCENT, alpha));
+    c.fillRoundRect(x + 1.0f, y + 2.4f, 1.6f, h - 4.8f, 0.8f, Paint(UiTheme::ACCENT, alpha));
   }
 }
 

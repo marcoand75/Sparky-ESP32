@@ -15,17 +15,17 @@
 namespace UiTheme {
 
 // ---- colour ------------------------------------------------------------------------
-constexpr Rgb BG = 0x0B0F18;       // page background
-constexpr Rgb SURFACE = 0x141B2B;  // header band
-constexpr Rgb ROW = 0x1B2334;      // list row at rest
-constexpr Rgb ROW_SEL = 0x24506B;  // list row under the cursor / the finger
-constexpr Rgb LINE = 0x27324A;     // separators
+constexpr Rgb BG = 0x06080E;       // deep AMOLED background
+constexpr Rgb SURFACE = 0x101726;  // header / dock surface
+constexpr Rgb ROW = 0x151E30;      // list card at rest
+constexpr Rgb ROW_SEL = 0x1B3B56;  // list card under the cursor / finger
+constexpr Rgb LINE = 0x26344E;     // subtle borders & separators
 constexpr Rgb TEXT = 0xFFFFFF;
-constexpr Rgb MUTED = 0x8A93A6;
-constexpr Rgb ACCENT = 0x35E0FF;
-constexpr Rgb OK = 0x50FFBE;
-constexpr Rgb WARN = 0xFFB020;
-constexpr Rgb ERR = 0xFF4030;
+constexpr Rgb MUTED = 0x8E9BB0;
+constexpr Rgb ACCENT = 0x38E2FF;
+constexpr Rgb OK = 0x4ADE80;
+constexpr Rgb WARN = 0xFBBF24;
+constexpr Rgb ERR = 0xF87171;
 
 // ---- page geometry (face units) -----------------------------------------------------
 // BOTTOM is where the on-glass button bar starts (BTN_Y 100.5 - BTN_BAR_HEIGHT/2 10.6 =
@@ -54,7 +54,7 @@ constexpr float BADGE_W = 13.0f;
 constexpr float ROW_H = 15.5f;
 constexpr float ROW_H_LG = 19.0f;
 constexpr float ROW_GAP = 1.5f;
-constexpr float ROW_R = 3.0f;
+constexpr float ROW_R = 4.0f;
 
 // ---- type scale ---------------------------------------------------------------------
 constexpr int TEXT_XL = 3;  // clock, big numbers
