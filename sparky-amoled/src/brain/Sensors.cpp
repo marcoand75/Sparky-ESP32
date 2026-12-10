@@ -24,7 +24,6 @@ void Sensors::begin() {
   imu.begin();
   rtc.begin();
   touch.begin();
-  battery.begin();
 
   // One PMU read at boot: if the fuel gauge answers we see it in the log, if it
   // does not the battery simply stays 'none' (no hang, no retry storm).
@@ -169,11 +168,12 @@ void Sensors::update(uint32_t nowMs) {
 
     state_.strokeLength = strokeLen_;
 
-    if (held >= HOLD_MS) {
+    const float dist2 = dx * dx + dy * dy;
+    if (held >= HOLD_MS && dist2 <= limit * limit) {
       state_.gesture = G_HOLD;
       state_.gestureX = touchStartX_;
       state_.gestureY = touchStartY_;
-    } else if (dx * dx + dy * dy > limit * limit) {
+    } else if (dist2 > limit * limit) {
       // Distinguish vertical swipes from generic strokes for menu scrolling.
       // Vertical displacement threshold: 20 face units (~58 px).
       // Horizontal must be smaller than vertical so pure up/down scrolls are

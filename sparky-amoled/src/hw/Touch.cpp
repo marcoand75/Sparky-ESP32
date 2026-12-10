@@ -218,10 +218,11 @@ TouchPoint Touch::read() {
 
   // A single report cannot teleport across the glass while the finger is down: a stray
   // (0, y) sample would land in the LEFT third and fire the wrong key. Ignore it and
-  // keep the last point.
+  // keep the last point. 160 px allows fast swipes even at 15 fps (eco mode) while
+  // still rejecting cross-screen glitches.
   if (last_.down) {
     int32_t dx = (int32_t)p.x - last_.x, dy = (int32_t)p.y - last_.y;
-    if (dx * dx + dy * dy > 90 * 90) {
+    if (dx * dx + dy * dy > 160 * 160) {
       p.x = last_.x;
       p.y = last_.y;
     }

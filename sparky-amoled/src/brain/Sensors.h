@@ -20,8 +20,8 @@ enum Gesture : uint8_t {
   G_TAP,        // short press, no movement
   G_HOLD,       // long press, no movement
   G_STROKE,     // movement while pressed (generic)
-  G_SWIPE_DOWN, // net upward finger travel > 20 FU  → scroll down in menus
-  G_SWIPE_UP,   // net downward finger travel > 20 FU → scroll up in menus
+  G_SWIPE_DOWN, // net downward finger travel > 20 FU -> scroll up in menus
+  G_SWIPE_UP,   // net upward finger travel > 20 FU   -> scroll down in menus
 };
 
 // One consolidated sensor snapshot for the Brain.
