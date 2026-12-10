@@ -68,10 +68,11 @@ int Launcher::rowAt(float x, float y) const {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H_LG + UiTheme::ROW_GAP;
   const int rows = visibleCount();
-  for (int k = 0; k < rows; k++) {
+  for (int k = 0; scroll_ + k < rows; k++) {
     // k is the row on the glass, the cursor counts from the first app: after a scroll
     // the two differ, and a tap used to select (and open) the wrong entry.
     float y0 = top + k * pitch;
+    if (y0 + UiTheme::ROW_H_LG > UiTheme::LIST_BOTTOM) break;
     if (y >= y0 && y < y0 + UiTheme::ROW_H_LG) return scroll_ + k;
   }
   return -1;
@@ -126,10 +127,11 @@ void Launcher::draw(Canvas &c, uint32_t nowMs) {
   int total = 0;
   const App *apps = AppRegistry::all(total);
   int visible = visibleCount();
-  if (drawn_ && dCursor_ == cursor_ && dCount_ == visible) return;
+  if (drawn_ && dCursor_ == cursor_ && dCount_ == visible && dHot_ == hot_) return;
   drawn_ = true;
   dCursor_ = cursor_;
   dCount_ = visible;
+  dHot_ = hot_;
   UiKit::beginPage(c);
 
   char counter[12];
@@ -149,7 +151,7 @@ void Launcher::draw(Canvas &c, uint32_t nowMs) {
     if (row < 0) continue;
     float y = top + row * pitch;
     if (y > UiTheme::LIST_BOTTOM - UiTheme::ROW_H_LG) break;
-    bool selected = (seen == cursor_);
+    bool selected = (seen == cursor_ || seen == hot_);
     // The row is 19 FU (55 px) and the name is 20 px: the icon is what carries the
     // identity, so it gets the room the text does not need.
     UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, appTitle(apps[i].id), nullptr, selected, apps[i].icon,

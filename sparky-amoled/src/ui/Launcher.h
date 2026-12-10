@@ -52,7 +52,7 @@ class Launcher {
   int hot_ = -1;
   uint32_t openedAt_ = 0;
   bool drawn_ = false;
-  int dCursor_ = -1, dCount_ = -1;
+  int dCursor_ = -1, dCount_ = -1, dHot_ = -1;
   uint32_t lastSwipeMs_ = 0;
 };
 

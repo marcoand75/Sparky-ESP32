@@ -154,8 +154,9 @@ int BleScanner::rowAt(float x, float y) const {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
   const int rows = visibleCount();
-  for (int k = 0; k < rows; k++) {
+  for (int k = 0; scroll_ + k < rows; k++) {
     float y0 = top + k * pitch;
+    if (y0 + UiTheme::ROW_H > UiTheme::LIST_BOTTOM) break;
     if (y >= y0 && y < y0 + UiTheme::ROW_H) return scroll_ + k;
   }
   return -1;

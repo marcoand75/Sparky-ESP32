@@ -76,6 +76,7 @@ class NewsScreen {
   char err_[40] = {0};
   uint32_t lastFetchMs_ = 0;
   uint32_t fetchedAt_ = 0;
+  uint32_t lastSwipeMs_ = 0;
   int dCount_ = -1;
   int dCursor_ = -1;
   bool dLoading_ = false;

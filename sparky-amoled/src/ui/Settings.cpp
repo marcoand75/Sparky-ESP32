@@ -154,6 +154,7 @@ int SettingsScreen::rowAt(float x, float y) const {
   // to land on a row that was no longer on the glass once the page had scrolled.
   for (int i = scroll_; i < kRowCount; i++) {
     float y0 = kTop + (i - scroll_) * kPitch;
+    if (y0 + UiTheme::ROW_H > UiTheme::LIST_BOTTOM) break;
     if (y >= y0 && y < y0 + UiTheme::ROW_H) return i;
   }
   return -1;

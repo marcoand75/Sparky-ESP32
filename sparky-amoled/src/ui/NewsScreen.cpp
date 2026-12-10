@@ -527,6 +527,7 @@ int NewsScreen::rowAt(float y) const {
   const float top = -12.0f, pitch = 17.2f;
   for (int k = 0; k < pageRows(); k++) {
     float y0 = top + k * pitch;
+    if (y0 + 15.0f > UiTheme::LIST_BOTTOM) break;
     if (y >= y0 && y < y0 + 15.0f) return scroll_ + k;
   }
   return -1;
@@ -545,10 +546,11 @@ void NewsScreen::update(const SensorState &s, uint32_t nowMs) {
     }
     unlockState();
     if (!valid && s.gestureY > -26.0f) requestRefresh();
-  } else if (s.gesture == G_SWIPE_UP) {
-    move(1);
-  } else if (s.gesture == G_SWIPE_DOWN) {
-    move(-1);
+  } else if (s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN) {
+    if ((uint32_t)(nowMs - lastSwipeMs_) >= UiTheme::SWIPE_COOLDOWN_MS) {
+      lastSwipeMs_ = nowMs;
+      move(s.gesture == G_SWIPE_UP ? 1 : -1);
+    }
   }
   // The timer: refresh while the page is open, if the network is there.
   lockState();

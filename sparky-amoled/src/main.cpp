@@ -2132,6 +2132,15 @@ void loop() {
   }
 
   uint32_t now = millis();
+  // Poll the web server at WEB_POLL_MS (10 ms) even between display frames (33-66 ms),
+  // so browser asset/API bursts do not stall behind the frame rate.
+  static uint32_t lastWebMs = 0;
+  if ((uint32_t)(now - lastWebMs) >= WEB_POLL_MS) {
+    lastWebMs = now;
+    uint32_t _pw = micros();
+    WebService::poll(&sensors, now);
+    Perf::add(Perf::S_WEB, micros() - _pw);
+  }
   if ((int32_t)(now - nextFrame) < 0) return;
   static uint32_t lastFrameUs = 0;
   uint32_t frameUs = micros();
@@ -2141,18 +2150,6 @@ void loop() {
   // pushes also halve the SPI traffic and the CPU time of the animation.
   nextFrame += settings.eco ? (FRAME_MS * 2) : FRAME_MS;
   if ((int32_t)(now - nextFrame) > 200) nextFrame = now;  // fell behind, resync
-
-  // The web server has the lowest priority: it used to be polled on every loop
-  // turn (thousands of times per second), taking the CPU away from the glass and
-  // the decoder while a song was playing. Now it is served once per frame, and at
-  // most every WEB_POLL_MS, so the device always goes first.
-  static uint32_t lastWebMs = 0;
-  if ((uint32_t)(now - lastWebMs) >= WEB_POLL_MS) {
-    lastWebMs = now;
-    uint32_t _pw = micros();
-    WebService::poll(&sensors, now);
-    Perf::add(Perf::S_WEB, micros() - _pw);
-  }
 
   uint32_t _ps = micros();
   sensors.update(now);
@@ -2474,8 +2471,10 @@ void loop() {
     gbcPwrHomePressStart = gPwrBtn.pressStart;
   if (!gPwrBtn.active) gbcPwrHomePressStart = 0;
 
-  bool backHome = gbcAppActive ? (bootGbcHome || pwrGbcHome) : (bootLong || pwrLong);
+  const bool touchHoldHome = (!gbcAppActive && app && s.gesture == G_HOLD);
+  bool backHome = gbcAppActive ? (bootGbcHome || pwrGbcHome) : (bootLong || pwrLong || touchHoldHome);
   if (backHome) {
+    if (touchHoldHome) s.gesture = G_NONE;  // consumed uniformly by the shell
     // The app sees BACK first: a page with a sub-state of its own may want to consume
     // it. The standard applies to the apps that let it through.
     bool consumed = app && app->onKey && app->onKey(KEY_BACK);

@@ -108,6 +108,7 @@ int StreamScreen::rowAt(float y) {
   if (!streams_) return -1;
   for (int i = scroll_; i < streams_->streamCount; i++) {
     float y0 = kTop + (i - scroll_) * kPitch;
+    if (y0 + kRowH > UiTheme::LIST_BOTTOM) break;
     if (y >= y0 && y < y0 + kRowH) return i;
   }
   return -1;
@@ -139,19 +140,19 @@ void StreamScreen::update(const SensorState &s, uint32_t nowMs) {
     }
     return;
   }
-  // A tap OR a short stroke on a row opens the camera: on a real touchscreen a
-  // "tap" often drifts a few pixels and is classified G_STROKE, not G_TAP.
-  if (s.gesture == G_TAP || s.gesture == G_STROKE) {
+  // Tap on a row opens the camera; swipes scroll the list.
+  if (s.gesture == G_TAP) {
     int r = rowAt(s.gestureY);
     if (r >= 0) {
       cursor_ = r;
       play();  // same as KEY_OK on the centre button
       drawn_ = false;
     }
-  }
-  // A swipe up/down scrolls the selection (like the side buttons).
-  else if (s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN) {
-    move(s.gesture == G_SWIPE_UP ? 1 : -1);
+  } else if (s.gesture == G_SWIPE_UP || s.gesture == G_SWIPE_DOWN) {
+    if ((uint32_t)(nowMs - lastSwipeMs_) >= UiTheme::SWIPE_COOLDOWN_MS) {
+      lastSwipeMs_ = nowMs;
+      move(s.gesture == G_SWIPE_UP ? 1 : -1);
+    }
   }
 }
 
@@ -191,11 +192,6 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
   char right[12];
   snprintf(right, sizeof(right), "%d", n);
   UiKit::header(c, "CAMERA", right);
-  if (dErr_) {
-    char msg[32];
-    snprintf(msg, sizeof(msg), "%s", dStatus_[0] ? dStatus_ : "non parte");
-    c.text(UiTheme::MARGIN, -22.0f, msg, UiTheme::TEXT_MD, Paint(UiTheme::ERR));
-  }
   if (!n) {
     c.textCentered(UiTheme::W * 0.5f, 10.0f, "nessuno stream", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
     c.textCentered(UiTheme::W * 0.5f, 22.0f, "in /streams.json", UiTheme::TEXT_MD, Paint(UiTheme::MUTED));
@@ -206,6 +202,7 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
     if (scroll_ < 0) scroll_ = 0;
     for (int i = scroll_; i < n && i < scroll_ + 6; i++) {
       float y = kTop + (i - scroll_) * kPitch;
+      if (y + kRowH > UiTheme::LIST_BOTTOM) break;
       bool sel = (i == cursor_);
       char host[40];
       hostOf(streams_->streams[i].url, host, sizeof(host));
@@ -213,5 +210,11 @@ void StreamScreen::draw(Canvas &c, uint32_t nowMs) {
                      host, sel, UiKit::ICON_NONE, UiTheme::MUTED);
     }
   }
-  UiKit::footer(c, "ok: apri");
+  if (dErr_) {
+    char msg[32];
+    snprintf(msg, sizeof(msg), "err: %s", dStatus_[0] ? dStatus_ : "non parte");
+    UiKit::footer(c, msg);
+  } else {
+    UiKit::footer(c, "tap: apri");
+  }
 }

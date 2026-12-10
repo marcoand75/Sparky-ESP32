@@ -159,7 +159,10 @@ void DiagnosticsScreen::update(const SensorState &s, uint32_t nowMs) {
   }
   if (s.gesture == G_TAP) {
     int i = rowAt(s.gestureY);
-    if (i >= 0) cursor_ = i;
+    if (i >= 0 && i != cursor_) {
+      cursor_ = i;
+      dSecond_ = -1;
+    }
   }
   // Refresh the numbers once a second: they are live values.
   if ((uint32_t)(nowMs - lastBuildMs_) >= 1000) {
@@ -172,13 +175,15 @@ void DiagnosticsScreen::move(int d) {
   if (count_ <= 0) return;
   cursor_ = (cursor_ + d + count_) % count_;
   ensureCursorVisible();
+  dSecond_ = -1;  // redraw cursor immediately instead of waiting up to 1 s
 }
 
 int DiagnosticsScreen::rowAt(float y) const {
   const float top = UiTheme::TOP + UiTheme::HEADER_H + 3.0f;
   const float pitch = UiTheme::ROW_H + UiTheme::ROW_GAP;
-  for (int i = 0; i < count_; i++) {
+  for (int i = scroll_; i < count_; i++) {
     float y0 = top + (i - scroll_) * pitch;
+    if (y0 + UiTheme::ROW_H > UiTheme::LIST_BOTTOM) break;
     if (y >= y0 && y < y0 + UiTheme::ROW_H) return i;
   }
   return -1;

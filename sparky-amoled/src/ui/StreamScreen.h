@@ -41,6 +41,7 @@ class StreamScreen {
   int scroll_ = 0;  // first visible row (for lists with more than 6 streams)
   uint32_t dFrames_ = 0;
   uint32_t playAt_ = 0;
+  uint32_t lastSwipeMs_ = 0;
   bool dErr_ = false;
   char dStatus_[24] = {0};
 };
