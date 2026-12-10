@@ -1978,7 +1978,7 @@ void setup() {
   Perf::begin();
   nextFrame = millis();
   screenMgr.begin();  // the power timers start from the end of the boot
-  Serial.printf("heap: %u ready`n", (unsigned)ESP.getFreeHeap());
+  Serial.printf("heap: %u ready\n", (unsigned)ESP.getFreeHeap());
   Serial.println("robot ready (type 'list')");
 }
 
