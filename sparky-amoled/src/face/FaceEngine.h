@@ -93,6 +93,8 @@ class FaceEngine {
     float blend;              // 0..1 between current and next
     bool actActive;
     const char *actName;
+    float actTime;
+    float actDur;
   };
   void snapshot(Snapshot &out) const;
 

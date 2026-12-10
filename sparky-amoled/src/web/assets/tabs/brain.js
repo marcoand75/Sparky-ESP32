@@ -13,7 +13,7 @@
 // load once and stay static (no requests).
 
 import App, { icon, esc, inkCss } from '../app.js';
-import { PollGroup } from '../conn.js';
+import { PollGroup, AppConn } from '../conn.js';
 import { FaceSim, drawFrame } from '../face/face.js';
 
 const TILE_W = 104;
@@ -31,7 +31,7 @@ export default App.register({
       <section class="panel">
         <div class="panel-h"><span class="h-icon">${icon('brain')}</span><h2>Il viso</h2>
           <span class="h-actions">
-            <button class="sm" id="brLiveBtn" title="Avvia / ferma il rendering dal vivo (viso vettoriale, senza accessori)">▶ vivo</button>
+            <button class="sm" id="brLiveBtn" title="Avvia / ferma il rendering dal vivo (viso + accessori vettoriali)">▶ vivo</button>
             <button class="sm" id="brGlassBtn" title="Mostra il vetro vero: il fotogramma reale con gli accessori degli atti (tazza, glifi, ...)">▣ vetro</button>
           </span>
         </div>
@@ -48,7 +48,7 @@ export default App.register({
                 <div class="row"><span class="r-label">Atto in scena</span><span class="r-value" id="brAct">—</span></div>
                 <div class="row"><span class="r-label">Stato</span><span class="r-value small" id="brFlags">—</span></div>
               </div>
-              <p class="small muted" style="margin-top:10px"><b>vivo</b> = il viso vettoriale (occhi, bocca, decorazioni), senza gli accessori. <b>vetro</b> = il fotogramma reale del display, con gli accessori degli atti (tazza, glifi, cuffie...).</p>
+              <p class="small muted" style="margin-top:10px"><b>vivo</b> = il viso vettoriale (occhi, bocca, decorazioni e accessori degli atti). <b>vetro</b> = il fotogramma reale del display.</p>
             </div>
           </div>
         </div>
@@ -116,12 +116,14 @@ export default App.register({
     // single static redraw (e.g. the one-shot on mount, before the user enables live).
     const renderFace = (now) => {
       if (!live) return;
-      const t = (live.time || 0) + (now ? (now - liveAt) / 1000 : 0);
+      const dt = now ? (now - liveAt) / 1000 : 0;
+      const t = (live.time || 0) + dt;
+      const tAct = (live.actTime || 0) + dt;
       faceCtx.setTransform(1, 0, 0, 1, 0, 0);
       faceCtx.clearRect(0, 0, face.width, face.height);
       faceCtx.fillStyle = '#000';
       faceCtx.fillRect(0, 0, face.width, face.height);
-      drawFrame(faceCtx, Object.assign({}, live, { time: t }), { scale: face.width / 368 });
+      drawFrame(faceCtx, Object.assign({}, live, { time: t, actTime: tAct }), { scale: face.width / 368 });
     };
 
     // The live loop: redraw the face every animation frame while live is on.
@@ -526,7 +528,7 @@ export default App.register({
       liveRunning = mode === 'face';
       if (btn) {
         btn.textContent = mode === 'face' ? '⏸ vivo' : '▶ vivo';
-        btn.title = mode === 'face' ? 'Ferma il viso vettoriale' : 'Avvia il viso vettoriale (senza accessori)';
+        btn.title = mode === 'face' ? 'Ferma il viso vettoriale' : 'Avvia il viso vettoriale (con accessori)';
         btn.classList.toggle('on', mode === 'face');
       }
       if (btnGlass) {

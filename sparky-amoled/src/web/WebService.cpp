@@ -5313,6 +5313,11 @@ static void handleApiFaceLive() {
   doc["moving"] = s.moving;
   doc["blend"] = s.blend;
   doc["act"] = String(s.actName ? s.actName : "");
+  doc["actTime"] = s.actTime;
+  doc["actDur"] = s.actDur;
+  if (s.actActive && s.actName && !strcmp(s.actName, "Say")) {
+    doc["actText"] = Acts::text();
+  }
   doc["mouthX"] = s.mouthX;
   doc["mouthY"] = s.mouthY;
   JsonObject mo = doc["mouth"].to<JsonObject>();

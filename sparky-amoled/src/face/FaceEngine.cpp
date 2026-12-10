@@ -575,6 +575,8 @@ void FaceEngine::snapshot(Snapshot &out) const {
   out.blend = blend_;
   out.actActive = act_ != nullptr;
   out.actName = act_ ? act_->name : "";
+  out.actTime = act_ ? actFrame_.t : 0.0f;
+  out.actDur = act_ ? actDur_ : 0.0f;
 }
 
 void FaceEngine::render(Canvas &c) {
