@@ -60,7 +60,7 @@ void header(Canvas &c, const char *title, const char *right) {
 
   const float th = Canvas::textHeight(UiTheme::TEXT_MD);
   const float ty = y + (UiTheme::HEADER_H - th) * 0.5f;
-  const float titleX = UiTheme::MARGIN + 15.0f;
+  const float titleX = UiTheme::MARGIN + 6.0f;
   const char *drawTitle = title;
   char titleFit[48];
   if (right && right[0]) {
