@@ -604,13 +604,25 @@ static void finalizeUpload(String name) {
 // browser caches nothing (the page changes with the firmware) and the server does not
 // have to hold 100 KB in one piece.
 
+static bool etagMatches() {
+  if (!server || !server->hasHeader("If-None-Match")) return false;
+  const String &inm = server->header("If-None-Match");
+  return inm == "\"" BUILD_VERSION "\"" || inm == BUILD_VERSION;
+}
+
 static void sendAsset(const WebAssets::Asset &a) {
   if (!server) return;
   server->client().setNoDelay(true);
-  server->sendHeader("Cache-Control", "no-store");
+  server->sendHeader("ETag", "\"" BUILD_VERSION "\"");
+  server->sendHeader("Cache-Control", "no-cache");
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->sendHeader("Connection", "close");  // one socket per request, no keep-alive
-  server->send_P(200, a.type, a.body);
+  if (etagMatches()) {
+    server->send(304, a.type, "");
+    return;
+  }
+  if (a.gzip) server->sendHeader("Content-Encoding", "gzip");
+  server->send_P(200, a.type, (const char *)a.body, a.len);
 }
 
 static void handleRoot() {
@@ -645,9 +657,30 @@ static void handleControlPage() {
 static void handleChartJs() {
   if (!server) return;
   server->client().setNoDelay(true);
+  server->sendHeader("ETag", "\"" BUILD_VERSION "\"");
+  server->sendHeader("Cache-Control", "public, max-age=86400");
   server->sendHeader("Access-Control-Allow-Origin", "*");
   server->sendHeader("Connection", "close");
-  server->send_P(200, "text/javascript", kChartJs);
+  if (etagMatches()) {
+    server->send(304, "text/javascript", "");
+    return;
+  }
+  server->send_P(200, "text/javascript", kChartJs, sizeof(kChartJs) - 1);
+}
+
+static void handleNotFound() {
+  if (!server) return;
+  const String &u = server->uri();
+  if (u.startsWith("/api/")) {
+    sendJson(404, "{\"ok\":false,\"error\":\"not found\"}");
+    return;
+  }
+  if (u == "/favicon.ico") {
+    server->sendHeader("Connection", "close");
+    server->send(204, "text/plain", "");
+    return;
+  }
+  handleRoot();
 }
 
 // The performance report, without the serial: the serial is the only way to see it today,
@@ -5734,6 +5767,8 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   // others wait in the backlog, they are not refused). 'Connection: close' keeps the
   // sockets from staying idle between one request and the next.
   server = new WebServer(80);
+  static const char *kCollectHeaders[] = {"If-None-Match"};
+  server->collectHeaders(kCollectHeaders, 1);
   Spectrum::begin();  // the player's spectrogram has to be zero before the first song
 
   // The TTS and the chat tasks are NOT created here: they would hold 44 KB of
@@ -5875,7 +5910,7 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
   server->on("/api/reboot", HTTP_POST, handleApiReboot);
   server->on("/api/diag", handleAudioDiag);
   server->on("/api/audio", HTTP_POST, handleAudioUploadDone, handleAudioUpload);
-  server->onNotFound(handleRoot);
+  server->onNotFound(handleNotFound);
   server->begin();
 
   Serial.printf("web: ready at http://%s/\n", WiFi.localIP().toString().c_str());
@@ -5887,7 +5922,13 @@ void WebService::poll(Sensors *sensors, uint32_t nowMs) {
   // the only owner of the handles, so a request arriving exactly while a task is
   // going away cannot find a stale handle and lose the work.
   reapIdleTasks(nowMs);
-  if (server) server->handleClient();
+  if (server) {
+    const uint32_t t0 = millis();
+    for (int i = 0; i < 3; i++) {
+      server->handleClient();
+      if ((uint32_t)(millis() - t0) >= 6) break;
+    }
+  }
 }
 
 void WebService::pollPlayback(Player &player) {

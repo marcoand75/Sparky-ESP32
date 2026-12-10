@@ -10,6 +10,7 @@ Import("env")
 import os
 import subprocess
 import hashlib
+import gzip
 
 def get_git_version():
     """Short commit hash (stable while you edit; no -dirty marker)."""
@@ -110,33 +111,35 @@ def build_webassets():
     out.append("// The web page of the robot: the shell, the design system and one file per tab.\n\n")
     out.append("namespace WebAssets {\n\n")
     out.append("struct Asset {\n"
-               "  const char *path;  // the route it is served on\n"
-               "  const char *type;  // the content type\n"
-               "  const char *body;  // the file, in PROGMEM\n"
+               "  const char *path;     // the route it is served on\n"
+               "  const char *type;     // the content type\n"
+               "  const uint8_t *body;  // the gzipped file, in PROGMEM\n"
+               "  size_t len;           // byte length of body\n"
+               "  bool gzip;            // true when Content-Encoding: gzip applies\n"
                "};\n\n")
 
     names = {}
+    lengths = {}
     for rel, full in assets:
-        with open(full, "r", encoding="utf-8") as f:
-            body = f.read()
+        with open(full, "rb") as f:
+            raw = f.read()
+        gz = gzip.compress(raw, compresslevel=9, mtime=0)
         var = "k" + "".join(c.upper() if c.isalnum() else "_" for c in rel)
-        # The raw string needs a terminator that cannot show up inside the file.
-        delim = "WEBRAW_" + hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
-        if (")" + delim + '"') in body:
-            raise RuntimeError(f"the asset {rel} contains the raw string terminator")
-        out.append(f'static const char {var}[] PROGMEM = R"{delim}({body}){delim}";\n\n')
+        hex_bytes = ", ".join(f"0x{b:02x}" for b in gz)
+        out.append(f"static const uint8_t {var}[] PROGMEM = {{{hex_bytes}}};\n\n")
         names[rel] = var
+        lengths[rel] = len(gz)
 
     out.append("static const Asset kAssets[] = {\n")
     for rel, _ in assets:
         ext = os.path.splitext(rel)[1].lower()
         mime = MIME.get(ext, "application/octet-stream")
-        out.append(f'  {{"/app/{rel}", "{mime}", {names[rel]}}},\n')
+        out.append(f'  {{"/app/{rel}", "{mime}", {names[rel]}, {lengths[rel]}, true}},\n')
     out.append("};\n")
     out.append(f"static const int kCount = {len(assets)};\n")
     if "index.html" in names:
         out.append(f'\n// The shell, served also at the root of the device.\n')
-        out.append(f'static const Asset kIndex = {{"/", "text/html; charset=utf-8", {names["index.html"]}}};\n')
+        out.append(f'static const Asset kIndex = {{"/", "text/html; charset=utf-8", {names["index.html"]}, {lengths["index.html"]}, true}};\n')
     out.append("\n}  // namespace WebAssets\n")
     return "".join(out)
 
