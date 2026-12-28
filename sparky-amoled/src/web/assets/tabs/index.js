@@ -14,6 +14,7 @@ import './settings.js';
 import './stats.js';
 
 import './brain.js';
+import './radar.js';
 import './assistant.js';  // sub-tab (hidden): inside Chat
 import './chat.js';       // sub-tab (hidden): inside Chat
 import './control.js';
@@ -37,7 +38,7 @@ App.host('convo', 'Conversazione', 'chat', 'Robot', 'Chat, assistente, notifiche
 App.host('streaming', 'Streaming', 'streams', 'Media', 'Telecamere, video live e controllo remoto', ['streams', 'live', 'control']);
 
 // A clean rail order, independent of the import order above.
-const ORDER = ['info', 'settings', 'stats', 'brain', 'convo', 'media',
+const ORDER = ['info', 'settings', 'stats', 'brain', 'radar', 'convo', 'media',
   'news', 'streaming', 'files', 'about', 'api'];
 App.tabs.sort((a, b) => {
   const ia = ORDER.indexOf(a.id), ib = ORDER.indexOf(b.id);

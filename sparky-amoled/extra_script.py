@@ -140,6 +140,21 @@ def build_webassets():
     if "index.html" in names:
         out.append(f'\n// The shell, served also at the root of the device.\n')
         out.append(f'static const Asset kIndex = {{"/", "text/html; charset=utf-8", {names["index.html"]}, {lengths["index.html"]}, true}};\n')
+    if "radar/index.html" in names:
+        radar_gz_dir = os.path.join(env.subst("$PROJECT_DIR"), "data", "radar")
+        os.makedirs(radar_gz_dir, exist_ok=True)
+        with open(os.path.join(ASSET_DIR, "radar", "index.html"), "rb") as rf:
+            radar_gz = gzip.compress(rf.read(), compresslevel=9, mtime=0)
+        radar_gz_path = os.path.join(radar_gz_dir, "index.html.gz")
+        old_gz = None
+        if os.path.isfile(radar_gz_path):
+            with open(radar_gz_path, "rb") as og:
+                old_gz = og.read()
+        if old_gz != radar_gz:
+            with open(radar_gz_path, "wb") as wg:
+                wg.write(radar_gz)
+        out.append('#define WEB_ASSETS_HAS_RADAR 1\n')
+        out.append(f'static const Asset kRadarIndex = {{"/radar", "text/html; charset=utf-8", {names["radar/index.html"]}, {lengths["radar/index.html"]}, true}};\n')
     out.append("\n}  // namespace WebAssets\n")
     return "".join(out)
 

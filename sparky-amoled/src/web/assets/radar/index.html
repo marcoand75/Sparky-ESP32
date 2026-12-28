@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#05070d">
+<title>Sparky-CSI Radar — Geometria Multi-Piano</title>
+<style>
+:root{
+  --bg:#05070d;--panel:#0d1320;--panel2:#121b2d;--line:#22304a;
+  --text:#eef4ff;--muted:#8a9bb8;--sol:#38e2ff;--p1:#ffd84a;--pt:#f055e8;
+  --quiet:#34d399;--pres:#fbbf24;--mot:#ff4757;--nosig:#526078;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--sol);text-decoration:none}
+.wrap{max-width:1280px;margin:0 auto;padding:12px 14px 28px}
+header{
+  display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:12px;
+}
+.brand{display:flex;align-items:center;gap:10px}
+.brand h1{font-size:17px;margin:0;letter-spacing:.2px}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;border:1px solid var(--line);background:var(--panel2)}
+.badge.ok{color:var(--quiet);border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.12)}
+.badge.warn{color:var(--pres);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.12)}
+.badge.err{color:var(--mot);border-color:rgba(255,71,87,.45);background:rgba(255,71,87,.12)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.npill{
+  display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;
+  background:var(--panel2);border:1px solid var(--line);font-size:12px;font-variant-numeric:tabular-nums;
+}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--nosig)}
+.actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button,select,input[type=text],input[type=number]{
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;
+  padding:6px 11px;font:inherit;font-size:12px;
+}
+button{cursor:pointer;font-weight:600;transition:.15s}
+button:hover{border-color:var(--sol)}
+button.primary{background:rgba(56,226,255,.15);border-color:rgba(56,226,255,.55);color:var(--sol)}
+button.danger{background:rgba(255,71,87,.14);border-color:rgba(255,71,87,.5);color:#ff7b86}
+button.active{background:rgba(56,226,255,.22);border-color:var(--sol);color:var(--sol)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.grid{display:grid;gap:12px}
+.grid-top{grid-template-columns:1.25fr 1fr}
+.grid-2{grid-template-columns:1fr 1fr}
+@media(max-width:980px){.grid-top,.grid-2{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.card-h{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:9px 13px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.015);
+}
+.card-h h2{font-size:13px;margin:0;text-transform:uppercase;letter-spacing:.6px;color:#cfe0ff}
+.card-b{padding:12px}
+canvas{display:block;width:100%;border-radius:10px;background:#04060b;border:1px solid #182236}
+#houseCanvas{height:380px;cursor:grab;touch-action:none}
+#houseCanvas.dragging{cursor:grabbing}
+#timelineCanvas{height:185px}
+#waterfallCanvas{height:155px}
+#breathWaveCanvas{height:92px}
+#breathSpecCanvas{height:92px}
+.muted{color:var(--muted);font-size:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.thr-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.thr-box{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.thr-box label{display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px}
+input[type=range]{width:100%;accent-color:var(--sol)}
+.kpi-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.kpi .lbl{font-size:11px;color:var(--muted)}
+.kpi .val{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.bar{height:6px;background:#1a2438;border-radius:99px;overflow:hidden;margin-top:5px}
+.bar>i{display:block;height:100%;background:var(--sol);transition:width .2s}
+.node-form{display:grid;gap:8px}
+.node-card{
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px;
+  display:grid;grid-template-columns:72px 1fr 130px;gap:8px;align-items:center;
+}
+@media(max-width:680px){.node-card{grid-template-columns:1fr}}
+.node-tag{font-weight:800;font-size:13px;letter-spacing:.4px}
+.scan-list{max-height:210px;overflow:auto;display:grid;gap:5px;margin-top:8px}
+.scan-item{
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;
+  background:#0a101c;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;
+}
+.toast{
+  position:fixed;bottom:16px;right:16px;background:#111b2e;border:1px solid var(--sol);
+  color:var(--text);padding:8px 14px;border-radius:10px;font-size:12px;opacity:0;
+  transform:translateY(8px);transition:.2s;pointer-events:none;z-index:20;
+}
+.toast.show{opacity:1;transform:none}
+.calib-wrap{height:5px;background:#192336;border-radius:99px;overflow:hidden;margin-top:6px}
+.calib-wrap>i{display:block;height:100%;background:var(--pres);width:0%;transition:width .2s}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <a href="/" style="font-size:12px;padding:4px 8px;border:1px solid var(--line);border-radius:8px">← Sparky</a>
+      <h1>Sparky-CSI Radar</h1>
+      <span id="wsBadge" class="badge warn">WS: connessione...</span>
+      <span id="stateBadge" class="badge">IDLE</span>
+    </div>
+    <div class="pills" id="nodePills">
+      <span class="npill"><i class="dot" id="dot0"></i><b style="color:var(--sol)">SOL</b> <span id="p0">-- dBm · -- Hz</span></span>
+      <span class="npill"><i class="dot" id="dot1"></i><b style="color:var(--p1)">P1</b> <span id="p1">-- dBm · -- Hz</span></span>
+      <span class="npill"><i class="dot" id="dot2"></i><b style="color:var(--pt)">PT</b> <span id="p2">-- dBm · -- Hz</span></span>
+    </div>
+    <div class="actions">
+      <button id="btnRun" class="primary">Avvia Radar</button>
+      <button id="btnCalib">Calibra 30s</button>
+      <button id="btnPause">Pausa</button>
+      <button id="btnCsv">Esporta CSV</button>
+    </div>
+  </header>
+
+  <div id="calibBox" class="card hidden" style="margin-bottom:12px;padding:9px 14px">
+    <div class="row"><strong style="color:var(--pres)">Calibrazione baseline indipendente per piano in corso...</strong><span id="calibPct">0%</span></div>
+    <div class="calib-wrap"><i id="calibBar"></i></div>
+  </div>
+
+  <div class="grid grid-top" style="margin-bottom:12px">
+    <section class="card">
+      <div class="card-h">
+        <h2 id="houseTitle">Sezione Verticale Interattiva (X-Z)</h2>
+        <div class="actions">
+          <button id="btnViewXZ" class="active">Sezione X-Z</button>
+          <button id="btnViewXY">Pianta X-Y</button>
+        </div>
+      </div>
+      <div class="card-b">
+        <canvas id="houseCanvas" width="760" height="380"></canvas>
+        <div class="row" style="margin-top:8px">
+          <span class="muted">Trascina l'icona <b>Sparky</b> o i 3 nodi <b>Deco</b> per allineare la geometria reale. Il salvataggio in NVS avviene al rilascio.</span>
+          <span class="muted" id="rxStats">RX: 0 · Drop: 0 · Ping: 0</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-h">
+        <h2>Analizzatore Respiro (0,1–0,5 Hz)</h2>
+        <span class="muted" id="breathNodeLbl">Nodo: AUTO</span>
+      </div>
+      <div class="card-b">
+        <div class="kpi-row">
+          <div class="kpi"><div class="lbl">Frequenza</div><div class="val" id="brBpm" style="color:var(--sol)">--</div><div class="muted">BPM</div></div>
+          <div class="kpi"><div class="lbl">Confidenza</div><div class="val" id="brConf" style="color:var(--quiet)">0%</div><div class="bar"><i id="brConfBar" style="width:0%;background:var(--quiet)"></i></div></div>
+          <div class="kpi"><div class="lbl">Stato Quiete</div><div class="val" id="brQuiet" style="font-size:15px">ATTESA</div><div class="muted" id="brQuietSec">0.0 / 10 s</div></div>
+        </div>
+        <div class="muted" style="margin:2px 0 4px">Onda filtrata Butterworth ordine 4 (6–30 BPM)</div>
+        <canvas id="breathWaveCanvas" width="520" height="92"></canvas>
+        <div class="muted" style="margin:8px 0 4px">Spettro FFT 512 punti (ROI 0,1–0,5 Hz)</div>
+        <canvas id="breathSpecCanvas" width="520" height="92"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid grid-2" style="margin-bottom:12px">
+    <section class="card">
+      <div class="card-h">
+        <h2>Timeline Movimento (ultimi 60s)</h2>
+        <span class="muted"><span style="color:var(--sol)">● SOL</span> · <span style="color:var(--p1)">● P1</span> · <span style="color:var(--pt)">● PT</span></span>
+      </div>
+      <div class="card-b">
+        <canvas id="timelineCanvas" width="600" height="185"></canvas>
+        <div class="thr-grid">
+          <div class="thr-box">
+            <label><span style="color:var(--sol)">Soglia SOL</span><span id="thrVal0">45</span></label>
+            <input type="range" id="thr0" min="5" max="95" value="45">
+          </div>
+          <div class="thr-box">
+            <label><span style="color:var(--p1)">Soglia P1</span><span id="thrVal1">45</span></label>
+            <input type="range" id="thr1" min="5" max="95" value="45">
+          </div>
+          <div class="thr-box">
+            <label><span style="color:var(--pt)">Soglia PT</span><span id="thrVal2">45</span></label>
+            <input type="range" id="thr2" min="5" max="95" value="45">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-h">
+        <h2>Waterfall Sottoportanti (52 utili)</h2>
+        <div class="actions">
+          <button class="wfBtn active" data-node="0">SOL</button>
+          <button class="wfBtn" data-node="1">P1</button>
+          <button class="wfBtn" data-node="2">PT</button>
+        </div>
+      </div>
+      <div class="card-b">
+        <canvas id="waterfallCanvas" width="600" height="155"></canvas>
+        <div class="row" style="margin-top:8px">
+          <span class="muted">Asse X: sottoportanti utili (6–31, 33–58) · Asse Y: tempo</span>
+          <span class="muted">Normalizzazione AGC indipendente</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-h">
+      <h2>Configurazione Nodi TP-Link Deco &amp; Rete (NVS)</h2>
+      <div class="actions">
+        <button id="btnScan">Scansiona BSSID 2,4 GHz</button>
+        <button id="btnSave" class="primary">Salva in NVS</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <div class="node-form">
+        <div class="node-card">
+          <div class="node-tag" style="color:var(--sol)">SOL · P2</div>
+          <input type="text" id="mac0" placeholder="BSSID Solaio (AA:BB:CC:DD:EE:FF)">
+          <input type="text" id="ping0" placeholder="IP ping aux (opz.)">
+        </div>
+        <div class="node-card">
+          <div class="node-tag" style="color:var(--p1)">P1 · P1</div>
+          <input type="text" id="mac1" placeholder="BSSID Primo Piano (AA:BB:CC:DD:EE:FF)">
+          <input type="text" id="ping1" placeholder="IP ping aux (opz.)">
+        </div>
+        <div class="node-card">
+          <div class="node-tag" style="color:var(--pt)">PT · P0</div>
+          <input type="text" id="mac2" placeholder="BSSID Piano Terra (AA:BB:CC:DD:EE:FF)">
+          <input type="text" id="ping2" placeholder="IP ping aux (opz.)">
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:10px;gap:12px">
+        <label class="muted">Sensibilità movimento:
+          <select id="cfgSens">
+            <option value="0">Bassa</option>
+            <option value="1" selected>Media</option>
+            <option value="2">Alta</option>
+          </select>
+        </label>
+        <label class="muted">Nodo respiro:
+          <select id="cfgBreath">
+            <option value="255">Auto (RSSI migliore)</option>
+            <option value="0">SOL (Solaio)</option>
+            <option value="1">P1 (Primo Piano)</option>
+            <option value="2">PT (Piano Terra)</option>
+          </select>
+        </label>
+        <label class="muted" style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="cfgSecPing"> Ping a rotazione nodi secondari (20–30 Hz)
+        </label>
+        <label class="muted" style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="cfgLockGw" checked> Fallback automatico su BSSID gateway
+        </label>
+      </div>
+
+      <div id="scanResults" class="scan-list"></div>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const COLORS = ['#38e2ff', '#ffd84a', '#f055e8'];
+  const ST_COL = { QUIET: '#34d399', PRESENCE: '#fbbf24', MOTION: '#ff4757', NO_SIGNAL: '#526078' };
+
+  let cfg = {
+    ws_port: 81,
+    sensitivity: 1,
+    secondary_ping: false,
+    breath_node_manual: 255,
+    lock_gateway_mac: true,
+    sparky_pos: { floor: 1, x: 0.65, y: 0.5 },
+    nodes: [
+      { id: 0, label: 'SOL', name: 'Solaio (Centro)', floor: 2, x: 0.5, y: 0.5, mac: '', threshold: 45, ping_ip: '' },
+      { id: 1, label: 'P1', name: 'Primo Piano (Lato A)', floor: 1, x: 0.15, y: 0.25, mac: '', threshold: 45, ping_ip: '' },
+      { id: 2, label: 'PT', name: 'Piano Terra (Lato B)', floor: 0, x: 0.85, y: 0.75, mac: '', threshold: 45, ping_ip: '' },
+    ],
+  };
+
+  let state = null;
+  let viewMode = 'xz';
+  let wfNode = 0;
+  let ws = null;
+  let wsOk = false;
+  let pollTimer = null;
+  let timeline = [[], [], []];
+  let breathWave = [];
+  let wfHistory = [[], [], []];
+  let dragging = null;
+
+  function toast(msg, ms = 1800) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  async function api(url, opts) {
+    const r = await fetch(url, Object.assign({ cache: 'no-store' }, opts));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  async function loadConfig() {
+    try {
+      const d = await api('/api/radar/config');
+      cfg = Object.assign(cfg, d);
+      syncFormFromCfg();
+    } catch (e) {
+      toast('Impossibile leggere /api/radar/config');
+    }
+  }
+
+  function syncFormFromCfg() {
+    for (let i = 0; i < 3; i++) {
+      const n = cfg.nodes[i];
+      if (!n) continue;
+      $('mac' + i).value = n.mac || '';
+      $('ping' + i).value = n.ping_ip || '';
+      $('thr' + i).value = Math.round(n.threshold || 45);
+      $('thrVal' + i).textContent = Math.round(n.threshold || 45);
+    }
+    $('cfgSens').value = String(cfg.sensitivity ?? 1);
+    $('cfgBreath').value = String(cfg.breath_node_manual ?? 255);
+    $('cfgSecPing').checked = !!cfg.secondary_ping;
+    $('cfgLockGw').checked = cfg.lock_gateway_mac !== false;
+  }
+
+  async function saveConfig(silent = false) {
+    for (let i = 0; i < 3; i++) {
+      cfg.nodes[i].mac = $('mac' + i).value.trim();
+      cfg.nodes[i].ping_ip = $('ping' + i).value.trim();
+      cfg.nodes[i].threshold = Number($('thr' + i).value);
+    }
+    cfg.sensitivity = Number($('cfgSens').value);
+    cfg.breath_node_manual = Number($('cfgBreath').value);
+    cfg.secondary_ping = $('cfgSecPing').checked;
+    cfg.lock_gateway_mac = $('cfgLockGw').checked;
+    try {
+      await api('/api/radar/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      });
+      if (!silent) toast('Configurazione salvata in NVS');
+    } catch (e) {
+      toast('Errore salvataggio: ' + e.message);
+    }
+  }
+
+  function connectWs() {
+    if (ws) { try { ws.close(); } catch (e) {} }
+    const port = cfg.ws_port || 81;
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${location.hostname}:${port}/ws/radar`;
+    const badge = $('wsBadge');
+    badge.className = 'badge warn';
+    badge.textContent = 'WS: connessione...';
+
+    try {
+      ws = new WebSocket(url);
+    } catch (e) {
+      startFallbackPoll();
+      return;
+    }
+
+    ws.onopen = () => {
+      wsOk = true;
+      badge.className = 'badge ok';
+      badge.textContent = 'WS: LIVE 10 Hz';
+      stopFallbackPoll();
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        ingestState(d);
+      } catch (e) {}
+    };
+    ws.onclose = () => {
+      wsOk = false;
+      badge.className = 'badge err';
+      badge.textContent = 'WS: disconnesso';
+      startFallbackPoll();
+      setTimeout(connectWs, 2500);
+    };
+    ws.onerror = () => {
+      try { ws.close(); } catch (e) {}
+    };
+  }
+
+  function startFallbackPoll() {
+    if (pollTimer) return;
+    pollTimer = setInterval(async () => {
+      if (wsOk) return;
+      try {
+        const d = await api('/api/radar/state');
+        ingestState(d);
+      } catch (e) {}
+    }, 500);
+  }
+  function stopFallbackPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  function ingestState(d) {
+    state = d;
+    if (!dragging && d.sparky_pos) cfg.sparky_pos = Object.assign(cfg.sparky_pos, d.sparky_pos);
+    $('stateBadge').textContent = d.state || 'IDLE';
+    $('stateBadge').className = 'badge ' + (d.state === 'CALIBRATING' ? 'warn' : (d.state === 'ACTIVE' ? 'ok' : ''));
+    $('btnRun').textContent = d.running ? 'Stop Radar' : 'Avvia Radar';
+    $('btnRun').className = d.running ? 'danger' : 'primary';
+    $('btnPause').textContent = d.state === 'PAUSED' ? 'Riprendi' : 'Pausa';
+    $('rxStats').textContent = `RX: ${d.rx_total || 0} · Drop: ${d.dropped || 0} · Ping: ${d.pings || 0}`;
+
+    const cal = d.state === 'CALIBRATING';
+    $('calibBox').classList.toggle('hidden', !cal);
+    if (cal) {
+      $('calibPct').textContent = (d.calib_progress || 0) + '%';
+      $('calibBar').style.width = (d.calib_progress || 0) + '%';
+    }
+
+    if (Array.isArray(d.nodes)) {
+      d.nodes.forEach((n, i) => {
+        if (!dragging && cfg.nodes[i]) {
+          cfg.nodes[i].x = n.x;
+          cfg.nodes[i].floor = n.floor;
+          if (typeof n.y === 'number') cfg.nodes[i].y = n.y;
+        }
+        $('dot' + i).style.background = ST_COL[n.status] || ST_COL.NO_SIGNAL;
+        $('p' + i).textContent = `${n.rssi <= -99 ? '--' : n.rssi} dBm · ${n.pps} Hz · ${Math.round(n.motion)}%`;
+        timeline[i].push(Number(n.motion) || 0);
+        if (timeline[i].length > 120) timeline[i].shift();
+      });
+    }
+
+    if (Array.isArray(d.subcarriers_all)) {
+      for (let i = 0; i < 3; i++) {
+        if (Array.isArray(d.subcarriers_all[i])) {
+          wfHistory[i].push(d.subcarriers_all[i]);
+          if (wfHistory[i].length > 60) wfHistory[i].shift();
+        }
+      }
+    } else if (Array.isArray(d.subcarriers)) {
+      wfHistory[wfNode].push(d.subcarriers);
+      if (wfHistory[wfNode].length > 60) wfHistory[wfNode].shift();
+    }
+
+    if (d.breathing) {
+      const b = d.breathing;
+      const nm = ['SOL', 'P1', 'PT'][b.node_id] || 'AUTO';
+      $('breathNodeLbl').textContent = `Nodo: ${nm}`;
+      $('brBpm').textContent = (b.ready && b.bpm > 0.5) ? b.bpm.toFixed(1) : '--';
+      $('brConf').textContent = (b.confidence || 0) + '%';
+      $('brConfBar').style.width = (b.confidence || 0) + '%';
+      $('brQuiet').textContent = b.ready ? 'ATTIVO' : 'ATTESA';
+      $('brQuiet').style.color = b.ready ? 'var(--quiet)' : 'var(--pres)';
+      $('brQuietSec').textContent = `${(b.quiet_sec || 0).toFixed(1)} / 10 s`;
+      breathWave.push(Number(b.wave_sample) || 0);
+      if (breathWave.length > 120) breathWave.shift();
+    }
+
+    drawHouse();
+    drawTimeline();
+    drawWaterfall();
+    drawBreath();
+  }
+
+  // ---- House Canvas (Interactive X-Z cross-section & X-Y plan view) ----
+  const hCanvas = $('houseCanvas');
+  const hCtx = hCanvas.getContext('2d');
+
+  function floorRect(floor) {
+    const padX = 48, W = hCanvas.width - padX * 2;
+    const h = 92;
+    const yMap = { 2: 52, 1: 158, 0: 262 };
+    return { x: padX, y: yMap[floor] ?? 158, w: W, h };
+  }
+
+  function normToCanvas(x, floor, y) {
+    if (viewMode === 'xy') {
+      const pad = 48;
+      return {
+        cx: pad + x * (hCanvas.width - pad * 2),
+        cy: 42 + (y ?? 0.5) * (hCanvas.height - 84),
+      };
+    }
+    const r = floorRect(floor);
+    return { cx: r.x + x * r.w, cy: r.y + r.h * 0.52 };
+  }
+
+  function canvasToNorm(cx, cy) {
+    if (viewMode === 'xy') {
+      const pad = 48;
+      return {
+        x: Math.max(0.05, Math.min(0.95, (cx - pad) / (hCanvas.width - pad * 2))),
+        y: Math.max(0.05, Math.min(0.95, (cy - 42) / (hCanvas.height - 84))),
+      };
+    }
+    const pad = 48;
+    const x = Math.max(0.05, Math.min(0.95, (cx - pad) / (hCanvas.width - pad * 2)));
+    let floor = 1;
+    if (cy < 150) floor = 2;
+    else if (cy < 254) floor = 1;
+    else floor = 0;
+    return { x, floor };
+  }
+
+  function drawHouse() {
+    const ctx = hCtx, W = hCanvas.width, H = hCanvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#04060b';
+    ctx.fillRect(0, 0, W, H);
+
+    if (viewMode === 'xz') {
+      // Roof triangle for Solaio
+      const top = floorRect(2);
+      ctx.beginPath();
+      ctx.moveTo(top.x - 16, top.y + 4);
+      ctx.lineTo(W / 2, 10);
+      ctx.lineTo(top.x + top.w + 16, top.y + 4);
+      ctx.closePath();
+      ctx.fillStyle = '#0c1424';
+      ctx.fill();
+      ctx.strokeStyle = '#2b3d5f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const labels = { 2: 'SOLAIO (SOL)', 1: 'PRIMO PIANO (P1)', 0: 'PIANO TERRA (PT)' };
+      for (let f = 2; f >= 0; f--) {
+        const r = floorRect(f);
+        ctx.fillStyle = '#090f1b';
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.strokeStyle = (cfg.sparky_pos.floor === f) ? 'rgba(56,226,255,.55)' : '#23324d';
+        ctx.lineWidth = (cfg.sparky_pos.floor === f) ? 2 : 1.2;
+        ctx.strokeRect(r.x, r.y, r.w, r.h);
+
+        ctx.fillStyle = '#6f85a8';
+        ctx.font = 'bold 11px system-ui';
+        ctx.fillText(labels[f], r.x + 10, r.y + 18);
+
+        // Slab attenuation hint between floors
+        if (f > 0) {
+          ctx.fillStyle = '#334869';
+          ctx.font = '10px system-ui';
+          ctx.fillText('solaio (-12/-20 dB)', r.x + r.w - 115, r.y + r.h + 11);
+        }
+      }
+    } else {
+      // X-Y Top-Down grid
+      const pad = 48;
+      ctx.strokeStyle = '#18243a';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 10; i++) {
+        const gx = pad + i * (W - pad * 2) / 10;
+        ctx.beginPath(); ctx.moveTo(gx, 42); ctx.lineTo(gx, H - 42); ctx.stroke();
+      }
+      for (let j = 0; j <= 6; j++) {
+        const gy = 42 + j * (H - 84) / 6;
+        ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(W - pad, gy); ctx.stroke();
+      }
+      ctx.strokeStyle = '#2d4163';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pad, 42, W - pad * 2, H - 84);
+      ctx.fillStyle = '#6f85a8';
+      ctx.font = 'bold 11px system-ui';
+      ctx.fillText('PIANTA CASA (X-Y) — Trascina Sparky e Deco', pad + 10, 30);
+    }
+
+    // Dynamic RF beams + Fresnel ellipses
+    const sp = normToCanvas(cfg.sparky_pos.x, cfg.sparky_pos.floor, cfg.sparky_pos.y);
+    for (let i = 0; i < 3; i++) {
+      const nc = cfg.nodes[i];
+      const ns = (state && state.nodes && state.nodes[i]) || { motion: 0, status: 'NO_SIGNAL', rssi: -100, pps: 0 };
+      const ap = normToCanvas(nc.x, nc.floor, nc.y);
+      const col = ST_COL[ns.status] || ST_COL.NO_SIGNAL;
+      const dx = ap.cx - sp.cx, dy = ap.cy - sp.cy;
+      const dist = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      const mot = Math.max(0, Math.min(100, ns.motion || 0));
+
+      // Fresnel beam ellipse
+      ctx.save();
+      ctx.translate((sp.cx + ap.cx) / 2, (sp.cy + ap.cy) / 2);
+      ctx.rotate(ang);
+      const ry = 10 + (mot / 100) * 26;
+      const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, dist * 0.55);
+      grad.addColorStop(0, col + (ns.status === 'MOTION' ? '55' : (ns.status === 'PRESENCE' ? '33' : '22')));
+      grad.addColorStop(1, col + '00');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, Math.max(12, dist * 0.48), ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Beam core line
+      ctx.beginPath();
+      ctx.moveTo(sp.cx, sp.cy);
+      ctx.lineTo(ap.cx, ap.cy);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = ns.status === 'NO_SIGNAL' ? 0.35 : (0.55 + mot / 220);
+      ctx.lineWidth = ns.status === 'MOTION' ? 3 : 1.8;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // AP node circle
+      ctx.beginPath();
+      ctx.arc(ap.cx, ap.cy, 15, 0, Math.PI * 2);
+      ctx.fillStyle = '#0c1526';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = COLORS[i];
+      ctx.stroke();
+
+      ctx.fillStyle = COLORS[i];
+      ctx.font = 'bold 10px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText(nc.label, ap.cx, ap.cy + 3.5);
+
+      ctx.fillStyle = '#cfe0ff';
+      ctx.font = '10px system-ui';
+      ctx.fillText(`${Math.round(mot)}% · ${ns.rssi <= -99 ? '--' : ns.rssi + 'dBm'}`, ap.cx, ap.cy + 28);
+    }
+
+    // Sparky node (draggable)
+    ctx.beginPath();
+    ctx.arc(sp.cx, sp.cy, 18, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56,226,255,.18)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(sp.cx, sp.cy, 11, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#38e2ff';
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('SPARKY', sp.cx, sp.cy - 20);
+    ctx.textAlign = 'left';
+  }
+
+  function pointerCoords(ev) {
+    const r = hCanvas.getBoundingClientRect();
+    return {
+      x: (ev.clientX - r.left) * (hCanvas.width / r.width),
+      y: (ev.clientY - r.top) * (hCanvas.height / r.height),
+    };
+  }
+
+  hCanvas.addEventListener('pointerdown', (ev) => {
+    const p = pointerCoords(ev);
+    const sp = normToCanvas(cfg.sparky_pos.x, cfg.sparky_pos.floor, cfg.sparky_pos.y);
+    if (Math.hypot(p.x - sp.cx, p.y - sp.cy) < 24) {
+      dragging = { type: 'sparky' };
+      hCanvas.classList.add('dragging');
+      hCanvas.setPointerCapture(ev.pointerId);
+      return;
+    }
+    for (let i = 0; i < 3; i++) {
+      const ap = normToCanvas(cfg.nodes[i].x, cfg.nodes[i].floor, cfg.nodes[i].y);
+      if (Math.hypot(p.x - ap.cx, p.y - ap.cy) < 22) {
+        dragging = { type: 'node', id: i };
+        hCanvas.classList.add('dragging');
+        hCanvas.setPointerCapture(ev.pointerId);
+        return;
+      }
+    }
+  });
+
+  hCanvas.addEventListener('pointermove', (ev) => {
+    if (!dragging) return;
+    const p = pointerCoords(ev);
+    const n = canvasToNorm(p.x, p.y);
+    if (dragging.type === 'sparky') {
+      cfg.sparky_pos.x = n.x;
+      if (viewMode === 'xy') cfg.sparky_pos.y = n.y;
+      else cfg.sparky_pos.floor = n.floor;
+    } else {
+      const nd = cfg.nodes[dragging.id];
+      nd.x = n.x;
+      if (viewMode === 'xy') nd.y = n.y;
+      else nd.floor = n.floor;
+    }
+    drawHouse();
+  });
+
+  hCanvas.addEventListener('pointerup', async () => {
+    if (!dragging) return;
+    dragging = null;
+    hCanvas.classList.remove('dragging');
+    await saveConfig(true);
+    toast('Posizione salvata in NVS', 1200);
+  });
+
+  // ---- Timeline Chart ----
+  function drawTimeline() {
+    const c = $('timelineCanvas'), ctx = c.getContext('2d');
+    const W = c.width, H = c.height;
+    ctx.fillStyle = '#04060b';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#18243a';
+    ctx.lineWidth = 1;
+    for (let g = 0; g <= 4; g++) {
+      const y = 8 + (g / 4) * (H - 16);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    // Threshold dashed lines
+    for (let i = 0; i < 3; i++) {
+      const thr = Number($('thr' + i).value) || 45;
+      const y = H - 8 - (thr / 100) * (H - 16);
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = COLORS[i] + '66';
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      ctx.restore();
+    }
+    // Data series
+    for (let i = 0; i < 3; i++) {
+      const arr = timeline[i];
+      if (arr.length < 2) continue;
+      ctx.beginPath();
+      ctx.strokeStyle = COLORS[i];
+      ctx.lineWidth = 2;
+      arr.forEach((v, idx) => {
+        const x = (idx / Math.max(1, 119)) * W;
+        const y = H - 8 - (Math.max(0, Math.min(100, v)) / 100) * (H - 16);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+  }
+
+  // ---- Subcarrier Waterfall Heatmap ----
+  function heatColor(v) {
+    const t = Math.max(0, Math.min(1, v / 100));
+    const r = Math.round(t < 0.5 ? 10 : (t - 0.5) * 2 * 255);
+    const g = Math.round(t < 0.5 ? t * 2 * 210 : (1 - (t - 0.5) * 2) * 210 + 40);
+    const b = Math.round(t < 0.5 ? 40 + t * 2 * 210 : 250 * (1 - (t - 0.5) * 2));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function drawWaterfall() {
+    const c = $('waterfallCanvas'), ctx = c.getContext('2d');
+    const W = c.width, H = c.height;
+    ctx.fillStyle = '#04060b';
+    ctx.fillRect(0, 0, W, H);
+    const rows = wfHistory[wfNode] || [];
+    if (!rows.length) return;
+    const rh = H / 60;
+    for (let r = 0; r < rows.length; r++) {
+      const sc = rows[rows.length - 1 - r];
+      const cw = W / sc.length;
+      for (let k = 0; k < sc.length; k++) {
+        ctx.fillStyle = heatColor(sc[k]);
+        ctx.fillRect(k * cw, r * rh, Math.ceil(cw), Math.ceil(rh));
+      }
+    }
+  }
+
+  // ---- Breathing Wave & FFT Spectrum ----
+  function drawBreath() {
+    const wc = $('breathWaveCanvas'), wctx = wc.getContext('2d');
+    wctx.fillStyle = '#04060b'; wctx.fillRect(0, 0, wc.width, wc.height);
+    wctx.strokeStyle = '#18243a';
+    wctx.beginPath(); wctx.moveTo(0, wc.height / 2); wctx.lineTo(wc.width, wc.height / 2); wctx.stroke();
+    if (breathWave.length >= 2) {
+      wctx.beginPath();
+      wctx.strokeStyle = '#34d399';
+      wctx.lineWidth = 2;
+      breathWave.forEach((v, idx) => {
+        const x = (idx / 119) * wc.width;
+        const y = wc.height / 2 - Math.max(-1, Math.min(1, v)) * (wc.height * 0.42);
+        if (idx === 0) wctx.moveTo(x, y); else wctx.lineTo(x, y);
+      });
+      wctx.stroke();
+    }
+
+    const sc = $('breathSpecCanvas'), sctx = sc.getContext('2d');
+    sctx.fillStyle = '#04060b'; sctx.fillRect(0, 0, sc.width, sc.height);
+    const spec = (state && state.breathing && state.breathing.spectrum) || [];
+    if (!spec.length) return;
+    const bw = sc.width / spec.length;
+    spec.forEach((v, i) => {
+      const bh = (Math.max(0, Math.min(100, v)) / 100) * (sc.height - 14);
+      sctx.fillStyle = (i >= 1 && i <= 11) ? '#38e2ff' : '#334869';
+      sctx.fillRect(i * bw + 3, sc.height - bh - 4, bw - 6, bh);
+    });
+  }
+
+  // ---- UI Controls ----
+  $('btnViewXZ').onclick = () => {
+    viewMode = 'xz';
+    $('btnViewXZ').classList.add('active');
+    $('btnViewXY').classList.remove('active');
+    $('houseTitle').textContent = 'Sezione Verticale Interattiva (X-Z)';
+    drawHouse();
+  };
+  $('btnViewXY').onclick = () => {
+    viewMode = 'xy';
+    $('btnViewXY').classList.add('active');
+    $('btnViewXZ').classList.remove('active');
+    $('houseTitle').textContent = 'Pianta Orizzontale Interattiva (X-Y)';
+    drawHouse();
+  };
+  document.querySelectorAll('.wfBtn').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('.wfBtn').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      wfNode = Number(b.dataset.node);
+      drawWaterfall();
+    };
+  });
+  for (let i = 0; i < 3; i++) {
+    $('thr' + i).oninput = (e) => { $('thrVal' + i).textContent = e.target.value; drawTimeline(); };
+    $('thr' + i).onchange = () => saveConfig(true);
+  }
+
+  $('btnRun').onclick = async () => {
+    const act = (state && state.running) ? 'stop' : 'start';
+    await api('/api/radar/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: act }) });
+    toast(act === 'start' ? 'Radar avviato' : 'Radar fermato');
+  };
+  $('btnCalib').onclick = async () => {
+    await api('/api/radar/calibrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ duration_sec: 30 }) });
+    toast('Calibrazione 30s avviata');
+  };
+  $('btnPause').onclick = async () => {
+    await api('/api/radar/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'toggle_pause' }) });
+  };
+  $('btnCsv').onclick = () => { location.href = '/api/radar/export'; };
+  $('btnSave').onclick = () => saveConfig(false);
+
+  $('btnScan').onclick = async () => {
+    const list = $('scanResults');
+    list.innerHTML = '<div class="muted">Scansione 2,4 GHz in corso...</div>';
+    try {
+      const d = await api('/api/radar/scan');
+      if (!d.aps || !d.aps.length) { list.innerHTML = '<div class="muted">Nessun AP trovato.</div>'; return; }
+      list.innerHTML = '';
+      d.aps.forEach((ap) => {
+        const el = document.createElement('div');
+        el.className = 'scan-item';
+        el.innerHTML = `<span><b>${ap.ssid || '(nascosto)'}</b> · <code>${ap.bssid}</code> · CH${ap.channel} · ${ap.rssi} dBm</span>`;
+        const grp = document.createElement('span');
+        grp.style.display = 'flex'; grp.style.gap = '4px';
+        ['SOL', 'P1', 'PT'].forEach((lbl, idx) => {
+          const btn = document.createElement('button');
+          btn.textContent = '→ ' + lbl;
+          btn.onclick = () => { $('mac' + idx).value = ap.bssid; toast(`Assegnato ${ap.bssid} a ${lbl}`); };
+          grp.appendChild(btn);
+        });
+        el.appendChild(grp);
+        list.appendChild(el);
+      });
+    } catch (e) {
+      list.innerHTML = '<div class="muted">Errore scansione: ' + e.message + '</div>';
+    }
+  };
+
+  // Boot
+  (async () => {
+    await loadConfig();
+    drawHouse();
+    drawTimeline();
+    drawWaterfall();
+    drawBreath();
+    connectWs();
+    try { ingestState(await api('/api/radar/state')); } catch (e) {}
+  })();
+})();
+</script>
+</body>
+</html>

@@ -65,6 +65,8 @@ const ICONS = {
     '<rect x="7.5" y="3" width="9" height="18" rx="2"/><circle cx="12" cy="7.5" r="1.4"/><path d="M10.3 11.5h.01M13.7 11.5h.01M10.3 14.5h.01M13.7 14.5h.01M10.3 17.5h.01M13.7 17.5h.01"/>',
   game:
     '<rect x="2.5" y="6" width="19" height="12" rx="2.2"/><path d="M7 10v4M5 12h4"/><circle cx="15.8" cy="10.8" r="1.2"/><circle cx="18" cy="13.2" r="1.2"/>',
+  radar:
+    '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.2-6.2"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
 };
 
 // One icon as an SVG string (or an element, with iconEl()).

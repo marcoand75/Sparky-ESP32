@@ -66,6 +66,7 @@ const char *const kLanIT[] = {
     "Game Boy",
     "Strumenti di rete",
     "BLE Scanner",
+    "CSI Radar",
 };
 
 static_assert(sizeof(kLanIT) / sizeof(kLanIT[0]) == (size_t)Str::COUNT,

@@ -85,6 +85,7 @@ enum class Str : uint16_t {
   APP_GBC,
   APP_BRUCE,
   APP_BLE,
+  APP_RADAR,
   COUNT
 };
 

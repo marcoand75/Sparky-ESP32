@@ -240,6 +240,15 @@ void icon(Canvas &c, int icon, float cx, float cy, float r, Rgb color, float alp
       c.fillCircle(cx + r * 0.55f, cy + r * 0.38f, r * 0.09f, Paint(UiTheme::BG, alpha));
       break;
     }
+    case ICON_RADAR: {
+      // Concentric radar rings, sweep line and target blip.
+      c.ring(cx, cy, r * 0.92f, r * 0.14f, p);
+      c.ring(cx, cy, r * 0.52f, r * 0.12f, Paint(color, alpha * 0.7f));
+      c.thickLine(cx, cy, cx + r * 0.65f, cy - r * 0.58f, r * 0.15f, p);
+      c.fillCircle(cx, cy, r * 0.14f, p);
+      c.fillCircle(cx + r * 0.36f, cy - r * 0.32f, r * 0.13f, p);
+      break;
+    }
     default:
       c.fillCircle(cx, cy, r * 0.7f, p);
       break;

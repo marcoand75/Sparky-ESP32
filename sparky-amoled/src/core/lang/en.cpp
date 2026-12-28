@@ -66,6 +66,7 @@ const char *const kLanEN[] = {
     "Game Boy",
     "Network tools",
     "BLE Scanner",
+    "CSI Radar",
 };
 
 static_assert(sizeof(kLanEN) / sizeof(kLanEN[0]) == (size_t)Str::COUNT,

@@ -22,6 +22,7 @@ enum AppId : uint8_t {
   // ---- Bruce-firmware-inspired network tools (only if BRUCE_APPS_ENABLE) -----
   APP_BRUCE_MENU,    // "Strumenti di rete": contains all Bruce apps
   APP_BLE_SCANNER,   // BLE scan (Bruce: BLE Scan)
+  APP_CSI_RADAR,     // Sparky-CSI Radar (multi-floor RF sensing)
   APP_COUNT
 };
 

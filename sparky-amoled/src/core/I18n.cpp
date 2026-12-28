@@ -35,6 +35,7 @@ const Str kAppStr[(int)AppId::APP_COUNT] = {
     Str::APP_GBC,        // APP_GBC
     Str::APP_BRUCE,      // APP_BRUCE_MENU
     Str::APP_BLE,        // APP_BLE_SCANNER
+    Str::APP_RADAR,      // APP_CSI_RADAR
 };
 
 }  // namespace

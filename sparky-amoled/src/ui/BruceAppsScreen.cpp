@@ -11,6 +11,9 @@
 // ---------------------------------------------------------------------------------
 const BruceAppEntry kBruceApps[] = {
     {APP_BLE_SCANNER, "BLE Scanner", "ble", UiKit::ICON_NETWORK},
+#if CSI_RADAR_ENABLE
+    {APP_CSI_RADAR, "CSI Radar", "radar", UiKit::ICON_RADAR},
+#endif
     // The Wi-Fi setup is a hidden app (the settings open it): from here it is one tap
     // away, next to the BLE scanner. Both are the tools of the radio.
     {APP_WIFI, "Wi-Fi", "wifi", UiKit::ICON_NETWORK},

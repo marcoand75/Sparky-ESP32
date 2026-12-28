@@ -68,6 +68,9 @@
 #include "ui/BruceAppsScreen.h"
 #include "ui/BleScanner.h"
 #endif
+#if CSI_RADAR_ENABLE
+#include "apps/csi_radar/csi_radar_app.h"
+#endif
 #include "web/WebService.h"
 #include "net/Net.h"
 #include "net/Mdns.h"
@@ -1211,6 +1214,16 @@ static bool appKeyBleScanner(AppKey k) {
 }
 #endif  // BRUCE_APPS_ENABLE
 
+#if CSI_RADAR_ENABLE
+// ---- Sparky-CSI Radar ----------------------------------------------------------
+static bool appActiveRadar() { return CsiRadar::CsiRadarApp::active(); }
+static void appOpenRadar() { CsiRadar::CsiRadarApp::open(); }
+static void appCloseRadar() { CsiRadar::CsiRadarApp::close(); }
+static void appUpdateRadar(const SensorState &s, uint32_t now) { CsiRadar::CsiRadarApp::update(s, now); }
+static void appDrawRadar(Canvas &c, uint32_t now) { CsiRadar::CsiRadarApp::draw(c, now); }
+static bool appKeyRadar(AppKey k) { return CsiRadar::CsiRadarApp::onKey(k); }
+#endif  // CSI_RADAR_ENABLE
+
 static const App kApps[] = {
     // The launcher is not in its own list: its first row used to be "App" with a green
     // robot icon, and tapping it only re-opened the page you were already on. Hidden,
@@ -1256,6 +1269,10 @@ static const App kApps[] = {
     {APP_BLE_SCANNER, "BLE Scanner", "ble", UiKit::ICON_NETWORK, true, false, false, 0,
      appActiveBleScanner, appOpenBleScanner, appCloseBleScanner, appUpdateBleScanner,
      appDrawBleScanner, appKeyBleScanner},
+#endif
+#if CSI_RADAR_ENABLE
+    {APP_CSI_RADAR, "CSI Radar", "radar", UiKit::ICON_RADAR, false, false, false, 55,
+     appActiveRadar, appOpenRadar, appCloseRadar, appUpdateRadar, appDrawRadar, appKeyRadar},
 #endif
     // Hidden: opened from the settings screen, not from the launcher.
     {APP_WIFI, "Wi-Fi", "wifi", UiKit::ICON_NETWORK, true, true, false, 0, appActiveWifi,
@@ -1558,6 +1575,12 @@ static InfoScreen::InfoData infoData(uint32_t now) {
 // The web reads that one field to know whether the glass is where it should be, without
 // learning the vocabulary of every screen.
 static void appJson(const App &app, JsonObject out) {
+#if CSI_RADAR_ENABLE
+  if (app.id == APP_CSI_RADAR) {
+    CsiRadar::CsiRadarApp::json(out);
+    return;
+  }
+#endif
 #if BRUCE_APPS_ENABLE
   if (app.id == APP_BLE_SCANNER) {
     // The radio is a device, not a page: its state is true even when the page is
@@ -1751,6 +1774,11 @@ static bool appCommandHook(const char *id, const char *cmd, const String &arg, S
         return true;
       }
     }
+  }
+#endif
+#if CSI_RADAR_ENABLE
+  if (id && cmd && strcmp(id, "radar") == 0) {
+    return CsiRadar::CsiRadarApp::handleCommand(cmd, arg, result);
   }
 #endif
 #if BRUCE_APPS_ENABLE
@@ -1955,6 +1983,9 @@ void setup() {
 #endif
 #if BRUCE_APPS_ENABLE
   bruceAppsScreen.begin(&openApp);
+#endif
+#if CSI_RADAR_ENABLE
+  CsiRadar::CsiRadarApp::begin();
 #endif
   assistantScreen.begin(&gemini, &settings);
   DiagnosticsScreen::Sources dsrc;

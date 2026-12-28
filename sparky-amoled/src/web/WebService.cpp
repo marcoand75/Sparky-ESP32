@@ -46,6 +46,9 @@ extern bool gLowPower;
 extern Settings settings;
 #include "../ui/NewsScreen.h"
 #include "../ui/StreamScreen.h"
+#if CSI_RADAR_ENABLE
+#include "../apps/csi_radar/csi_webserver.h"
+#endif
 #include "../media/CameraStream.h"
 #include "../ui/NetActivity.h"
 #include "../brain/Perf.h"
@@ -629,6 +632,18 @@ static void handleRoot() {
   NetActivity::wifi();
   sendAsset(WebAssets::kIndex);
 }
+
+#if CSI_RADAR_ENABLE
+static void handleRadarPage() {
+  NetActivity::wifi();
+#ifdef WEB_ASSETS_HAS_RADAR
+  sendAsset(WebAssets::kRadarIndex);
+#else
+  if (!server) return;
+  server->send(200, "text/html; charset=utf-8", "<h2>Sparky-CSI Radar</h2><p>Asset missing</p>");
+#endif
+}
+#endif
 
 // /faces: the expressions. The page is the Brain tab now (the same drawing, the live
 // frame instead of a baked table), so the old address simply opens it.
@@ -5787,6 +5802,10 @@ void WebService::begin(Sensors *sensors, SettingsApplyFn apply, GeminiLive *gemi
 
   server->on("/", handleRoot);
   server->on("/control", handleControlPage);
+#if CSI_RADAR_ENABLE
+  server->on("/radar", HTTP_GET, handleRadarPage);
+  CsiRadar::RadarWeb::registerRoutes(*server);
+#endif
   server->on("/faces", handleFacesPage);
   server->on("/app/chart.umd.min.js", handleChartJs);
   // The page: one route per file (see src/web/assets/). Explicit paths, so the
@@ -5927,6 +5946,9 @@ void WebService::poll(Sensors *sensors, uint32_t nowMs) {
   // the only owner of the handles, so a request arriving exactly while a task is
   // going away cannot find a stale handle and lose the work.
   reapIdleTasks(nowMs);
+#if CSI_RADAR_ENABLE
+  CsiRadar::RadarWeb::poll(nowMs);
+#endif
   if (server) {
     const uint32_t t0 = millis();
     for (int i = 0; i < 3; i++) {

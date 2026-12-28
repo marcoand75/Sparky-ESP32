@@ -27,6 +27,7 @@ enum Icon : uint8_t {
   ICON_NEWS,
   ICON_CAMERA,
   ICON_GAME,
+  ICON_RADAR,
 };
 
 // Black page + a card-coloured surface from the top of the screen to the bottom.
