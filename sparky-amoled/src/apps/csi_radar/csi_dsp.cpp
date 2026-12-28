@@ -173,9 +173,19 @@ bool CsiDsp::start(CsiCapture *capture, const RadarConfig &cfg) {
   stopReq_ = false;
   running_ = true;
 
-  xTaskCreatePinnedToCore(&CsiDsp::dspTaskEntry, "task_csi_dsp", 6144, this, 4, &task_, 1);
-  Serial.printf("csi_radar: DSP started on Core 1 (arena=%u KB PSRAM)\n",
-                (unsigned)(sizeof(PsramArena) / 1024));
+  BaseType_t ok = xTaskCreatePinnedToCore(&CsiDsp::dspTaskEntry, "task_csi_dsp", 4096,
+                                          this, 4, &task_, 1);
+  if (ok != pdPASS) {
+    task_ = nullptr;
+    running_ = false;
+    heap_caps_free(arena_);
+    arena_ = nullptr;
+    Serial.println("csi_radar: task_csi_dsp create failed (low SRAM)");
+    return false;
+  }
+  Serial.printf("csi_radar: DSP started on Core 1 (arena=%u KB PSRAM, heap=%u)\n",
+                (unsigned)(sizeof(PsramArena) / 1024),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   return true;
 }
 
@@ -332,7 +342,7 @@ void CsiDsp::processPacket(const CsiPacket &pkt) {
   if (!arena_ || pkt.nodeId >= kNodeCount) return;
   const int id = pkt.nodeId;
 
-  float amps[kUsefulSubcarriers];
+  float *amps = arena_->tmpAmps;
   float mean = 0.0f;
   const int availSc = pkt.len / 2;
 
@@ -374,8 +384,8 @@ void CsiDsp::processPacket(const CsiPacket &pkt) {
   nd.rssi = (int8_t)lroundf(nd.rssiSmooth);
 
   // Store normalized amplitudes in MVS sliding window
-  memcpy(nd.winBuf[nd.winHead], amps, sizeof(amps));
-  memcpy(nd.lastAmps, amps, sizeof(amps));
+  memcpy(nd.winBuf[nd.winHead], amps, kUsefulSubcarriers * sizeof(float));
+  memcpy(nd.lastAmps, amps, kUsefulSubcarriers * sizeof(float));
   nd.winHead = (nd.winHead + 1) % kMaxMvsWin;
   if (nd.winCount < kMaxMvsWin) nd.winCount++;
 
@@ -392,9 +402,11 @@ void CsiDsp::processPacket(const CsiPacket &pkt) {
   if (effWin > targetWin) effWin = targetWin;
 
   if (effWin >= 6) {
-    float subMean[kUsefulSubcarriers] = {0};
-    float subVar[kUsefulSubcarriers] = {0};
-    float subSnr[kUsefulSubcarriers] = {0};
+    float *subMean = arena_->tmpMean;
+    float *subVar = arena_->tmpVar;
+    float *subSnr = arena_->tmpSnr;
+    memset(subMean, 0, kUsefulSubcarriers * sizeof(float));
+    memset(subVar, 0, kUsefulSubcarriers * sizeof(float));
 
     // Pass 1: mean across sliding window
     for (int w = 0; w < effWin; w++) {
@@ -421,7 +433,7 @@ void CsiDsp::processPacket(const CsiPacket &pkt) {
     }
 
     // Average variance over top-15 highest-SNR subcarriers
-    int topIdx[kTopSubcarriers];
+    int *topIdx = arena_->tmpTopIdx;
     topKIndices(subSnr, kUsefulSubcarriers, topIdx, kTopSubcarriers);
     float varSum = 0.0f;
     for (int j = 0; j < kTopSubcarriers; j++) varSum += subVar[topIdx[j]];

@@ -98,6 +98,12 @@ class CsiDsp {
     float motionHist[kNodeCount][kHistoryLen];
     // Filtered breathing wave display buffer
     float breathWaveHist[96];
+    // Scratch arrays (kept in PSRAM to shrink task_csi_dsp internal stack)
+    float tmpAmps[kUsefulSubcarriers];
+    float tmpMean[kUsefulSubcarriers];
+    float tmpVar[kUsefulSubcarriers];
+    float tmpSnr[kUsefulSubcarriers];
+    int tmpTopIdx[kTopSubcarriers];
   };
 
   static void dspTaskEntry(void *arg);

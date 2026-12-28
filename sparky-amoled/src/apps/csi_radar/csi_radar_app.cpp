@@ -81,16 +81,21 @@ bool active() { return gOpen; }
 
 bool startCapture() {
   if (!gInited) begin();
-  if (running()) return true;
+  if (running()) {
+    RadarWeb::beginWs();
+    return true;
+  }
   if (!gCapture.start(gCfg)) return false;
   if (!gDsp.start(&gCapture, gCfg)) {
     gCapture.stop();
     return false;
   }
+  RadarWeb::beginWs();
   return true;
 }
 
 void stopCapture() {
+  RadarWeb::stopWs();
   gDsp.stop();
   gCapture.stop();
 }
@@ -149,6 +154,8 @@ bool applyConfig(const RadarConfig &cfg, bool saveNvs) {
 }
 
 void snapshot(RadarSnapshot &out) { gDsp.getSnapshot(out); }
+
+void captureDiag(CaptureDiag &out) { gCapture.getDiag(out); }
 
 int scanBssids(ScanApInfo *out, int maxItems) { return gCapture.scanNetworks(out, maxItems); }
 

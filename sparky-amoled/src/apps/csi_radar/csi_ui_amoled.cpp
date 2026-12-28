@@ -191,7 +191,7 @@ void CsiUiAmoled::handleHold(float /*x*/, float y) {
 void CsiUiAmoled::draw(Canvas &c, uint32_t nowMs, const RadarConfig &cfg,
                        const RadarSnapshot &snap, const char *ipStr) {
   lastDrawMs_ = nowMs;
-  c.clear();
+  // Full-bleed pure black background overwrites every tile (skips redundant c.clear()).
   c.fillRect(0.0f, UiTheme::TOP, UiTheme::W, UiTheme::BOTTOM - UiTheme::TOP, Paint(kBg));
 
   drawTopBar(c, ipStr, snap);

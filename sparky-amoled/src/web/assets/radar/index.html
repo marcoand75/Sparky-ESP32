@@ -353,7 +353,7 @@ input[type=range]{width:100%;accent-color:var(--sol)}
   }
 
   function connectWs() {
-    if (ws) { try { ws.close(); } catch (e) {} }
+    if (ws || (state && !state.running)) return;
     const port = cfg.ws_port || 81;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.hostname}:${port}/ws/radar`;
@@ -364,6 +364,7 @@ input[type=range]{width:100%;accent-color:var(--sol)}
     try {
       ws = new WebSocket(url);
     } catch (e) {
+      ws = null;
       startFallbackPoll();
       return;
     }
@@ -371,7 +372,7 @@ input[type=range]{width:100%;accent-color:var(--sol)}
     ws.onopen = () => {
       wsOk = true;
       badge.className = 'badge ok';
-      badge.textContent = 'WS: LIVE 10 Hz';
+      badge.textContent = 'WS: LIVE 8 Hz';
       stopFallbackPoll();
     };
     ws.onmessage = (ev) => {
@@ -381,14 +382,15 @@ input[type=range]{width:100%;accent-color:var(--sol)}
       } catch (e) {}
     };
     ws.onclose = () => {
+      ws = null;
       wsOk = false;
-      badge.className = 'badge err';
-      badge.textContent = 'WS: disconnesso';
+      badge.className = 'badge';
+      badge.textContent = (state && state.running) ? 'WS: riconnessione...' : 'WS: standby';
       startFallbackPoll();
-      setTimeout(connectWs, 2500);
+      if (state && state.running) setTimeout(connectWs, 2500);
     };
     ws.onerror = () => {
-      try { ws.close(); } catch (e) {}
+      try { if (ws) ws.close(); } catch (e) {}
     };
   }
 
@@ -399,8 +401,9 @@ input[type=range]{width:100%;accent-color:var(--sol)}
       try {
         const d = await api('/api/radar/state');
         ingestState(d);
+        if (d.running && !ws) connectWs();
       } catch (e) {}
-    }, 500);
+    }, 1200);
   }
   function stopFallbackPoll() {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
@@ -824,10 +827,13 @@ input[type=range]{width:100%;accent-color:var(--sol)}
     const act = (state && state.running) ? 'stop' : 'start';
     await api('/api/radar/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: act }) });
     toast(act === 'start' ? 'Radar avviato' : 'Radar fermato');
+    if (act === 'start') setTimeout(connectWs, 400);
+    else if (ws) { try { ws.close(); } catch (e) {} }
   };
   $('btnCalib').onclick = async () => {
     await api('/api/radar/calibrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ duration_sec: 30 }) });
     toast('Calibrazione 30s avviata');
+    setTimeout(connectWs, 400);
   };
   $('btnPause').onclick = async () => {
     await api('/api/radar/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'toggle_pause' }) });
@@ -869,8 +875,18 @@ input[type=range]{width:100%;accent-color:var(--sol)}
     drawTimeline();
     drawWaterfall();
     drawBreath();
-    connectWs();
-    try { ingestState(await api('/api/radar/state')); } catch (e) {}
+    try {
+      const d = await api('/api/radar/state');
+      ingestState(d);
+      if (d.running) connectWs();
+      else {
+        $('wsBadge').className = 'badge';
+        $('wsBadge').textContent = 'WS: standby';
+        startFallbackPoll();
+      }
+    } catch (e) {
+      startFallbackPoll();
+    }
   })();
 })();
 </script>

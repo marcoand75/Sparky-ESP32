@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <WebSocketsServer.h>
 #include <esp_heap_caps.h>
+#include <stdarg.h>
 #include <stdio.h>
 
 #include "csi_radar_app.h"
@@ -14,21 +15,144 @@ namespace {
 
 WebServer *gServer = nullptr;
 WebSocketsServer *gWs = nullptr;
+char *gJsonBuf = nullptr;
+constexpr size_t kJsonBufSize = 4096;
 uint32_t gLastBroadcastMs = 0;
+uint32_t gFrameSeq = 0;
 uint8_t gClientCount = 0;
 
-void sendJson(int code, const String &body) {
+bool ensureJsonBuf() {
+  if (gJsonBuf) return true;
+  gJsonBuf = (char *)heap_caps_malloc(kJsonBufSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!gJsonBuf) {
+    gJsonBuf = (char *)malloc(kJsonBufSize);
+  }
+  return gJsonBuf != nullptr;
+}
+
+void appendFmt(char *buf, size_t cap, size_t &off, const char *fmt, ...) {
+  if (off >= cap - 1) return;
+  va_list ap;
+  va_start(ap, fmt);
+  int w = vsnprintf(buf + off, cap - off, fmt, ap);
+  va_end(ap);
+  if (w > 0) {
+    size_t add = (size_t)w;
+    if (off + add >= cap) off = cap - 1;
+    else off += add;
+  }
+}
+
+// Zero-heap-allocation JSON serializer directly into PSRAM buffer (safe at 8-10 Hz).
+size_t formatStateJson(char *buf, size_t cap, bool includeAllSc, bool includeHistory) {
+  static RadarSnapshot snap;
+  CaptureDiag diag;
+  CsiRadarApp::snapshot(snap);
+  CsiRadarApp::captureDiag(diag);
+  const RadarConfig &cfg = CsiRadarApp::config();
+
+  size_t off = 0;
+  appendFmt(buf, cap, off,
+            "{\"ts\":%llu,\"state\":\"%s\",\"running\":%s,\"calib_progress\":%u,"
+            "\"ws_port\":%u,\"rx_total\":%lu,\"dropped\":%lu,\"pings\":%lu,"
+            "\"sensitivity\":%u,\"secondary_ping\":%s,"
+            "\"sparky_pos\":{\"floor\":%u,\"x\":%.3f,\"y\":%.3f},\"nodes\":[",
+            (unsigned long long)snap.tsMs, stateName(snap.state),
+            snap.captureRunning ? "true" : "false", (unsigned)snap.calibProgress,
+            (unsigned)kWsPort, (unsigned long)snap.totalRxPackets,
+            (unsigned long)snap.droppedRing, (unsigned long)snap.pingSent,
+            (unsigned)cfg.sensitivity, cfg.secondaryPing ? "true" : "false",
+            (unsigned)cfg.sparkyPos.floor, cfg.sparkyPos.x, cfg.sparkyPos.y);
+
+  for (int i = 0; i < kNodeCount; i++) {
+    const NodeConfig &nc = cfg.nodes[i];
+    const NodeSnapshot &ns = snap.nodes[i];
+    char macStr[18] = {0};
+    if (nc.macValid) formatMac(nc.mac, macStr);
+    appendFmt(buf, cap, off,
+              "%s{\"id\":%u,\"label\":\"%s\",\"name\":\"%s\",\"floor\":%u,"
+              "\"x\":%.3f,\"y\":%.3f,\"mac\":\"%s\",\"rssi\":%d,\"pps\":%d,"
+              "\"motion\":%.1f,\"threshold\":%.1f,\"baseline_var\":%.4f,\"status\":\"%s\"}",
+              i ? "," : "", (unsigned)nc.id, nc.label, nc.name, (unsigned)nc.floor,
+              nc.x, nc.y, macStr, (int)ns.rssi, (int)lroundf(ns.pps),
+              ns.motion, nc.threshold, ns.baselineVar, statusName(ns.status));
+  }
+
+  appendFmt(buf, cap, off,
+            "],\"breathing\":{\"node_id\":%u,\"bpm\":%.1f,\"confidence\":%u,"
+            "\"wave_sample\":%.3f,\"ready\":%s,\"quiet_sec\":%.1f,\"spectrum\":[",
+            (unsigned)snap.breathing.nodeId, snap.breathing.bpm,
+            (unsigned)snap.breathing.confidence, snap.breathing.waveSample,
+            snap.breathing.ready ? "true" : "false", snap.breathing.quietSec);
+
+  for (int b = 0; b < kBreathSpecBins; b++) {
+    appendFmt(buf, cap, off, "%s%u", b ? "," : "", (unsigned)snap.breathing.spectrum[b]);
+  }
+
+  int scNode = snap.breathing.nodeId < kNodeCount ? (int)snap.breathing.nodeId : (int)NODE_P1;
+  appendFmt(buf, cap, off, "]},\"subcarriers\":[");
+  for (int k = 0; k < kUsefulSubcarriers; k++) {
+    appendFmt(buf, cap, off, "%s%u", k ? "," : "", (unsigned)snap.nodes[scNode].amplitudes[k]);
+  }
+  appendFmt(buf, cap, off, "]");
+
+  if (includeAllSc) {
+    appendFmt(buf, cap, off, ",\"subcarriers_all\":[");
+    for (int i = 0; i < kNodeCount; i++) {
+      appendFmt(buf, cap, off, "%s[", i ? "," : "");
+      for (int k = 0; k < kUsefulSubcarriers; k++) {
+        appendFmt(buf, cap, off, "%s%u", k ? "," : "", (unsigned)snap.nodes[i].amplitudes[k]);
+      }
+      appendFmt(buf, cap, off, "]");
+    }
+    appendFmt(buf, cap, off, "]");
+  }
+
+  if (includeHistory) {
+    appendFmt(buf, cap, off, ",\"history\":[");
+    for (int i = 0; i < kNodeCount; i++) {
+      appendFmt(buf, cap, off, "%s[", i ? "," : "");
+      int cnt = snap.historyCount;
+      for (int j = 0; j < cnt; j++) {
+        int idx = (snap.historyIdx + kHistoryLen - cnt + j) % kHistoryLen;
+        appendFmt(buf, cap, off, "%s%.1f", j ? "," : "", snap.motionHistory[i][idx]);
+      }
+      appendFmt(buf, cap, off, "]");
+    }
+    appendFmt(buf, cap, off, "]");
+  }
+
+  char gwStr[18] = "";
+  char lastStr[18] = "";
+  if (diag.gwMacValid) formatMac(diag.gwMac, gwStr);
+  formatMac(diag.lastRawMac, lastStr);
+  appendFmt(buf, cap, off,
+            ",\"diag\":{\"raw_cb\":%lu,\"len_drop\":%lu,\"rssi_drop\":%lu,\"mac_drop\":%lu,"
+            "\"last_rssi\":%d,\"last_len\":%u,\"gw_mac\":\"%s\",\"last_mac\":\"%s\","
+            "\"heap_free\":%u,\"heap_largest\":%u}}",
+            (unsigned long)diag.rawCb, (unsigned long)diag.lenDrop,
+            (unsigned long)diag.rssiDrop, (unsigned long)diag.macDrop,
+            (int)diag.lastRawRssi, (unsigned)diag.lastRawLen, gwStr, lastStr,
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  return off;
+}
+
+void sendJson(int code, const char *body, size_t len) {
   if (!gServer) return;
   gServer->client().setNoDelay(true);
   gServer->sendHeader("Access-Control-Allow-Origin", "*");
   gServer->sendHeader("Cache-Control", "no-store");
   gServer->sendHeader("Connection", "close");
-  gServer->send(code, "application/json", body);
+  gServer->send_P(code, "application/json", body, len);
+}
+
+void sendJsonStr(int code, const String &body) {
+  sendJson(code, body.c_str(), body.length());
 }
 
 void onWsEvent(uint8_t num, WStype_t type, uint8_t * /*payload*/, size_t /*len*/) {
   if (type == WStype_CONNECTED) {
-    // Limit to 3 concurrent clients per spec 6.1
     if (gWs && gWs->connectedClients() > 3) {
       gWs->disconnect(num);
       return;
@@ -72,14 +196,14 @@ void handleConfigGet() {
 
   String out;
   serializeJson(doc, out);
-  sendJson(200, out);
+  sendJsonStr(200, out);
 }
 
 void handleConfigPost() {
   if (!gServer) return;
   JsonDocument doc;
   if (deserializeJson(doc, gServer->arg("plain"))) {
-    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    sendJsonStr(400, "{\"ok\":false,\"error\":\"bad json\"}");
     return;
   }
 
@@ -142,7 +266,7 @@ void handleConfigPost() {
   }
 
   bool ok = CsiRadarApp::applyConfig(cfg, true);
-  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"nvs save failed\"}");
+  sendJsonStr(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"nvs save failed\"}");
 }
 
 void handleCalibrate() {
@@ -153,9 +277,12 @@ void handleCalibrate() {
       dur = (uint16_t)constrain(doc["duration_sec"].as<int>(), 5, 120);
     }
   }
-  if (!CsiRadarApp::running()) CsiRadarApp::startCapture();
+  if (!CsiRadarApp::running() && !CsiRadarApp::startCapture()) {
+    sendJsonStr(503, "{\"ok\":false,\"error\":\"capture start failed (wifi or heap)\"}");
+    return;
+  }
   CsiRadarApp::calibrate(dur);
-  sendJson(200, String("{\"ok\":true,\"duration_sec\":") + dur + "}");
+  sendJsonStr(200, String("{\"ok\":true,\"duration_sec\":") + dur + "}");
 }
 
 void handleScan() {
@@ -174,22 +301,23 @@ void handleScan() {
   }
   String out;
   serializeJson(doc, out);
-  sendJson(200, out);
+  sendJsonStr(200, out);
 }
 
 void handleState() {
-  JsonDocument doc;
-  buildStateJson(doc.to<JsonObject>(), true);
-  String out;
-  serializeJson(doc, out);
-  sendJson(200, out);
+  if (!ensureJsonBuf()) {
+    sendJsonStr(500, "{\"ok\":false,\"error\":\"oom\"}");
+    return;
+  }
+  size_t len = formatStateJson(gJsonBuf, kJsonBufSize, true, true);
+  sendJson(200, gJsonBuf, len);
 }
 
 void handleControl() {
   if (!gServer) return;
   JsonDocument doc;
   if (deserializeJson(doc, gServer->arg("plain"))) {
-    sendJson(400, "{\"ok\":false,\"error\":\"bad json\"}");
+    sendJsonStr(400, "{\"ok\":false,\"error\":\"bad json\"}");
     return;
   }
   String act = doc["action"] | "";
@@ -205,10 +333,10 @@ void handleControl() {
   } else if (act == "toggle_pause") {
     CsiRadarApp::setPaused(!CsiRadarApp::paused());
   } else {
-    sendJson(400, "{\"ok\":false,\"error\":\"unknown action\"}");
+    sendJsonStr(400, "{\"ok\":false,\"error\":\"unknown action\"}");
     return;
   }
-  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"failed\"}");
+  sendJsonStr(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"failed\"}");
 }
 
 void handleExportCsv() {
@@ -216,7 +344,7 @@ void handleExportCsv() {
   CsvRecord *rows = (CsvRecord *)heap_caps_malloc(sizeof(CsvRecord) * kCsvRingCap,
                                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!rows) {
-    sendJson(500, "{\"ok\":false,\"error\":\"out of memory\"}");
+    sendJsonStr(500, "{\"ok\":false,\"error\":\"out of memory\"}");
     return;
   }
   int n = CsiRadarApp::copyCsvHistory(rows, kCsvRingCap);
@@ -237,7 +365,7 @@ void handleExportCsv() {
   header += "\n";
   gServer->sendContent(header);
 
-  char line[512];
+  char line[320];
   for (int i = 0; i < n; i++) {
     const CsvRecord &r = rows[i];
     const NodeConfig &nc = cfg.nodes[r.nodeId % kNodeCount];
@@ -303,44 +431,12 @@ void buildStateJson(JsonObject out, bool includeHistory) {
     o["baseline_var"] = serialized(String(ns.baselineVar, 4));
     o["status"] = statusName(ns.status);
   }
-
-  JsonObject br = out["breathing"].to<JsonObject>();
-  br["node_id"] = snap.breathing.nodeId;
-  br["bpm"] = serialized(String(snap.breathing.bpm, 1));
-  br["confidence"] = snap.breathing.confidence;
-  br["wave_sample"] = serialized(String(snap.breathing.waveSample, 3));
-  br["ready"] = snap.breathing.ready;
-  br["quiet_sec"] = serialized(String(snap.breathing.quietSec, 1));
-  JsonArray spec = br["spectrum"].to<JsonArray>();
-  for (int b = 0; b < kBreathSpecBins; b++) spec.add(snap.breathing.spectrum[b]);
-
-  // Send 52 normalized subcarriers for the breathing/best node (waterfall heatmap)
-  int scNode = snap.breathing.nodeId < kNodeCount ? (int)snap.breathing.nodeId : (int)NODE_P1;
-  JsonArray sc = out["subcarriers"].to<JsonArray>();
-  for (int k = 0; k < kUsefulSubcarriers; k++) sc.add(snap.nodes[scNode].amplitudes[k]);
-
-  // Send compact all-node subcarrier arrays on WS too so user can switch waterfall floor
-  JsonArray scAll = out["subcarriers_all"].to<JsonArray>();
-  for (int i = 0; i < kNodeCount; i++) {
-    JsonArray arr = scAll.add<JsonArray>();
-    for (int k = 0; k < kUsefulSubcarriers; k++) arr.add(snap.nodes[i].amplitudes[k]);
-  }
-
-  if (includeHistory) {
-    JsonArray hist = out["history"].to<JsonArray>();
-    for (int i = 0; i < kNodeCount; i++) {
-      JsonArray arr = hist.add<JsonArray>();
-      int cnt = snap.historyCount;
-      for (int j = 0; j < cnt; j++) {
-        int idx = (snap.historyIdx + kHistoryLen - cnt + j) % kHistoryLen;
-        arr.add(serialized(String(snap.motionHistory[i][idx], 1)));
-      }
-    }
-  }
+  (void)includeHistory;
 }
 
 void registerRoutes(WebServer &server) {
   gServer = &server;
+  ensureJsonBuf();
   server.on("/api/radar/config", HTTP_GET, handleConfigGet);
   server.on("/api/radar/config", HTTP_POST, handleConfigPost);
   server.on("/api/radar/calibrate", HTTP_POST, handleCalibrate);
@@ -348,23 +444,35 @@ void registerRoutes(WebServer &server) {
   server.on("/api/radar/state", HTTP_GET, handleState);
   server.on("/api/radar/control", HTTP_POST, handleControl);
   server.on("/api/radar/export", HTTP_GET, handleExportCsv);
-  beginWs();
-  Serial.printf("csi_radar: web routes ready (/radar, /api/radar/*, ws://:%u/ws/radar)\n",
+  // WebSocketsServer is started LAZILY when Radar capture starts to save ~15 KB internal SRAM at boot.
+  Serial.printf("csi_radar: web routes ready (/radar, /api/radar/*, lazy ws://:%u/ws/radar)\n",
                 (unsigned)kWsPort);
 }
 
 void beginWs() {
   if (gWs) return;
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 20000) {
+    Serial.printf("csi_radar: skip WS start (low internal SRAM: %u)\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    return;
+  }
+  ensureJsonBuf();
   gWs = new WebSocketsServer(kWsPort);
+  if (!gWs) return;
   gWs->begin();
   gWs->onEvent(onWsEvent);
+  Serial.printf("csi_radar: WS server started on :%u (heap=%u)\n",
+                (unsigned)kWsPort, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 
 void stopWs() {
   if (!gWs) return;
+  gWs->close();
   delete gWs;
   gWs = nullptr;
   gClientCount = 0;
+  Serial.printf("csi_radar: WS server stopped (heap=%u)\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 
 uint8_t wsClientCount() { return gClientCount; }
@@ -375,16 +483,16 @@ void poll(uint32_t nowMs) {
   gClientCount = (uint8_t)gWs->connectedClients();
   if (gClientCount == 0) return;
 
-  // Throttled 10 Hz WebSocket streaming (100 ms interval)
-  if ((uint32_t)(nowMs - gLastBroadcastMs) < 100) return;
+  // Throttled 8 Hz broadcast (125 ms) using zero-alloc PSRAM JSON buffer.
+  if ((uint32_t)(nowMs - gLastBroadcastMs) < 125) return;
   gLastBroadcastMs = nowMs;
 
-  JsonDocument doc;
-  buildStateJson(doc.to<JsonObject>(), false);
-  String payload;
-  payload.reserve(1400);
-  serializeJson(doc, payload);
-  gWs->broadcastTXT(payload);
+  if (!ensureJsonBuf()) return;
+  bool sendAllSc = ((gFrameSeq++ & 1) == 0);
+  size_t len = formatStateJson(gJsonBuf, kJsonBufSize, sendAllSc, false);
+  if (len > 0) {
+    gWs->broadcastTXT((uint8_t *)gJsonBuf, len);
+  }
 }
 
 }  // namespace RadarWeb

@@ -28,6 +28,18 @@ struct ScanApInfo {
   uint8_t channel;
 };
 
+struct CaptureDiag {
+  uint32_t rawCb;
+  uint32_t lenDrop;
+  uint32_t rssiDrop;
+  uint32_t macDrop;
+  int8_t lastRawRssi;
+  uint16_t lastRawLen;
+  uint8_t lastRawMac[6];
+  uint8_t gwMac[6];
+  bool gwMacValid;
+};
+
 class CsiCapture {
  public:
   bool start(const RadarConfig &cfg);
@@ -42,8 +54,9 @@ class CsiCapture {
   uint32_t droppedCount() const { return droppedCount_; }
   uint32_t pingCount() const { return pingCount_; }
   bool hasAnyMac() const;
+  void getDiag(CaptureDiag &out) const;
 
-  // Synchronous quick scan (called from REST endpoint only; pauses promiscuous briefly).
+  // Synchronous quick scan (called from REST endpoint only; pauses promiscuous safely).
   int scanNetworks(ScanApInfo *out, int maxItems);
 
  private:
@@ -53,7 +66,8 @@ class CsiCapture {
   void pingLoop();
   void applyFilterMacs(const RadarConfig &cfg);
 
-  static constexpr uint32_t kRingSize = 64;  // Power of 2, ~9.2 KB in internal SRAM
+  // 32 slots x ~144 B = 4.6 KB internal SRAM (~640 ms buffer @ 50 Hz)
+  static constexpr uint32_t kRingSize = 32;
   static constexpr uint32_t kRingMask = kRingSize - 1;
 
   CsiPacket *ring_ = nullptr;
@@ -61,6 +75,7 @@ class CsiCapture {
   volatile uint32_t tail_ = 0;  // Written by Core 1 DSP task
 
   volatile bool running_ = false;
+  volatile bool scanning_ = false;
   volatile bool stopPing_ = false;
   volatile bool secondaryPing_ = false;
   TaskHandle_t pingTask_ = nullptr;
@@ -77,6 +92,15 @@ class CsiCapture {
   volatile uint32_t rxCount_ = 0;
   volatile uint32_t droppedCount_ = 0;
   volatile uint32_t pingCount_ = 0;
+
+  // Lightweight diagnostics
+  volatile uint32_t rawCbCount_ = 0;
+  volatile uint32_t lenDropCount_ = 0;
+  volatile uint32_t rssiDropCount_ = 0;
+  volatile uint32_t macDropCount_ = 0;
+  volatile int8_t lastRawRssi_ = -100;
+  volatile uint16_t lastRawLen_ = 0;
+  uint8_t lastRawMac_[6] = {0};
 };
 
 }  // namespace CsiRadar

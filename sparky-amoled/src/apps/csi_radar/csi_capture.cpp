@@ -60,6 +60,18 @@ void CsiCapture::applyFilterMacs(const RadarConfig &cfg) {
 
 bool CsiCapture::hasAnyMac() const { return anyConfiguredMac_; }
 
+void CsiCapture::getDiag(CaptureDiag &out) const {
+  out.rawCb = rawCbCount_;
+  out.lenDrop = lenDropCount_;
+  out.rssiDrop = rssiDropCount_;
+  out.macDrop = macDropCount_;
+  out.lastRawRssi = lastRawRssi_;
+  out.lastRawLen = lastRawLen_;
+  memcpy(out.lastRawMac, lastRawMac_, 6);
+  memcpy(out.gwMac, gwMac_, 6);
+  out.gwMacValid = gwMacValid_;
+}
+
 void CsiCapture::updateConfig(const RadarConfig &cfg) { applyFilterMacs(cfg); }
 
 bool CsiCapture::start(const RadarConfig &cfg) {
@@ -72,7 +84,7 @@ bool CsiCapture::start(const RadarConfig &cfg) {
     return false;
   }
 
-  // Allocate lock-free ring buffer in internal SRAM for <50 us callback access.
+  // Allocate compact lock-free ring buffer in internal SRAM (4.6 KB).
   if (!ring_) {
     ring_ = (CsiPacket *)heap_caps_calloc(kRingSize, sizeof(CsiPacket),
                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -86,6 +98,13 @@ bool CsiCapture::start(const RadarConfig &cfg) {
   rxCount_ = 0;
   droppedCount_ = 0;
   pingCount_ = 0;
+  rawCbCount_ = 0;
+  lenDropCount_ = 0;
+  rssiDropCount_ = 0;
+  macDropCount_ = 0;
+  lastRawRssi_ = -100;
+  lastRawLen_ = 0;
+  memset(lastRawMac_, 0, 6);
 
   applyFilterMacs(cfg);
 
@@ -151,17 +170,27 @@ bool CsiCapture::start(const RadarConfig &cfg) {
   }
 
   running_ = true;
+  scanning_ = false;
   stopPing_ = false;
 
   // Start ICMP ping generator on Core 0 (50 Hz to gateway + optional secondary nodes).
-  xTaskCreatePinnedToCore(&CsiCapture::pingTaskEntry, "csi_ping", 3072, this, 3, &pingTask_, 0);
-  Serial.printf("csi_radar: capture started (ring=%u B SRAM, gwMac=%d, anyMac=%d)\n",
-                (unsigned)(kRingSize * sizeof(CsiPacket)), (int)gwMacValid_, (int)anyConfiguredMac_);
+  BaseType_t ok = xTaskCreatePinnedToCore(&CsiCapture::pingTaskEntry, "csi_ping", 2560,
+                                          this, 3, &pingTask_, 0);
+  if (ok != pdPASS) {
+    pingTask_ = nullptr;
+    Serial.println("csi_radar: csi_ping task creation failed (low SRAM)");
+  }
+
+  char gwStr[18] = "-";
+  if (gwMacValid_) formatMac(gwMac_, gwStr);
+  Serial.printf("csi_radar: capture started (ring=%u B SRAM, gwMac=%s, anyMac=%d, heap=%u)\n",
+                (unsigned)(kRingSize * sizeof(CsiPacket)), gwStr,
+                (int)anyConfiguredMac_, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   return true;
 }
 
 void CsiCapture::stop() {
-  if (!running_ && !pingTask_) return;
+  if (!running_ && !pingTask_ && !ring_) return;
   running_ = false;
   stopPing_ = true;
 
@@ -186,19 +215,31 @@ void CsiCapture::stop() {
     heap_caps_free(ring_);
     ring_ = nullptr;
   }
-  Serial.println("csi_radar: capture stopped, SRAM released");
+  Serial.printf("csi_radar: capture stopped (heap=%u)\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 
 void CsiCapture::onCsiRx(void *ctx, wifi_csi_info_t *info) {
   CsiCapture *self = static_cast<CsiCapture *>(ctx ? ctx : gCaptureInstance);
-  if (self && self->running_ && info) self->handleCsi(info);
+  if (self && self->running_ && !self->scanning_ && info) self->handleCsi(info);
 }
 
 // Fast path executed on Core 0 inside Wi-Fi driver context (<50 us, zero allocations).
 void IRAM_ATTR CsiCapture::handleCsi(wifi_csi_info_t *info) {
-  if (!ring_ || !info->buf || info->len < 64) return;
+  rawCbCount_ = rawCbCount_ + 1;
+  lastRawRssi_ = info->rx_ctrl.rssi;
+  lastRawLen_ = info->len;
+  memcpy(lastRawMac_, info->mac, 6);
+
+  if (!ring_ || !info->buf || info->len < 64) {
+    lenDropCount_ = lenDropCount_ + 1;
+    return;
+  }
   const int8_t rssi = info->rx_ctrl.rssi;
-  if (rssi < kMinRssiDbm) return;
+  if (rssi < kMinRssiDbm) {
+    rssiDropCount_ = rssiDropCount_ + 1;
+    return;
+  }
 
   // Match source MAC against the 3 configured Deco BSSIDs.
   int matched = -1;
@@ -209,11 +250,15 @@ void IRAM_ATTR CsiCapture::handleCsi(wifi_csi_info_t *info) {
         break;
       }
     }
-    if (matched < 0) return;
+    if (matched < 0) {
+      macDropCount_ = macDropCount_ + 1;
+      return;
+    }
   } else if (lockGatewayMac_ && gwMacValid_ && memcmp(info->mac, gwMac_, 6) == 0) {
     // Out-of-the-box fallback before user configures the 3 Deco MACs: map connected AP to P1.
     matched = NODE_P1;
   } else {
+    macDropCount_ = macDropCount_ + 1;
     return;
   }
 
@@ -268,7 +313,7 @@ void CsiCapture::pingLoop() {
   }
   struct timeval tv;
   tv.tv_sec = 0;
-  tv.tv_usec = 100000;  // 100 ms timeout
+  tv.tv_usec = 50000;
   setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
   uint16_t seq = 1;
@@ -277,7 +322,7 @@ void CsiCapture::pingLoop() {
   uint8_t drainBuf[64];
 
   while (!stopPing_) {
-    if (WiFi.status() == WL_CONNECTED) {
+    if (!scanning_ && WiFi.status() == WL_CONNECTED) {
       uint32_t gwIp = (uint32_t)WiFi.gatewayIP();
       if (gwIp && sendIcmpPing(sock, gwIp, seq++)) {
         pingCount_ = pingCount_ + 1;
@@ -310,9 +355,11 @@ void CsiCapture::pingLoop() {
 int CsiCapture::scanNetworks(ScanApInfo *out, int maxItems) {
   if (!out || maxItems <= 0) return 0;
   bool wasRunning = running_;
+  scanning_ = true;
   if (wasRunning) {
     esp_wifi_set_csi(false);
     esp_wifi_set_promiscuous(false);
+    delay(20);
   }
 
   int n = WiFi.scanNetworks(false, true, false, 180);
@@ -342,6 +389,7 @@ int CsiCapture::scanNetworks(ScanApInfo *out, int maxItems) {
     esp_wifi_set_promiscuous(true);
     esp_wifi_set_csi(true);
   }
+  scanning_ = false;
   return written;
 }
 

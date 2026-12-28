@@ -36,6 +36,7 @@ void poll(uint32_t nowMs);
 const RadarConfig &config();
 bool applyConfig(const RadarConfig &cfg, bool saveNvs = true);
 void snapshot(RadarSnapshot &out);
+void captureDiag(CaptureDiag &out);
 int scanBssids(ScanApInfo *out, int maxItems);
 int copyCsvHistory(CsvRecord *out, int maxRows);
 
