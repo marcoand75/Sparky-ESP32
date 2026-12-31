@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "../../Config.h"
-#include "../BuildVersion.h"
+#include "../VersionCompat.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Codec.h"
 #include "../core/I18n.h"

@@ -77,7 +77,7 @@ void GeminiLive::probe() { Serial.println("probe: not on the emulator"); }
 #include <mbedtls/base64.h>
 #include <time.h>
 
-#include "../../secrets.h"
+#include "../SecretsCompat.h"
 #include "google_roots.h"
 
 namespace {

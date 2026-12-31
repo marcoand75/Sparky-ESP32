@@ -135,10 +135,13 @@ jobs:
             $env:PATH = "C:\ProgramData\mingw64\mingw64\bin;$env:PATH"
           }
           & pwsh sparky-amoled/tools/emu_build.ps1 -FetchRaylib -j 4
+          if ($LASTEXITCODE -ne 0) { throw "emu_build.ps1 failed ($LASTEXITCODE)" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           & pwsh tools/build_release.ps1 -EmulatorOnly -NoMirrorRelease
+          if ($LASTEXITCODE -ne 0) { throw "build_release.ps1 failed ($LASTEXITCODE)" }
           # Keep only emulator zip from this job; firmware job handles firmware + combined checksums
           Get-ChildItem dist | Where-Object { $_.Name -notlike "*emulator*" } | Remove-Item -Force
+          if (-not (Get-ChildItem dist -Filter "*emulator*.zip")) { throw "Emulator archive was not produced" }
 
       - name: Upload emulator artifact
         uses: actions/upload-artifact@v4

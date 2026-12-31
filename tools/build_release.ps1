@@ -139,6 +139,11 @@ $EmuExe = Join-Path $SparkyDir "emulator\robot_emu.exe"
 if ($BuildEmulator -and -not $SkipEmulator) {
   Write-Host "=== Building desktop emulator ===" -ForegroundColor Cyan
   & pwsh (Join-Path $SparkyDir "tools\emu_build.ps1")
+  if ($LASTEXITCODE -ne 0) { throw "emu_build.ps1 failed ($LASTEXITCODE)" }
+}
+
+if ($EmulatorOnly -and -not (Test-Path $EmuExe)) {
+  throw "Missing desktop emulator binary: $EmuExe"
 }
 
 if (-not $SkipEmulator -and (Test-Path $EmuExe)) {

@@ -15,7 +15,7 @@
 #include <time.h>
 
 #include "../Config.h"
-#include "BuildVersion.h"
+#include "VersionCompat.h"
 #include "core/Canvas.h"
 #include "core/I18n.h"
 #include "core/Notifier.h"
