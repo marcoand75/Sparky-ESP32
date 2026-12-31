@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="device.title">Sparky-ESP32 Device: hardware, display e le 13 app</title>
-<meta name="description" data-i18n-description="device.meta" content="Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.">
+<title data-i18n-title="device.title">Sparky-ESP32 Device: hardware, display e le 14 app</title>
+<meta name="description" data-i18n-description="device.meta" content="Hardware, display AMOLED 368×448 e tutte le 14 app del menu del robot Sparky-ESP32, inclusa Sparky-CSI Radar, con schermate reali e dati sensibili mascherati.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/device.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sparky-ESP32">
 <meta property="og:locale" content="it_IT">
 <meta property="og:locale:alternate" content="en_US">
-<meta property="og:title" content="Sparky-ESP32 Device: hardware, display e le 13 app">
-<meta property="og:description" content="Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.">
+<meta property="og:title" content="Sparky-ESP32 Device: hardware, display e le 14 app">
+<meta property="og:description" content="Hardware, display AMOLED 368×448 e tutte le 14 app del menu del robot Sparky-ESP32, inclusa Sparky-CSI Radar, con schermate reali e dati sensibili mascherati.">
 <meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/device.html">
 <meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
 <meta property="og:image:type" content="image/png">
@@ -20,8 +20,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sparky-ESP32 Device: hardware, display e le 13 app">
-<meta name="twitter:description" content="Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.">
+<meta name="twitter:title" content="Sparky-ESP32 Device: hardware, display e le 14 app">
+<meta name="twitter:description" content="Hardware, display AMOLED 368×448 e tutte le 14 app del menu del robot Sparky-ESP32, inclusa Sparky-CSI Radar, con schermate reali e dati sensibili mascherati.">
 <meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
 <meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
 <script src="assets/theme-init.js"></script>
@@ -30,20 +30,31 @@
 {
   "@context": "https://schema.org",
   "@type": "WebPage",
-  "name": "Sparky-ESP32 Device: hardware, display e le 13 app",
-  "description": "Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.",
+  "name": "Sparky-ESP32 Device: hardware, display e le 14 app",
+  "description": "Hardware, display AMOLED 368×448 e tutte le 14 app del menu del robot Sparky-ESP32, inclusa Sparky-CSI Radar, con schermate reali e dati sensibili mascherati.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/device.html",
   "inLanguage": "it",
+  "author": {
+    "@type": "Person",
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
+  },
   "about": {
     "@type": "SoftwareSourceCode",
     "name": "Sparky-ESP32",
+    "softwareVersion": "1.2.0",
     "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
-    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "Marco Andreacchio",
+      "url": "https://marcoand75.github.io/"
+    }
   }
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -51,11 +62,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link active" aria-current="page" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -104,7 +118,7 @@
     <div class="prose-grid reveal">
       <div class="prose">
         <p><span class="it">Il pannello CO5300 usa un'interfaccia QSPI a quattro linee, RGB565 a 80 MHz e un offset orizzontale di 16 pixel. Il touch CST816S condivide il bus I²C con IMU QMI8658, alimentatore AXP2101 e orologio PCF85063A. L'audio usa il codec ES8311, un solo canale microfonico mono a 16 kHz e un amplificatore controllato dal GPIO 46. La scheda microSD è collegata in modalità 1-bit.</span><span class="en">The CO5300 panel uses a four-line QSPI interface, RGB565 at 80 MHz, and a 16-pixel horizontal offset. The CST816S touch controller shares the I²C bus with the QMI8658 IMU, AXP2101 power manager, and PCF85063A RTC. Audio uses the ES8311 codec, one mono 16 kHz microphone channel, and an amplifier controlled by GPIO 46. The microSD card is connected in 1-bit mode.</span></p>
-        <p><span class="it">Il viso è la shell persistente del sistema. Disegna il framebuffer, legge il touch, mostra HUD e notifiche, gestisce l'input e ospia il launcher. Le app non possiedono il display: ricevono eventi, aggiornano il proprio stato e chiedono al face engine di disegnare. In ogni momento può essere attiva una sola app, mentre espressioni e atti restano disponibili come livello sovrapposto.</span><span class="en">The face is the system's persistent shell. It draws the framebuffer, reads touch input, shows HUDs and notifications, handles input, and hosts the launcher. Applications do not own the display: they receive events, update their state, and ask the face engine to draw. Only one application is active at a time, while expressions and acts remain available as an overlay.</span></p>
+        <p><span class="it">Il viso è la shell persistente del sistema. Disegna il framebuffer, legge il touch, mostra HUD e notifiche, gestisce l'input e ospita il launcher. Le app non possiedono il display: ricevono eventi, aggiornano il proprio stato e chiedono al face engine di disegnare. In ogni momento può essere attiva una sola app, mentre espressioni e atti restano disponibili come livello sovrapposto.</span><span class="en">The face is the system's persistent shell. It draws the framebuffer, reads touch input, shows HUDs and notifications, handles input, and hosts the launcher. Applications do not own the display: they receive events, update their state, and ask the face engine to draw. Only one application is active at a time, while expressions and acts remain available as an overlay.</span></p>
       </div>
       <div class="table-wrap">
         <table>
@@ -127,8 +141,8 @@
   <!-- ===== APPS GALLERY ===== -->
   <section id="apps" class="wrap">
     <div class="section-head reveal">
-      <div><h2><span class="it">Le 13 app del dispositivo</span><span class="en">The device's 13 apps</span></h2></div>
-      <p class="section-lead"><span class="it">Il launcher è il punto di ingresso del vetro. Ogni app possiede una schermata dedicata e può essere aperta anche dall'esterno con <code>POST /api/app/<id>?action=open</code>. Le app BLE e Wi-Fi restano accessibili via API anche se sono nascoste nel launcher.</span><span class="en">The launcher is the on-glass entry point. Every app has a dedicated screen and can also be opened externally with <code>POST /api/app/<id>?action=open</code>. The BLE and Wi-Fi apps remain available through the API even though they are hidden from the launcher.</span></p>
+      <div><h2><span class="it">Le 14 app del dispositivo</span><span class="en">The device's 14 apps</span></h2></div>
+      <p class="section-lead"><span class="it">Il launcher è il punto di ingresso del vetro. Ogni app possiede una schermata dedicata e può essere aperta anche dall'esterno con <code>POST /api/app/&lt;id&gt;?action=open</code>. Tre app (<code>launcher</code>, <code>ble</code>, <code>wifi</code>) restano nascoste nel launcher ma accessibili via menu secondario o API.</span><span class="en">The launcher is the on-glass entry point. Every app has a dedicated screen and can also be opened externally with <code>POST /api/app/&lt;id&gt;?action=open</code>. Three apps (<code>launcher</code>, <code>ble</code>, <code>wifi</code>) stay hidden from the launcher while remaining accessible from submenus or API.</span></p>
     </div>
     <div class="gallery g4 reveal-stagger" style="transition-delay:.05s">
       <figure class="shot"><img src="img/dev-launcher.png" width="368" height="448" alt="Launcher del dispositivo" loading="lazy" decoding="async"><figcaption><b>Launcher</b> — <span class="it">menu principale; il tap apre un'app, lo swipe scorre le voci.</span><span class="en">main menu; tap to open an app, swipe to scroll items.</span></figcaption></figure>
@@ -143,6 +157,7 @@
       <figure class="shot"><img src="img/dev-diag.png" width="368" height="448" alt="Diagnostica globale" loading="lazy" decoding="async"><figcaption><b>Diagnostica</b> — <span class="it">verifica coordinata di display, touch, microfono e codec audio.</span><span class="en">coordinated check of display, touch, microphone, and audio codec.</span></figcaption></figure>
       <figure class="shot"><img src="img/dev-bruce.png" width="368" height="448" alt="Strumenti di rete" loading="lazy" decoding="async"><figcaption><b>Strumenti di rete</b> — <span class="it">utility per scansione, diagnostica e gestione delle reti locali.</span><span class="en">utilities for scanning, diagnostics, and local-network management.</span></figcaption></figure>
       <figure class="shot"><img src="img/dev-ble.png" width="368" height="448" alt="Scanner BLE" loading="lazy" decoding="async"><figcaption><b>BLE Scanner</b> — <span class="it">scansione dei dispositivi BLE vicini e dei servizi GATT.</span><span class="en">scan of nearby BLE devices and their GATT services.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-radar.png" width="1280" height="900" alt="Sparky-CSI Radar" loading="lazy" decoding="async"><figcaption><b>CSI Radar</b> — <span class="it">rilevamento presenza e respiro via Wi-Fi CSI multi-piano (SOL / P1 / PT) su schermo AMOLED e dashboard <code>/radar</code>.</span><span class="en">multi-floor Wi-Fi CSI presence and breathing detection (SOL / P1 / PT) on AMOLED glass and <code>/radar</code> dashboard.</span></figcaption></figure>
       <figure class="shot"><img src="img/dev-wifi.png" width="368" height="448" alt="Configurazione Wi-Fi" loading="lazy" decoding="async"><figcaption><b>Wi-Fi</b> — <span class="it">reti disponibili, connessione e profili salvati; SSID mascherato.</span><span class="en">available networks, connection, and saved profiles; SSID masked.</span></figcaption></figure>
     </div>
     <div class="note warn reveal" style="margin-top:20px">
@@ -215,16 +230,18 @@
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

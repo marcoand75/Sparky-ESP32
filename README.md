@@ -1,209 +1,140 @@
-# Sparky-ESP32 — il robot da scrivania
+# Sparky-ESP32
 
-[![CI](https://github.com/marcoand75/Sparky-ESP32/actions/workflows/pages.yml/badge.svg)](https://github.com/marcoand75/Sparky-ESP32/actions/workflows/pages.yml)
-[![Release](https://img.shields.io/github/v/release/marcoand75/Sparky-ESP32?label=release)](https://github.com/marcoand75/Sparky-ESP32/releases/latest)
-[![License](https://img.shields.io/github/license/marcoand75/Sparky-ESP32)](https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE)
-[![ESP32-S3](https://img.shields.io/badge/ESP32--S3-512BD4)](https://www.espressif.com/en/products/socs/esp32-s3)
+[Italiano](README.md) · [English](README.en.md)
 
-Un piccolo companion da scrivania costruito su un **ESP32-S3** con touch AMOLED rotondo: ha un
-viso che cambia espressione, un assistente vocale, il push-to-talk, la musica dall'SD, una
-galleria foto, le notizie RSS, uno scanner BLE e un'interfaccia web completa servita dal
-robot stesso.
+[![Release](https://img.shields.io/github/v/release/marcoand75/Sparky-ESP32?style=flat-square&color=00875a)](https://github.com/marcoand75/Sparky-ESP32/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/marcoand75/Sparky-ESP32/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/marcoand75/Sparky-ESP32/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/ESP32--S3-AMOLED%20368%C3%97448-0ea5e9?style=flat-square)](#hardware-e-toolchain)
+[![Website](https://img.shields.io/badge/docs-marcoand75.github.io-7c3aed?style=flat-square)](https://marcoand75.github.io/Sparky-ESP32/)
 
-Tutto gira sul dispositivo: il firmware è il prodotto, la pagina web è solo un telecomando.
-Nessun cloud obbligatorio (l'assistente può usare un server OpenAI-compatible locale oppure
-Gemini).
+**Desktop robot open-source su ESP32-S3 con display touch AMOLED 368×448, volto espressivo vettoriale, assistente vocale offline/cloud, Sparky-CSI Radar multi-piano e console Web locale senza cloud obbligatorio.**
 
-> **Versione inglese:** [`README.en.md`](README.en.md) · **Sito web:** [marcoand75.github.io/Sparky-ESP32](https://marcoand75.github.io/Sparky-ESP32/) · **Documenti:** [`docs/`](docs/) · **Firmware e checksum:** [release v1.1.0](https://github.com/marcoand75/Sparky-ESP32/releases/tag/v1.1.0)
+Sviluppato da **[Marco Andreacchio](https://marcoand75.github.io/)** ([@marcoand75](https://github.com/marcoand75)) · **[Sito del progetto & Download](https://marcoand75.github.io/Sparky-ESP32/)** · **[Pacchetti Release](https://github.com/marcoand75/Sparky-ESP32/releases/latest)**
 
-<p align="center">
-  <img src="site/img/device-face.png" alt="Il viso del robot sul display AMOLED" width="300">
-</p>
+---
 
-## Funzionalità
+## Funzionalità principali
 
-### Il viso
+- **Volto animato vettoriale (56 espressioni, 49 atti, 6 mood):** rendering diretto QSPI a 80 MHz in PSRAM, reazioni autonome a voce, tatto e accelerometro IMU, sincronia del fumetto testuale con l'audio parlato.
+- **14 app integrate sul display AMOLED:** Launcher, MP3 player (SD), Galleria foto, Emulatore Game Boy (`Peanut-GB` + audio `minigb_apu`), News RSS, Camera Stream (MJPEG), Informazioni, Impostazioni, Assistente AI, Verifica globale, Strumenti di rete, BLE Scanner, **Sparky-CSI Radar** e Wi-Fi Setup.
+- **Sparky-CSI Radar (app #14):** sensing Wi-Fi CSI multi-piano (`SOL` / `P1` / `PT`) con rilevamento presenza/movimento e stima della frequenza respiratoria (filtro Butterworth ordine 4 + FFT 512 punti), interfaccia touch AMOLED a 3 schermate e dashboard `/radar` in tempo reale via WebSocket (`:81`).
+- **Assistente vocale locale o cloud:** push-to-talk (PTT), wake word *"Hi ESP"*, chat e sintesi vocale via **[AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer)** con **auto-discovery mDNS (`_ailocalvoice._tcp`)** o qualsiasi endpoint OpenAI-compatible / Google Gemini.
+- **Console Web servita dal dispositivo:** asset compressi in Gzip a compile-time con caching `ETag` (`304`), controllo remoto dal vivo (`/control`), grafico Brain, gestore SD, API Console interattiva, **Profili rapidi (1 clic)** nelle Impostazioni (`Scrivania`, `Silenzioso`, `Risparmio`, `Notte`) e **controllo aggiornamenti su GitHub Releases** nella scheda Informazioni.
+- **Multilingue completo IT / EN:** lingua del display (`lang`) e lingua della console web (`webLang` + toggle su `/radar`) indipendenti, con zero consumo aggiuntivo di RAM sul microcontrollore.
+- **Emulatore desktop Windows (`robot_emu.exe`):** compila e avvia il firmware reale su PC tramite `raylib` con SD e LittleFS virtuali e cattura automatica screenshot (`--script`).
 
-- **56 espressioni** organizzate in un grafo di transizioni: il viso non "salta" da uno stato
-  all'altro, ci arriva percorrendo le transizioni del firmware.
-- Blinking, sguardo, micro-movimenti di vita ambientale (cuori, lacrime, sospiri, stelle) e
-  atti completi (sì, no, scansione, starnuto, rotazione degli occhi, nascondino).
-- Fumetto con testo a macchina da scrivere e da sfogliare, con code di notifiche.
-- Il motore del viso (`FaceEngine`) è lo stesso del firmware: il sito in `site/` ne fa un port
-  fedele, quindi la homepage mostra le vere forme d'occhio e le vere mosse del robot.
+---
 
-### Assistente e voce
+## Download e installazione rapida
 
-- **Gemini** o qualunque server **OpenAI-compatible** (locale o remoto): chat, STT, TTS e
-  voice chat.
-- **Server vocale locale**: [AiLocalVoiceServer](https://github.com/marcoand75/AiLocalVoiceServer)
-  — self-hosted, anche su Android: chat, STT e TTS **offline, senza abbonamenti**
-  ([guida](docs/10-Sintesi-vocale-locale.md)).
-- **Scoperta automatica (mDNS)**: il robot trova da solo il server voce sulla rete
-  (`_ailocalvoice._tcp`); i profili salvati hanno la precedenza, il server scoperto
-  subentra quando non rispondono.
-- Profili multipli con personalità, memoria e skill ("Bruce" è il profilo locale del robot).
-- Push-to-talk sul vetro con durata massima configurabile e segnalazione sullo schermo.
-- Lingue del vetro e del web indipendenti: italiano e inglese.
+> **Aggiornamenti firmware (USB):** lo schema partizioni singolo `app0` (6 MB) non usa partizioni OTA wireless. Puoi verificare la disponibilità di nuove versioni direttamente dalla Web UI (**Informazioni → Aggiornamenti GitHub**) o da [`site/download.html`](https://marcoand75.github.io/Sparky-ESP32/download.html), scaricare il pacchetto e aggiornare via USB-C.
 
-### Audio, media e intrattenimento
+### 1. Da pacchetto Release precompilato (consigliato)
 
-- Player **MP3/WAV** dall'SD con copertina e controlli, codec I2S, volume, decode 16 kHz mono.
-- **Galleria foto** dal filesystem, **notizie RSS** con cache su SD, **emulatore Game Boy**
-  con salvataggi su LittleFS.
-- Streaming video e audio dal dispositivo verso la rete (MJPEG e PCM).
+Scarica da **[GitHub Releases](https://github.com/marcoand75/Sparky-ESP32/releases/latest)**:
 
-### Le app sul vetro
+- `Sparky-ESP32-<ver>-firmware-kit.zip` — contiene l'immagine unica `-merged.bin` (`0x0`), i binari separati (`bootloader.bin`, `partitions.bin`, `firmware.bin`), gli script `flash.bat` / `flash.ps1` / `flash.sh` e `THIRD-PARTY-NOTICES.txt`.
+- `Sparky-ESP32-<ver>-emulator-win64.zip` — emulatore desktop standalone per Windows x64 (`robot_emu.exe`).
+- `SHA256SUMS.txt` — impronte SHA-256 per verificare ogni download.
 
-Launcher, Informazioni, Wi-Fi, Impostazioni, Strumenti di rete, Scanner BLE, Musica, Galleria,
-Notizie, Streaming, Diagnostica, Emulatore Game Boy e l'assistente: tutto sul display, tutto
-controllabile anche dal browser.
-
-### Connettività, API e streaming
-
-- **Wi-Fi**: reti salvate su SD, join forzato a una rete, disattivazione automatica della radio,
-  timeout e riconnessione con backoff esponenziale.
-- **BLE**: advertise, scansione, GATT (`FFE0`/`FFE1`), disattivato di default.
-- **113 route HTTP** sull'ESP32 (info, rete, Wi-Fi, app, schermo, input, config, settings,
-  notifiche, media, assistente, voice, streaming, file system, BLE, viso, notifiche push).
-- Stream video dal dispositivo e notifiche push via API.
-
-### Energia e batteria
-
-- Dimer per inattività, **display-off reale** del pannello AMOLED, disattivazione della radio
-  Wi-Fi, CPU a 80 MHz, stima dell'autonomia (ETA) imparata dalla discesa reale della batteria.
-
-### Notifiche
-
-Coda di notifiche sul fumetto con categorie (Wi-Fi, batteria, errori, info), lettura opzionale
-con TTS e API dedicata (`/api/notify`).
-
-### Web UI e sito di documentazione
-
-- **Interfaccia web servita dal robot**: nessun build step, una shell e un file per ogni scheda,
-  con pagina API in stile Swagger.
-- **Sito di documentazione statico** in [`site/`](site/): bilingue IT/EN, con il port del viso
-  del firmware, i diagrammi dell'architettura e la sintesi dei documenti tecnici.
-- Le schermate del sito si aprono **ingrandite in un lightbox**: didascalia bilingue, navigazione
-  da tastiera (`←`/`→`, `Esc`) e passaggio al 100% con un clic sull'immagine.
-- Documentazione tecnica estesa in [`docs/`](docs/README.md).
-
-## Galleria
-
-### Il dispositivo
-
-| | |
-|---|---|
-| ![Launcher del dispositivo](site/img/dev-launcher.png) <br> Il launcher sul vetro: MP3, Photo, Game Boy, News, Camera. | ![Assistente sul dispositivo](site/img/dev-assistant.png) <br> L'assistente sul vetro: profilo, microfono e motore Gemini. |
-| ![Il profilo Bruce](site/img/dev-bruce.png) <br> "Bruce", l'intelligenza locale del robot. | ![Player musicale](site/img/dev-music.png) <br> Il player MP3 con copertina e progressione. |
-| ![Galleria foto](site/img/dev-gallery.png) <br> La galleria delle foto sulla SD. | ![Notizie RSS](site/img/dev-news.png) <br> Le notizie RSS con cache su SD. |
-| ![Emulatore Game Boy](site/img/dev-gbc.png) <br> L'emulatore Game Boy con le ROM. | ![Scanner BLE](site/img/dev-ble.png) <br> Lo scanner BLE con RSSI dei dispositivi. |
-| ![Impostazioni](site/img/dev-settings.png) <br> Le impostazioni: volume, luminosità, timeout, PTT. | ![Wi-Fi](site/img/dev-wifi.png) <br> La pagina Wi-Fi: reti salvate e join forzato. |
-
-### L'interfaccia web
-
-| | |
-|---|---|
-| ![Informazioni del dispositivo](site/img/web-info.png) <br> La pagina Info: stato, rete, livelli, memoria. | ![Statistiche](site/img/web-statistiche.png) <br> Le statistiche: CPU, RAM, storage, temperature. |
-| ![API HTTP](site/img/web-api.png) <br> La pagina API: tutti gli endpoint, con esecuzione "Prova". | ![Il cervello del robot](site/img/web-brain.png) <br> Il "cervello": personalità, memoria e skill. |
-| ![Conversazione con l'assistente](site/img/web-conversazione-assistente.png) <br> La conversazione con l'assistente e le sue risposte. | ![Chat](site/img/web-conversazione-chat.png) <br> Il log della chat, in sola lettura. |
-| ![Notifiche](site/img/web-conversazione-notifiche.png) <br> Le notifiche push, con TTS opzionale. | ![Streaming e telecamere](site/img/web-streaming-telecamere.png) <br> Streaming video e telecamere IP. |
-| ![Libreria audio](site/img/web-media-mp3.png) <br> La libreria audio con dimensione e durata dei file. | ![File del dispositivo](site/img/web-file.png) <br> Il file system del dispositivo, navigabile dal browser. |
-
-## Hardware
-
-| | |
-|---|---|
-| ![La board](site/img/device-board.webp) <br> La board con i componenti chiamati. | ![Pinout](site/img/board-details.webp) <br> Il pinout completo della board. |
-
-- Waveshare **ESP32-S3-Touch-AMOLED-1.8 V2** (ESP32-S3-WROOM-1-N16R16VA: 16 MB flash,
-  8 MB PSRAM).
-- AXP2101 PMU, QMI8658 IMU, CST816S touch, ES8311 codec, CO5300 AMOLED (368×448).
-- Una micro SD (configurazione, musica, foto, log) e un piccolo altoparlante.
-
-## Uso
-
-### Compilare e flashare
-
-Servono **PlatformIO** (Core CLI o l'estensione IDE) e un cavo USB.
-
-```bash
-cd sparky-amoled
-pio run -e sparky_amoled                                     # build
-pio run -e sparky_amoled -t upload --upload-port COM10        # flash (Windows)
-# su Linux/macOS: --upload-port /dev/ttyACM0
+```powershell
+# Windows: collega Sparky via USB-C nella cartella estratta del Firmware Kit
+.\flash.bat
+# oppure in PowerShell specificando la porta:
+.\flash.ps1 -Port COM3
 ```
 
-Il firmware è `sparky-amoled/.pio/build/sparky_amoled/firmware.bin`.
-
-### Primo avvio
-
-Il robot crea `/sparky` sulla SD con `system.json`, `wifi.json` e `feeds.json`. Il Wi-Fi si
-configura dal vetro (pagina Wi-Fi) o dal web; la chiave dell'assistente si inserisce dal web
-(scheda Assistente) o dal vetro.
-
-### Configurazione
-
-- Dal vetro: **Impostazioni** (volume, luminosità, voce, risparmio energetico, barra di stato,
-  lingua, notifiche) e **Wi-Fi**.
-- Dal web: `http://<ip-del-robot>/` — le stesse impostazioni più la pagina API.
-- Sulla SD: `/sparky/system.json` (impostazioni), `/sparky/wifi.json` (reti),
-  `/sparky/feeds.json` (notizie), `/sparky/music` (audio), `/sparky/photos`.
-
-### Uso quotidiano
-
-1. Accendi il robot e collegati alla sua rete.
-2. Dal vetro scegli l'app (musica, foto, notizie, Game Boy, streaming) oppure tieni premuto per
-   il push-to-talk e parla con l'assistente.
-3. Dal browser apri `http://<ip-del-robot>/` per il telecomando completo, la pagina API e le
-   statistiche.
-
-### Sviluppo del sito
-
-Il sito in `site/` è statico e non ha build step:
-
 ```bash
-python3 -m http.server 8765 --directory site     # Linux/macOS
-py -m http.server 8765 --directory site           # Windows
+# Linux / macOS
+chmod +x flash.sh && ./flash.sh /dev/ttyACM0
 ```
 
-Le statistiche del repository (commit, file, righe di codice) si rigenerano con
-`pwsh tools/site_update.ps1`, che scrive i valori reali direttamente nell'HTML; il controllo
-di conformità allo standard di sito v2.0.0 si esegue con `py tools/check_site.py` (deve
-uscire con 0 errori e 0 avvisi).
+### 2. Compilazione da sorgenti (PlatformIO)
 
-La procedura completa di aggiornamento è descritta in [`docs/SITE-UPDATE.md`](docs/SITE-UPDATE.md),
-in [`SITE_GOVERNANCE.md`](SITE_GOVERNANCE.md) e in [`docs/SITE-PROFILE.md`](docs/SITE-PROFILE.md);
-lo standard applicato è in [`docs/SITE-STANDARD.md`](docs/SITE-STANDARD.md).
+```powershell
+git clone https://github.com/marcoand75/Sparky-ESP32.git
+cd Sparky-ESP32\sparky-amoled
+pio run -e sparky_amoled
+pio run -e sparky_amoled -t upload --upload-port <COM_PORT>
+pio device monitor --port <COM_PORT> --baud 115200
+```
+
+Per generare in locale tutti gli artefatti di rilascio (`dist/` e `release/`):
+
+```powershell
+pwsh tools\build_release.ps1 -BuildEmulator
+```
+
+Per compilare l'emulatore desktop con MinGW-w64 e auto-download di `raylib` 6.2:
+
+```powershell
+pwsh sparky-amoled\tools\emu_build.ps1 -FetchRaylib
+```
+
+---
+
+## Hardware e toolchain
+
+- **Scheda:** Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 (ESP32-S3 N16R8: 16 MB Flash, 8 MB PSRAM OPI)
+- **Display & Touch:** SH8601/CO5300 AMOLED 368×448 QSPI @ 80 MHz · CST816S/CST820 I²C
+- **Audio, IMU, Alimentazione:** Codec ES8311 + microfono singolo I²S 16 kHz, IMU QMI8658, PMU AXP2101, RTC PCF85063A, microSD 1-bit
+- **Framework:** PlatformIO `espressif32@8.0.0` (`arduino`, C++17), ESP-SR, ArduinoJson 7, Arduino_GFX, NimBLE-Arduino, WebSockets, Peanut-GB, `raylib` 6.2 (solo emulatore).
+
+Dettagli completi dei pin in [`docs/2-Hardware.md`](docs/2-Hardware.md) e [`sparky-amoled/Config.h`](sparky-amoled/Config.h).
+
+---
+
+## Struttura del repository
+
+```text
+Sparky-ESP32/
+├── VERSION                         # Versione SemVer canonica (es. 1.2.0)
+├── CHANGELOG.md                    # Storico modifiche (Keep a Changelog)
+├── LICENSE                         # Licenza MIT
+├── THIRD-PARTY-NOTICES.txt         # Attribuzioni e licenze di terze parti
+├── CONTRIBUTING.md                 # Guida per contribuire (IT/EN)
+├── CODE_OF_CONDUCT.md              # Codice di condotta (Contributor Covenant 2.1)
+├── SECURITY.md                     # Politica di sicurezza e segnalazioni
+├── sparky-amoled/                  # Firmware ESP32-S3 (PlatformIO) + emulator/
+│   ├── src/                        # Codice C++, face engine, apps (CSI Radar), web/assets/
+│   └── emulator/                   # Emulatore desktop Windows (raylib)
+├── docs/                           # Documentazione tecnica completa (12+ guide & specs)
+├── site/                           # Sito GitHub Pages (SITE_STANDARD v2.1)
+├── tools/                          # Script flash USB, release packager, capture & check_site.py
+└── tests/                          # Test offline (consistenza repo, sintassi Web UI & i18n)
+```
+
+---
+
+## Verifica e test
+
+```powershell
+# Verifiche offline (eseguite anche in GitHub Actions CI)
+py tests/test_repo_consistency.py
+node tests/test_web_assets.mjs
+py tools/check_site.py --config site.config.json
+
+# Smoke test su hardware fisico connesso in LAN
+py tools/boot_test.py 3 10
+py tools/api_sweep.py <SPARKY_IP>
+```
+
+---
 
 ## Documentazione
 
-La documentazione tecnica completa è in [`docs/`](docs/README.md):
+- Indice completo: [`docs/README.md`](docs/README.md)
+- Architettura & ciclo frame: [`docs/1-Architettura.md`](docs/1-Architettura.md)
+- API HTTP (`122` handler su `98` URI + WebSocket `:81`): [`docs/5-API-HTTP.md`](docs/5-API-HTTP.md)
+- Sparky-CSI Radar Spec: [`docs/sparky_csi_radar_spec.md`](docs/sparky_csi_radar_spec.md)
+- Assistente vocale locale offline: [`docs/10-Sintesi-vocale-locale.md`](docs/10-Sintesi-vocale-locale.md)
+- Processo di rilascio: [`docs/RELEASE.md`](docs/RELEASE.md) e [`docs/RELEASE_NOTES/1.2.0.md`](docs/RELEASE_NOTES/1.2.0.md)
 
-1. [Architettura](docs/1-Architettura.md)
-2. [Hardware](docs/2-Hardware.md)
-3. [Compilazione e flash](docs/3-Compilazione-e-flash.md)
-4. [Standard di sviluppo](docs/4-Standard-di-sviluppo.md)
-5. [API HTTP](docs/5-API-HTTP.md)
-6. [Rete](docs/6-Rete.md)
-7. [Testing](docs/7-Testing.md)
-8. [Limiti e lavoro aperto](docs/8-Limiti-e-aperto.md)
-9. [Lingua](docs/9-Lingua.md)
-10. [La sintesi vocale locale](docs/10-Sintesi-vocale-locale.md)
+---
 
-La stessa documentazione è sintetizzata, in italiano e inglese, nella pagina
-[Documentazione firmware](site/docs.html) del sito.
+## Licenza, attribuzioni e autore
 
-## OTA
-
-L'OTA **non è attivo** su questa board: la tabella delle partizioni ha un solo slot applicativo
-da 6 MB (`app0`) oltre alle partizioni SPIFFS/modello, quindi non esiste uno slot secondario in
-cui scrivere la nuova immagine mentre la vecchia gira. Vedi
-[docs/8](docs/8-Limiti-e-aperto.md#ota) per il layout che lo abiliterebbe. Gli aggiornamenti
-si flashano via USB.
-
-## Licenza
-
-MIT — vedi [LICENSE](LICENSE). Firmware e web UI sono lavoro originale; le librerie di terze
-parti mantengono le proprie licenze (Arduino-GFX, NimBLE, ArduinoJson, ESP32-audioI2S,
-Chart.js, l'emulatore Game Boy).
+- **Autore / Author:** **Marco Andreacchio** ([@marcoand75](https://github.com/marcoand75)) · [marcoand75.github.io](https://marcoand75.github.io/) · `marcoand75@gmail.com`
+- **Licenza:** [MIT License](LICENSE) — Copyright © 2026 Marco Andreacchio (marcoand75)
+- **Terze parti:** tutte le librerie open-source integrate e le relative licenze sono elencate in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).

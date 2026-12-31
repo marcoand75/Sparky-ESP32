@@ -17,7 +17,7 @@ Ogni modifica si verifica con uno strumento che produce un numero o un'immagine:
 ## 7.2 Boot test
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\boot_test.py 3 10
+py tools\boot_test.py 3 10
 ```
 
 Il primo argomento è il numero di reset, il secondo i secondi di log per ciascun boot.
@@ -29,7 +29,7 @@ chiamarlo bug.
 ## 7.3 Prestazioni: `/api/perf`
 
 ```powershell
-(Invoke-RestMethod http://192.168.100.79/api/perf).perf
+(Invoke-RestMethod http://<SPARKY_IP>/api/perf).perf
 ```
 
 Restituisce `frame avg/max (fps)`, le medie per stadio (`sensors, brain, face, web, push,
@@ -56,12 +56,12 @@ Il player in riproduzione costa: decoder (~4 ms/frame) + push (~30 ms) → ~13�
 
 ```powershell
 # PNG leggibile: apre l'app, aspetta, cattura e converte il BMP
-& E:\PWA\Sparky-ESP32\tools\snap.ps1 -App launcher -Name launcher
+.\tools\snap.ps1 -App launcher -Name launcher
 # solo cattura (senza aprire app): la faccia
-& E:\PWA\Sparky-ESP32\tools\snap.ps1 -Raw -Name face
+.\tools\snap.ps1 -Raw -Name face
 
 # BMP + mappa ASCII + statistiche (l'analisi al pixel)
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\shot.py launcher launcher
+py tools\shot.py launcher launcher
 ```
 
 `snap.ps1` salva `<nome>.bmp` e `<nome>.png` in `tools/out/`: il PNG si legge direttamente
@@ -82,11 +82,11 @@ footer, la cover al posto sbagliato, lo spettro dietro la barra, le bande vuote.
 ## 7.5 Lo sweep delle API
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\api_sweep.py 192.168.100.79
+py tools\api_sweep.py <SPARKY_IP>
 ```
 
 Lo sweep chiama le route core in sola lettura, quattro endpoint POST che devono
-rifiutare un body vuoto e lo stato GET di tutte le **13 app**. Non esegue le operazioni
+rifiutare un body vuoto e lo stato GET di tutte le **14 app**. Non esegue le operazioni
 distruttive (reboot, cancellazioni, upload, connessioni): per queste si usano test
 mirati. Il numero totale cambia se il tool viene esteso; il criterio è `0 not ok`.
 Con `/api/assistant/models`, `/api/assistant/voicebox`, `/api/levels` e `/api/screen` un
@@ -96,15 +96,15 @@ body vuoto può dare 400: è la risposta corretta, non un errore.
 
 ```powershell
 # un tap in face unit (la copertina del player: x 6..58, y -8..44)
-Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=30&y=20" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=30&y=20" -Method Post
 # una riga del launcher (riga n: y = -23 + n*20,5, centro +9)
-Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=64&y=7" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=64&y=7" -Method Post
 # i tre tasti di vetro (y circa 100)
-Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=21&y=100" -Method Post   # precedente
-Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=64&y=100" -Method Post   # conferma
-Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=107&y=100" -Method Post  # successivo
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=21&y=100" -Method Post   # precedente
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=64&y=100" -Method Post   # conferma
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=107&y=100" -Method Post  # successivo
 # un tasto laterale: short/long  (boot = KEY_UP, pwr = KEY_DOWN)
-Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=long" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/button?btn=boot&kind=long" -Method Post
 ```
 
 **Le gesture sono in face unit, non in pixel** (è l'errore più facile: `?x=92&y=175` non
@@ -140,10 +140,10 @@ POST /api/input/button?btn=boot&kind=short → seriale: "screen: on (button)"
 ## 7.7 Il player
 
 ```powershell
-Invoke-RestMethod "http://192.168.100.79/api/app/music" -Method Post | Out-Null   # apre
-Invoke-RestMethod "http://192.168.100.79/api/app/music?cmd=ok" -Method Post        # play
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/music" -Method Post | Out-Null   # apre
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/music?cmd=ok" -Method Post        # play
 Start-Sleep 5
-(Invoke-RestMethod "http://192.168.100.79/api/app/music") | Select-Object state,track,index
+(Invoke-RestMethod "http://<SPARKY_IP>/api/app/music") | Select-Object state,track,index
 ```
 
 La pagina MP3 ha il **player in alto** (stato, progresso, volume) e sotto la **libreria** come
@@ -195,8 +195,8 @@ Aprire `http://<ip>/control` dal browser:
 ## 7.11 Il seriale
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py log 12
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py send "perf" 3
+py tools\serial_log.py log 12
+py tools\serial_log.py send "perf" 3
 ```
 
 Il seriale è **solo diagnostica**: `Serial.setTxTimeoutMs(0)` fa sì che una scrittura non
@@ -216,16 +216,16 @@ Per il Game Boy:
 
 ```powershell
 # apre l'app; lo stato deve passare da closed a browsing
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?action=open" -Method Post
-(Invoke-RestMethod "http://192.168.100.79/api/app/gbc") | Select-Object state,active
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?action=open" -Method Post
+(Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc") | Select-Object state,active
 
 # screenshot della pagina corrente
-Invoke-WebRequest "http://192.168.100.79/api/screen.bmp" -OutFile tools/out/gbc-test.bmp
+Invoke-WebRequest "http://<SPARKY_IP>/api/screen.bmp" -OutFile tools/out/gbc-test.bmp
 
 # A/B e chiusura: BOOT breve=A, PWR breve=B, PWR lungo=torna alla home
-Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=short" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=pwr&kind=short" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=pwr&kind=long" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/button?btn=boot&kind=short" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/button?btn=pwr&kind=short" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/button?btn=pwr&kind=long" -Method Post
 ```
 
 ### L'audio del Game Boy
@@ -236,15 +236,15 @@ nell'API dicono se la catena funziona.
 
 ```powershell
 # 1. avvia la ROM (indice 0 = Aliens, 14 = Tetris DX nell'elenco del device)
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=load&arg=0" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?cmd=load&arg=0" -Method Post
 Start-Sleep -Seconds 12
 
 # 2. la ROM suona?
-(Invoke-RestMethod "http://192.168.100.79/api/app/gbc") |
+(Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc") |
   Select-Object state,gameTitle,apu,audioFrames,audioNonZeroFrames,audioPeak
 
 # 3. i campioni sono usciti davvero?
-(Invoke-RestMethod "http://192.168.100.79/api/diag") |
+(Invoke-RestMethod "http://<SPARKY_IP>/api/diag") |
   Select-Object pa,pPushed,pQueued,i2sWritten,i2sTimeouts,codecOk,rxPeak
 ```
 
@@ -272,7 +272,7 @@ La precedenza tra la shell e la pagina è la cosa fragile di questa API: `open`,
 che ogni comando arrivi a chi gli spetta e che nessuno azzeri il gioco in corso.
 
 ```powershell
-$b = "http://192.168.100.79/api/app/gbc"
+$b = "http://<SPARKY_IP>/api/app/gbc"
 Invoke-RestMethod "$b?cmd=library" -Method Post   # -> {"ok":true,"action":"library"}
 (Invoke-RestMethod $b).state                      # browsing
 Invoke-RestMethod "$b?cmd=load&arg=0" -Method Post # -> {"ok":true,"action":"load","index":0}
@@ -299,16 +299,16 @@ gestione del risparmio energetico, i comandi web arriverebbero a un device addor
 sembrerebbero non fare nulla. La prova copre i tre punti dell'accordo.
 
 ```powershell
-$b = "http://192.168.100.79/api/app/gbc"
+$b = "http://<SPARKY_IP>/api/app/gbc"
 # 1. display spento (attendere la soglia di inattività, o spegnerlo a mano)
-(Invoke-RestMethod "http://192.168.100.79/api/info").screenOn   # False
+(Invoke-RestMethod "http://<SPARKY_IP>/api/info").screenOn   # False
 # 2. un comando qualunque sveglia il vetro e la radio
 Invoke-RestMethod "$b?cmd=load&arg=0" -Method Post
-(Invoke-RestMethod "http://192.168.100.79/api/info") |
+(Invoke-RestMethod "http://<SPARKY_IP>/api/info") |
   Select-Object screenOn,netOk,lowPower        # screenOn True, netOk True
 # 3. la lettura dello stato è attività: la pagina aperta tiene vivo il device
 #    (con la scheda Game Boy aperta nel browser, oltre i 300 s di inattività)
-(Invoke-RestMethod "http://192.168.100.79/api/info") |
+(Invoke-RestMethod "http://<SPARKY_IP>/api/info") |
   Select-Object uptime,screenOn,netOk,lowPower  # uptime > 300, screenOn True
 ```
 
@@ -323,7 +323,7 @@ pannello dalla rete lascia la richiesta appesa e il device sparisce dalla rete (
 riavviando il chip via `esptool chip-id`, che resetta il chip). Il wake via comando
 dell'app Game Boy è il percorso sicuro.
 
-Attenzione: **aprire la porta seriale (`COM10`) può riavviare il device**: l'ESP32-S3 è
+Attenzione: **aprire la porta seriale (`<COM_PORT>`) può riavviare il device**: l'ESP32-S3 è
 sulla USB-UART e il reset automatico della porta (DTR/RTS) arriva al chip
 (`rst:0x15 (USB_UART_CHIP_RESET)`). Il banner di avvio che si vede nel log non è quindi un
 crash: è il reset del monitor. Per guardare il seriale mentre il device lavora serve un
@@ -332,7 +332,7 @@ terminale che non tocchi DTR/RTS (o un `pyserial` con `dtr=0`).
 ### La scheda Game Boy del web
 
 La prova end-to-end della scheda (`src/web/assets/tabs/gbc.js`) si fa sul device vero, non
-sul mock: aprire `http://192.168.100.79/` → Media → Game Boy → Start. I criteri sono: lo
+sul mock: aprire `http://<SPARKY_IP>/` → Media → Game Boy → Start. I criteri sono: lo
 stato diventa "connesso", l'anteprima mostra il vetro (ms e dimensione del fotogramma),
 la libreria elenca le ROM della scheda e premere una ROM la avvia. Il comando si vede nel
 seriale (`gbc: loaded '…'`) e in `/api/app/gbc` (`state=playing`).
@@ -348,10 +348,10 @@ no-store`, quindi un reload prende sempre il JS nuovo.
 
 ```sh
 # i media generati (ROM di prova, toni, immagini): non serve nessuna ROM commerciale
-py testdata/stage_testdata.py --set smoke --base-url http://192.168.100.79
+py testdata/stage_testdata.py --set smoke --base-url http://<SPARKY_IP>
 
 # il set demo del robot vero (foto + streams.json con la password redatta)
-py testdata/stage_testdata.py --set device --base-url http://192.168.100.79
+py testdata/stage_testdata.py --set device --base-url http://<SPARKY_IP>
 ```
 
 Lo script rilegge ogni file e confronta il checksum con `testdata/manifest.json`: la
@@ -410,9 +410,9 @@ Per ogni modifica che tocca l'UI o un servizio:
 
   ```powershell
   # 1. la pagina sul vetro
-  Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=open" -Method Post
+  Invoke-RestMethod "http://<SPARKY_IP>/api/app/ble?cmd=open" -Method Post
   # 2. il dito sulla riga "Bluetooth": la radio non entra accanto al web -> riavvio
-  Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=40&y=-15" -Method Post
+  Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=40&y=-15" -Method Post
   ```
 
   Console attesa: `ctl: task start (want on, restart allowed 1)`, `ble: not enough internal
@@ -473,15 +473,15 @@ descritto per intero in **10-Sintesi-vocale-locale.md**. Sequenza minima:
 curl http://<ip-del-server>:17500/health
 
 # 2. il robot lo raggiunge?
-Invoke-RestMethod "http://192.168.100.79/api/assistant/verify" -Method Post `
+Invoke-RestMethod "http://<SPARKY_IP>/api/assistant/verify" -Method Post `
   -ContentType "application/json" -Body '{"url":"http://<ip-del-server>:17500"}'
 
 # 3. il robot parla (la notifica deve uscire dallo speaker)
-Invoke-RestMethod "http://192.168.100.79/api/voice/tts?text=Buongiorno" -Method Post
-(Invoke-RestMethod "http://192.168.100.79/api/voice/status") | Format-List
+Invoke-RestMethod "http://<SPARKY_IP>/api/voice/tts?text=Buongiorno" -Method Post
+(Invoke-RestMethod "http://<SPARKY_IP>/api/voice/status") | Format-List
 
 # 4. il robot capisce (STT dal microfono, poi LLM, poi TTS)
-Invoke-RestMethod "http://192.168.100.79/api/chat?text=Sai leggere i tuoi sensori?" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/chat?text=Sai leggere i tuoi sensori?" -Method Post
 ```
 
 I criteri sono: `ok:true` nella verifica del profilo, `voice/status` con `ok:true` e

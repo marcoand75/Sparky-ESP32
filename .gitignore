@@ -81,3 +81,4 @@ python_installer.exe
 SerialReader.exe
 SerialReader.cs
 release/
+dist/

@@ -13,14 +13,14 @@
 CXX      ?= g++
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -I../src -I. -DEMULATOR -DEMU_LCD_W=368 -DEMU_LCD_H=448
 CXXFLAGS += -DGAMEBOY_ENABLE=1 -DMUSIC_ENABLE=1 -DGALLERY_ENABLE=1 -DNEWS_ENABLE=1 -DSTREAM_ENABLE=1
-CXXFLAGS += -DBRUCE_APPS_ENABLE=0
+CXXFLAGS += -DBRUCE_APPS_ENABLE=0 -DCSI_RADAR_ENABLE=0
 # The .d files: a change in a header rebuilds every object that includes it (the mock
 # Arduino.h changes often, and a stale object silently links against the old class).
 CXXFLAGS += -MMD -MP
 LDFLAGS  := -static -static-libgcc -static-libstdc++
 
 # raylib (the window, the input and the audio playback)
-RAYLIB   ?= C:/Users/marco/AppData/Local/Temp/kilo/emu-tools/raylib/raylib-6.2_win64_mingw-w64
+RAYLIB   ?= .cache/raylib/raylib-6.2_win64_mingw-w64
 CXXFLAGS += -I"$(RAYLIB)/include"
 LDLIBS   := -L"$(RAYLIB)/lib" -lraylib -lopengl32 -lgdi32 -lwinmm
 

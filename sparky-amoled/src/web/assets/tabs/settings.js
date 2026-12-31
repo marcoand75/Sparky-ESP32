@@ -1,5 +1,5 @@
-// The settings: the voice, the reactions, the power saving and the status bar.
-// One panel per subject, so the page reads as a form and not as a wall of switches.
+// The settings: quick profiles, voice, reactions, power saving and status bar.
+// One panel per subject, with technical tweaks grouped cleanly in Advanced sections.
 
 import App, { $, esc, icon } from '../app.js';
 import { setLang } from '../i18n.js';
@@ -11,6 +11,25 @@ const PTT_MAX = [10, 20, 30, 60];
 const IDLE_DIM = [[0, 'mai'], [1, '1 min'], [2, '2 min'], [3, '5 min'], [4, '10 min'], [5, '15 min']];
 const IDLE_OFF = [[0, 'mai'], [1, '5 min'], [2, '10 min'], [3, '30 min'], [4, '60 min']];
 const WIFI_OFF = [[0, 'mai'], [1, '1 min'], [2, '2 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']];
+
+const PRESETS = {
+  desk: {
+    levels: { volume: 65, brightness: 100 },
+    settings: { sounds: true, autonomous: true, wakeWord: true, eco: false, wifiSleep: false, idleDim: 2, idleOff: 0, wifiOff: 0, notifySys: true },
+  },
+  quiet: {
+    levels: { volume: 35 },
+    settings: { sounds: false, wakeWord: false, notifyTts: false, audioEnabled: false, autonomous: true, eco: false, idleDim: 1 },
+  },
+  eco: {
+    levels: { brightness: 60 },
+    settings: { eco: true, wifiSleep: true, idleDim: 1, idleOff: 1, wifiOff: 2 },
+  },
+  night: {
+    levels: { volume: 20, brightness: 25 },
+    settings: { sounds: false, autonomous: false, wakeWord: false, eco: true, idleDim: 1, idleOff: 1, notifySys: false, notifyTts: false },
+  },
+};
 
 const sw = (id, label, hint) => `
   <div class="row">
@@ -34,15 +53,22 @@ export default App.register({
   label: 'Impostazioni',
   icon: 'settings',
   group: 'Dispositivo',
-  hint: 'La voce, le reazioni, il risparmio e la barra di stato',
+  hint: 'Profili rapidi, voce, risparmio e barra di stato',
 
   render() {
     const t = (id, label) =>
       `<button class="subtab${id === 'ui' ? ' active' : ''}" role="tab" aria-selected="${id === 'ui' ? 'true' : 'false'}" data-sub="${id}">${label}</button>`;
-    // Connectivity is a sub-tab here too, so every hardware setting lives together.
     const connTab = App.tabs.find((x) => x.id === 'conn');
     const connHtml = connTab && connTab.render ? connTab.render() : '';
     return `
+    <div class="preset-bar">
+      <span class="preset-label">Profili rapidi:</span>
+      <button type="button" class="preset-btn" data-preset="desk">Scrivania</button>
+      <button type="button" class="preset-btn" data-preset="quiet">Silenzioso</button>
+      <button type="button" class="preset-btn" data-preset="eco">Risparmio</button>
+      <button type="button" class="preset-btn" data-preset="night">Notte</button>
+    </div>
+
     <div class="subnav" role="tablist">${t('ui', 'Interfaccia')}${t('voice', 'Voce')}${t('power', 'Risparmio')}${t('notif', 'Notifiche')}${t('conn', 'Connettività')}</div>
 
     <div class="settings-actions">
@@ -71,10 +97,15 @@ export default App.register({
             <div class="rows">
               ${sw('statusBattery', 'Pila', 'Cella e percentuale')}
               ${sw('statusNet', 'Rete', 'Icona Wi-Fi')}
-              ${sw('statusActivity', 'Attività', 'Impulsi Wi-Fi e chip')}
-              ${sw('statusPower', 'Risparmio', 'Foglia in low power')}
-              ${sw('micAlways', 'Microfono sempre in home')}
             </div>
+            <details class="adv-box">
+              <summary>Opzioni avanzate</summary>
+              <div class="rows">
+                ${sw('statusActivity', 'Attività', 'Impulsi Wi-Fi e chip')}
+                ${sw('statusPower', 'Risparmio', 'Foglia in low power')}
+                ${sw('micAlways', 'Microfono sempre in home')}
+              </div>
+            </details>
           </div>
         </section>
       </div>
@@ -101,10 +132,15 @@ export default App.register({
               ${sw('wake', 'Wake word (Hi ESP)')}
               ${sw('sounds', 'Suoni del viso')}
               ${sw('auto', 'Autonomo', 'Da solo: esplora, guarda, si annoia')}
-              ${sw('imu', 'Reagisce al movimento (IMU)')}
-              ${sw('aud', 'Reagisce al suono')}
-              ${sw('csvLog', 'Log CSV su SD (eventi)')}
             </div>
+            <details class="adv-box">
+              <summary>Opzioni avanzate</summary>
+              <div class="rows">
+                ${sw('imu', 'Reagisce al movimento (IMU)')}
+                ${sw('aud', 'Reagisce al suono')}
+                ${sw('csvLog', 'Log CSV su SD (eventi)')}
+              </div>
+            </details>
           </div>
         </section>
       </div>
@@ -125,12 +161,17 @@ export default App.register({
                 <div id="wrap-idleOff">${sel('idleOff', IDLE_OFF, 0)}</div>
               </div>
               ${sw('eco', 'Modalità eco', '15 fps invece di 30')}
-              ${sw('wifiSleep', 'Wi-Fi modem sleep', 'Meno consumo, più latenza')}
-              <div class="row stack">
-                <span class="r-label">Spegni Wi-Fi a schermo spento <small>per non consumare; la radio torna con lo schermo</small></span>
-                <div id="wrap-wifiOff">${sel('wifiOff', WIFI_OFF, 0)}</div>
-              </div>
             </div>
+            <details class="adv-box">
+              <summary>Opzioni avanzate</summary>
+              <div class="rows">
+                ${sw('wifiSleep', 'Wi-Fi modem sleep', 'Meno consumo, più latenza')}
+                <div class="row stack">
+                  <span class="r-label">Spegni Wi-Fi a schermo spento <small>per non consumare; la radio torna con lo schermo</small></span>
+                  <div id="wrap-wifiOff">${sel('wifiOff', WIFI_OFF, 0)}</div>
+                </div>
+              </div>
+            </details>
           </div>
         </section>
       </div>
@@ -166,8 +207,6 @@ export default App.register({
     const $id = (id) => root.querySelector('#' + id);
     const msg = $id('setMsg');
 
-    // Sub-tabs: show one group of panels at a time. The panels stay in the DOM (only
-    // hidden), so every handler below keeps finding its element by id.
     const activate = (sid) => {
       root.querySelectorAll('.subtab').forEach((b) => {
         const on = b.dataset.sub === sid;
@@ -175,7 +214,6 @@ export default App.register({
         b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
       root.querySelectorAll('.subpane').forEach((p) => p.classList.toggle('active', p.dataset.pane === sid));
-      // Connectivity is a full sub-tab module: mount it once, inside its pane.
       if (sid === 'conn') {
         const ct = App.tabs.find((x) => x.id === 'conn');
         const pane = root.querySelector('.subpane[data-pane="conn"]');
@@ -210,14 +248,14 @@ export default App.register({
       chk('statusActivity', d.statusActivity);
       chk('statusPower', d.statusPower);
       chk('micAlways', d.micAlways);
-      set('webLang', d.webLang);  // the page language (independent from the glass)
+      set('webLang', d.webLang);
       chk('notifySys', d.notifySys);
       chk('notifyTts', d.notifyTts);
-      const m = (d.notifyMask === undefined || d.notifyMask === null) ? 15 : d.notifyMask;
-      if ($id('nmNet')) $id('nmNet').checked = !!(m & 1);
-      if ($id('nmPower')) $id('nmPower').checked = !!(m & 2);
-      if ($id('nmError')) $id('nmError').checked = !!(m & 4);
-      if ($id('nmInfo')) $id('nmInfo').checked = !!(m & 8);
+      const mask = Number(d.notifyMask !== undefined ? d.notifyMask : 15);
+      chk('nmNet', (mask & 1) !== 0);
+      chk('nmPower', (mask & 2) !== 0);
+      chk('nmError', (mask & 4) !== 0);
+      chk('nmInfo', (mask & 8) !== 0);
     };
 
     try {
@@ -259,8 +297,6 @@ export default App.register({
                   ($id('nmInfo') && $id('nmInfo').checked ? 8 : 0),
     });
 
-    // A test message through the same door the system uses: it shows the balloon (and
-    // the voice, if the option is on and the server answers).
     const nmMsg = $id('nmMsg');
     if ($id('btnNotifyTest')) {
       $id('btnNotifyTest').addEventListener('click', async () => {
@@ -274,10 +310,6 @@ export default App.register({
       });
     }
 
-    // Auto-save: any change (a switch, a select) is saved on its own after a short
-    // debounce, with a small toast, so the user never has to remember "Salva". The
-    // Salva button stays for an immediate, explicit save. webLang is separate: it
-    // applies the page language at once (see below).
     let saveT = null;
     let dirty = false;
     const doSave = async (silent) => {
@@ -297,20 +329,55 @@ export default App.register({
       saveT = setTimeout(() => doSave(true), 500);
     };
     root.querySelectorAll('input, select').forEach((el) => {
-      if (el.id === 'webLang') return;  // handled on its own (language applies at once)
+      if (el.id === 'webLang') return;
       el.addEventListener('change', queueSave);
     });
-    // If the user leaves before the debounce fires, flush the pending change.
     App._setFlush = () => { if (dirty) doSave(true); };
 
     $id('btnSave').addEventListener('click', () => doSave(false));
 
-    // The page language is its own setting and applies at once, without Save: the
-    // glass may stay Italian while the page is English.
     $id('webLang').addEventListener('change', async (e) => {
       const v = Number(e.target.value);
-      setLang(v === 1 ? 'en' : 'it');
+      const code = v === 1 ? 'en' : 'it';
+      try { localStorage.setItem('sparky-web-lang', code); } catch (err) {}
+      setLang(code);
       try { await App.post('/api/settings', { webLang: v }); } catch (err) { /* local */ }
+    });
+
+    root.querySelectorAll('.preset-btn').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const p = PRESETS[b.dataset.preset];
+        if (!p) return;
+        const merged = Object.assign({}, App.state.settings || {}, p.settings);
+        fill(merged);
+        dirty = false;
+        clearTimeout(saveT);
+        try {
+          if (p.levels) {
+            await App.post('/api/levels', p.levels);
+            if (p.levels.volume !== undefined) {
+              const ve = document.getElementById('vol');
+              const vv = document.getElementById('volVal');
+              if (ve) ve.value = p.levels.volume;
+              if (vv) vv.textContent = p.levels.volume + '%';
+            }
+            if (p.levels.brightness !== undefined) {
+              const be = document.getElementById('b');
+              const bv = document.getElementById('bVal');
+              if (be) be.value = p.levels.brightness;
+              if (bv) bv.textContent = p.levels.brightness + '%';
+            }
+          }
+          await App.post('/api/settings', collect());
+          App.state.settings = Object.assign(App.state.settings || {}, p.settings, p.levels || {});
+          msg.className = 'msg ok';
+          msg.textContent = 'profilo applicato';
+          App.toast('profilo applicato', 'ok', 1200);
+        } catch (err) {
+          msg.className = 'msg err';
+          msg.textContent = 'errore: ' + err.message;
+        }
+      });
     });
 
     $id('btnReload').addEventListener('click', async () => {
@@ -328,7 +395,6 @@ export default App.register({
   },
 
   unmount() {
-    // A pending auto-save (debounce not fired yet) is flushed before leaving.
     if (App._setFlush) { App._setFlush(); App._setFlush = null; }
   },
 });

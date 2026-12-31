@@ -9,6 +9,7 @@ littlefs/
 roms/
 saves/
 build/
+.cache/
 
 # assets/device.png: the optional photo of the device used as the background of the
 # emulator (local file, it replaces the drawn shell)

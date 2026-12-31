@@ -4,8 +4,8 @@
 
 | Cosa | Dove / versione |
 |---|---|
-| PlatformIO | `C:\Users\marco\.platformio\penv\Scripts\pio.exe` |
-| Firmware | `E:\PWA\Sparky-ESP32\sparky-amoled` |
+| PlatformIO | `pio` |
+| Firmware | `sparky-amoled` |
 | Env | `sparky_amoled` |
 | Board | `waveshare_esp32_s3_touch_amoled_18` |
 | Platform | `espressif32@8.0.0` |
@@ -19,9 +19,14 @@
 `Sparky-ESP32` non viene trovato.
 
 ```powershell
-cd E:\PWA\Sparky-ESP32\sparky-amoled
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled -t upload --upload-port COM10
+cd sparky-amoled
+pio run -e sparky_amoled
+
+Oppure per pacchetti release con immagine unificata `-merged.bin` e script USB:
+```powershell
+pwsh tools\build_release.ps1 -BuildEmulator
+```
+pio run -e sparky_amoled -t upload --upload-port <COM_PORT>
 ```
 
 Build di riferimento (2026-11-20): **RAM 47,2% (154.736 B), Flash 42,7% (2.688.458 B
@@ -50,7 +55,7 @@ modifica `platformio.ini` e non patcha `firmware.elf`.
 
 ## 3.4 Flash e primo avvio
 
-1. `pio run -e sparky_amoled -t upload --upload-port COM10` (USB CDC, il reset lo fa esptool).
+1. `pio run -e sparky_amoled -t upload --upload-port <COM_PORT>` (USB CDC, il reset lo fa esptool).
 2. La prima volta: formattare la SD in FAT32. Il firmware crea `/sparky` e le directory
    necessarie; per le ROM Game Boy preparare `/sparky/gbc` e copiare dentro file `.gb`,
    `.gbc` o `.rom`.
@@ -64,11 +69,11 @@ modifica `platformio.ini` e non patcha `firmware.elf`.
 
 ```powershell
 # 12 s di log (reset incluso)
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py log 12
+py tools\serial_log.py log 12
 # reset + log
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py reset 10
+py tools\serial_log.py reset 10
 # un comando alla console
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\serial_log.py send "perf" 3
+py tools\serial_log.py send "perf" 3
 ```
 
 **Regola d'oro**: il seriale non deve mai bloccare il robot. Con la USB CDC la scrittura
@@ -117,7 +122,7 @@ La directory `emulator/` contiene una build desktop separata dal firmware, con M
 stub di hardware. Richiede un toolchain C/C++ (`make`, compilatore e `g++`).
 
 ```powershell
-make -C E:\PWA\Sparky-ESP32\sparky-amoled\emulator
+pwsh sparky-amoled\tools\emu_build.ps1 -FetchRaylib
 ```
 
 La build completa dell'emulatore non era disponibile nell'ambiente Windows usato per il
@@ -128,7 +133,7 @@ prima di considerare l'emulatore utilizzabile va completata una build host reale
 ## 3.9 Commit
 
 ```powershell
-cd E:\PWA\Sparky-ESP32
+cd <repo-root>
 git add sparky-amoled/src
 git -c user.name=marco -c user.email=marco@local commit -m "tipo(scope): soggetto" -m "corpo: cosa e perché, con le misure"
 ```

@@ -14,6 +14,7 @@ const GROUPS = [
     ['GET', '/app/*', 'I file della pagina: app.css, app.js, tabs/*.js, face/face.js'],
     ['GET', '/control', 'Il controllo remoto: vetro dal vivo e tasti'],
     ['GET', '/faces', 'Le facce del robot (apre la pagina Brain)'],
+    ['GET', '/api/version', 'Versione firmware SemVer e commit build', null, '{"version":"1.2.0","build":"5f6b6c4"}'],
     ['GET', '/api/info', 'Il dispositivo: uptime, heap, RSSI, IP, SD, IMU, pila, ora, lingue, wifiOff'],
     ['GET', '/api/stats', 'Sommario delle metriche, dettagli top, eventi recenti'],
     ['GET', '/api/stats?hours=24', 'Le metriche della finestra scelta'],
@@ -119,6 +120,16 @@ const GROUPS = [
     ['GET', '/api/news', 'I titoli delle sorgenti'],
     ['GET', '/api/news/sources', 'Le sorgenti RSS/Atom'],
     ['POST', '/api/news/sources', 'Salva le sorgenti (JSON {feeds})'],
+  ]],
+  ['CSI Radar', [
+    ['GET', '/radar', 'Dashboard web standalone Sparky-CSI Radar (X-Z, X-Y, waterfall, respiro)'],
+    ['GET', '/api/radar/state', 'Stato live dei 3 piani (SOL/P1/PT), sottoportanti e stima respiro'],
+    ['GET', '/api/radar/config', 'Configurazione nodi TP-Link Deco, posizioni, soglie e flag in NVS'],
+    ['POST', '/api/radar/config', 'Aggiorna e salva la configurazione nodi / soglie in NVS'],
+    ['POST', '/api/radar/calibrate', 'Avvia calibrazione baseline 30 s (?sec=)'],
+    ['GET', '/api/radar/scan', 'Scansiona BSSID Wi-Fi 2,4 GHz nelle vicinanze'],
+    ['POST', '/api/radar/control', 'Comandi capture/pause (JSON {action:"start|stop|pause|resume"})'],
+    ['GET', '/api/radar/export', 'Esporta storico CSI Radar in CSV (porta :81 /ws/radar per stream 8-10 Hz)'],
   ]],
 ];
 

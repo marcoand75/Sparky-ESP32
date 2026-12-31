@@ -1,9 +1,9 @@
 # Profilo del sito — Sparky-ESP32
 
-Standard adottato: **2.0.0** (`docs/SITE-STANDARD.md`, copia di `SITE_TEMPLATE_GUIDE.md`)
-· Livello obiettivo: **2 (Standard)** · Ultima revisione: **2026-11-28**
+Standard adottato: **2.1.0** (v2.0.0 base + hub backlink, scroll UI e `download.html`)
+· Livello obiettivo: **2 (Standard)** · Ultima revisione: **2026-12-31**
 
-Dati macchina in `site.config.json` (`standardVersion: 2.0.0`, `conformanceTarget: 2`).
+Dati macchina in `site.config.json` (`standardVersion: 2.1.0`, `conformanceTarget: 2`).
 
 ---
 
@@ -33,8 +33,9 @@ Dati macchina in `site.config.json` (`standardVersion: 2.0.0`, `conformanceTarge
 
 | URL | Lingua | Domanda dell'utente | Azione |
 |---|---|---|---|
-| `/` | it (toggle en) | "Cos'è questo progetto e come funziona?" | Capire il robot, aprire il repository |
-| `/device.html` | it (toggle en) | "Che hardware ha e cosa fa sul display?" | Valutare l'hardware e le 13 app del menu |
+| `/` | it (toggle en) | "Cos'è questo progetto e come funziona?" | Capire il robot, aprire download o repository |
+| `/download.html` | it (toggle en) | "Come scarico e installo i binari?" | Scaricare kit firmware, script flash ed emulatore |
+| `/device.html` | it (toggle en) | "Che hardware ha e cosa fa sul display?" | Valutare l'hardware e le 14 app del menu (incl. CSI Radar) |
 | `/webpage.html` | it (toggle en) | "Cosa posso fare dalla console web?" | Configurare rete, media, file, controllo remoto |
 | `/emulator.html` | it (toggle en) | "Posso provarlo senza il dispositivo?" | Scaricare e avviare l'emulatore desktop |
 | `/tech.html` | it (toggle en) | "Come è fatto il firmware?" | Leggere architettura, limiti e contraddizioni aperte |

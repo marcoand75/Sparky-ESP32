@@ -1,28 +1,28 @@
 {
-  "_source": "http://192.168.100.79/api/streams (real device snapshot)",
-  "_note": "The four local cameras embed the device password in the query string: it is redacted here. GOLF and INCROCIO are public URLs and are kept verbatim.",
+  "_source": "http://sparky.local/api/streams (sanitized device snapshot)",
+  "_note": "The four local cameras use an RFC 5737 example host with redacted credentials. GOLF and INCROCIO are public webcams.",
   "streams": [
     {
       "name": "CANCELLO",
-      "url": "http://128.116.238.216:8083/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "url": "http://198.51.100.10:8083/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
       "user": "",
       "hasPassword": false
     },
     {
       "name": "GARAGE",
-      "url": "http://128.116.238.216:8082/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "url": "http://198.51.100.10:8082/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
       "user": "",
       "hasPassword": false
     },
     {
       "name": "GIARDINO",
-      "url": "http://128.116.238.216:8081/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "url": "http://198.51.100.10:8081/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
       "user": "",
       "hasPassword": false
     },
     {
       "name": "PORTICO",
-      "url": "http://128.116.238.216:8080/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
+      "url": "http://198.51.100.10:8080/webcapture.jpg?user=admin&password=REDACTED&command=snap&channel=1",
       "user": "",
       "hasPassword": false
     },

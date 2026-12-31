@@ -1,5 +1,5 @@
 {
-  "_source": "http://192.168.100.79/api/fs/list?path=/sparky/gbc (real device inventory)",
+  "_source": "http://sparky.local/api/fs/list?path=/sparky/gbc (sanitized device inventory)",
   "_note": "The ROM images are commercial titles and stay out of the repository. Two of them are staged locally in the emulator SD card (emulator/sdcard/sparky/gbc/) for the demo; this file is the inventory only.",
   "roms": [
     { "name": "Aliens.Thanatos.Encounter.gbc", "size": 1048576 },

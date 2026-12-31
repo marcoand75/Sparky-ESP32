@@ -1,13 +1,15 @@
 # Capture every device app screen directly from the live robot via its HTTP API.
-#   pwsh tools/device_capture.ps1
+#   pwsh tools/device_capture.ps1 [-BaseUrl http://192.168.1.100]
 # Opens each app (POST /api/app/<path>?action=open), waits for the frame, grabs
 # /api/screen.bmp (368x448 RGB565) and converts it to site/img/dev-<app>.png.
-# Sensitive data (IP/SSID/MAC) is redacted afterwards by tools/mask.ps1.
-param([switch]$KeepAppOpen)
+param(
+  [string]$BaseUrl = $(if ($env:SPARKY_URL) { $env:SPARKY_URL } else { "http://192.168.1.100" }),
+  [switch]$KeepAppOpen
+)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
-$base = "http://192.168.100.79"
+$base = $BaseUrl.TrimEnd("/")
 $apps = @(
   @{ path="music";   title="MP3 player"   }
   @{ path="gallery"; title="Foto"         }
@@ -21,6 +23,7 @@ $apps = @(
   @{ path="bruce";   title="Strumenti di rete"}
   @{ path="launcher";title="Launcher"}
   @{ path="ble";     title="BLE Scanner"  }
+  @{ path="radar";   title="CSI Radar"    }
   @{ path="wifi";    title="Wi-Fi"        }
 )
 $outRoot = Join-Path $PSScriptRoot "..\site\img"

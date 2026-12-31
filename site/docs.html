@@ -34,16 +34,27 @@
   "description": "Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/docs.html",
   "inLanguage": "it",
+  "author": {
+    "@type": "Person",
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
+  },
   "about": {
     "@type": "SoftwareSourceCode",
     "name": "Sparky-ESP32",
+    "softwareVersion": "1.2.0",
     "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
-    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "Marco Andreacchio",
+      "url": "https://marcoand75.github.io/"
+    }
   }
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -51,11 +62,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -87,7 +101,7 @@
         <span class="badge">14 documenti / documents</span>
         <span class="badge">56 espressioni / expressions</span>
         <span class="badge">49 atti / acts</span>
-        <span class="badge">115 route</span>
+        <span class="badge">122 handler / 98 URI</span>
         <span class="badge">IT / EN</span>
       </div>
       <div class="cta">
@@ -153,7 +167,7 @@
         <ul class="feature-list">
           <li><span class="it"><code>main.cpp</code> possiede framebuffer, ciclo, input, launcher, HUD, badge e servizio voce.</span><span class="en"><code>main.cpp</code> owns the framebuffer, the loop, input, launcher, HUD, badge, and voice service.</span></li>
           <li><span class="it">Ogni <code>App</code> dichiara <code>onOpen</code>, <code>onUpdate</code>, <code>onDraw</code>, <code>onKey</code>, <code>onClose</code>: ciò che <code>onOpen</code> acquista, <code>onClose</code> rilascia.</span><span class="en">Each <code>App</code> declares <code>onOpen</code>, <code>onUpdate</code>, <code>onDraw</code>, <code>onKey</code>, <code>onClose</code>: whatever <code>onOpen</code> acquires, <code>onClose</code> releases.</span></li>
-          <li><span class="it">13 app oltre al viso; <code>launcher</code> e <code>wifi</code> sono nascoste: 11 voci visibili.</span><span class="en">13 apps besides the face; <code>launcher</code> and <code>wifi</code> are hidden: 11 visible entries.</span></li>
+          <li><span class="it">14 app oltre al viso; <code>launcher</code>, <code>ble</code> e <code>wifi</code> sono nascoste: 11 voci visibili nel launcher.</span><span class="en">14 apps besides the face; <code>launcher</code>, <code>ble</code> and <code>wifi</code> are hidden: 11 visible entries in the launcher.</span></li>
           <li><span class="it"><code>onKey</code> restituisce <code>true</code> solo se ha consumato l'evento; <code>frameMs</code> è un tetto, <code>0</code> significa più veloce possibile.</span><span class="en"><code>onKey</code> returns <code>true</code> only if it consumed the event; <code>frameMs</code> is an upper bound, <code>0</code> means as fast as possible.</span></li>
         </ul>
       </article>
@@ -253,8 +267,9 @@
     <div class="prose-grid reveal">
       <div class="prose">
         <pre class="code"><code>pio run -e sparky_amoled
-pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
-        <p><span class="it">La seriale è USB CDC a 115200 baud. <code>extra_script.py</code> genera <code>src/BuildVersion.h</code> con l'hash Git e incina <code>src/web/assets/</code> in <code>src/web/WebAssets.h</code>: i file generati non vanno modificati a mano.</span><span class="en">The serial port is USB CDC at 115200 baud. <code>extra_script.py</code> generates <code>src/BuildVersion.h</code> with the Git hash and bakes <code>src/web/assets/</code> into <code>src/web/WebAssets.h</code>: generated files must not be edited by hand.</span></p>
+pio run -e sparky_amoled -t upload --upload-port &lt;PORT&gt;
+pwsh tools/flash/flash.ps1    # flash kit precompilato</code></pre>
+        <p><span class="it">La seriale è USB CDC a 115200 baud. <code>extra_script.py</code> genera <code>src/BuildVersion.h</code> con l'hash Git e incorpora <code>src/web/assets/</code> in <code>src/web/WebAssets.h</code>: i file generati non vanno modificati a mano.</span><span class="en">The serial port is USB CDC at 115200 baud. <code>extra_script.py</code> generates <code>src/BuildVersion.h</code> with the Git hash and embeds <code>src/web/assets/</code> into <code>src/web/WebAssets.h</code>: generated files must not be edited by hand.</span></p>
         <p><span class="it">Al primo avvio serve una SD FAT32: il firmware crea <code>/sparky</code> e le cartelle necessarie. I salvataggi del Game Boy stanno in LittleFS (<code>/sparky/gbc/&lt;titolo&gt;.sav</code>), con <code>/sparky/saves</code> come percorso legacy accettato.</span><span class="en">First boot needs a FAT32 SD card: the firmware creates <code>/sparky</code> and the needed folders. Game Boy saves live in LittleFS (<code>/sparky/gbc/&lt;title&gt;.sav</code>), with <code>/sparky/saves</code> accepted as the legacy path.</span></p>
         <p><span class="it">L'emulatore desktop è una build separata sotto <code>emulator/</code> e compila gli alberi sorgente reali contro stub hardware: senza <code>make</code> e <code>g++</code> non è stato ancora prodotto un build completo.</span><span class="en">The desktop emulator is a separate build under <code>emulator/</code> and compiles the real source trees against hardware stubs: without <code>make</code> and <code>g++</code> no complete build has been produced yet.</span></p>
       </div>
@@ -284,7 +299,7 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
   <section id="api" class="wrap">
     <div class="section-head reveal">
       <div><h2><span class="it">L'API HTTP</span><span class="en">The HTTP API</span></h2></div>
-      <p class="section-lead"><span class="it">115 route registrate. Le risposte sono JSON, con <code>Connection: close</code>, e il server accetta un solo client alla volta. Gli errori usano <code>{"ok":false,"error":"…"}</code>.</span><span class="en">115 registered routes. Responses are JSON, with <code>Connection: close</code>, and the server accepts one client at a time. Errors use <code>{"ok":false,"error":"…"}</code>.</span></p>
+      <p class="section-lead"><span class="it">122 handler HTTP registrati su 98 URI (+ WebSocket <code>:81 /ws/radar</code>). Le risposte sono JSON, con <code>Connection: close</code>, e il server accetta un solo client alla volta. Gli errori usano <code>{"ok":false,"error":"…"}</code>.</span><span class="en">122 registered HTTP handlers across 98 URIs (+ WebSocket <code>:81 /ws/radar</code>). Responses are JSON, with <code>Connection: close</code>, and the server accepts one client at a time. Errors use <code>{"ok":false,"error":"…"}</code>.</span></p>
     </div>
     <div class="table-wrap reveal">
       <table>
@@ -292,7 +307,7 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
         <tbody>
           <tr><td><span class="it">Dispositivo</span><span class="en">Device</span></td><td class="mono">/api/info · /api/version · /api/serial · /api/pmu · /api/perf · /api/stats · /api/diag · /api/power · POST /api/reboot</td></tr>
           <tr><td><span class="it">Rete</span><span class="en">Network</span></td><td class="mono">/api/net · /api/net/retry · /api/net/forget · /api/wifi/scan · /api/wifi/saved · /api/wifi/connect · /api/wifi/save · /api/wifi/forget · /api/wifi/use</td></tr>
-          <tr><td><span class="it">App</span><span class="en">Apps</span></td><td class="mono">GET /api/app · GET /api/apps · GET|POST /api/app/&lt;id&gt; — 13 id: launcher, music, gallery, gbc, news, stream, info, settings, assistant, diag, bruce, ble, wifi</td></tr>
+          <tr><td><span class="it">App</span><span class="en">Apps</span></td><td class="mono">GET /api/app · GET /api/apps · GET|POST /api/app/&lt;id&gt; — 14 id: launcher, music, gallery, gbc, news, stream, info, settings, assistant, diag, bruce, ble, radar, wifi</td></tr>
           <tr><td><span class="it">Schermo e input</span><span class="en">Screen and input</span></td><td class="mono">GET /api/screen.bmp (368×448, 494.646 B) · GET /api/screen.vlq?step=4 (92×112, ~31 KB) · POST /api/input/tap (coordinate in FU) · POST /api/input/button</td></tr>
           <tr><td><span class="it">Configurazione</span><span class="en">Configuration</span></td><td class="mono">GET /api/config · POST /api/config (410, disabilitato) · GET|POST /api/settings · POST /api/levels</td></tr>
           <tr><td><span class="it">Notifiche</span><span class="en">Notifications</span></td><td class="mono">GET|POST /api/notify · DELETE /api/notify · POST /api/notify/cancel · POST /api/notify/respond</td></tr>
@@ -479,14 +494,14 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
             <td><span class="it">Da risolvere sul codice: le due assegnazioni non possono essere vere insieme.</span><span class="en">To be resolved in the code: the two assignments cannot both be true.</span></td>
           </tr>
           <tr>
-            <td><span class="it">Route non documentate</span><span class="en">Undocumented routes</span></td>
-            <td><span class="it">Assenti dalla documentazione HTTP</span><span class="en">Missing from the HTTP documentation</span></td>
-            <td><span class="it"><code>/api/version</code> e <code>/api/notify/respond</code> sono registrate nel codice.</span><span class="en"><code>/api/version</code> and <code>/api/notify/respond</code> are registered in the code.</span></td>
+            <td><span class="it">Route /api/version e Radar</span><span class="en">Routes /api/version &amp; Radar</span></td>
+            <td><span class="it">In passato mancavano da <code>docs/5-API-HTTP.md</code></span><span class="en">Formerly omitted from <code>docs/5-API-HTTP.md</code></span></td>
+            <td><span class="it">Allineati in v1.2.0: <code>/api/version</code>, <code>/radar</code> e <code>/api/radar/*</code> sono documentati in <code>5-API-HTTP.md</code> e <code>sparky_csi_radar_spec.md</code>.</span><span class="en">Aligned in v1.2.0: <code>/api/version</code>, <code>/radar</code> and <code>/api/radar/*</code> are documented in <code>5-API-HTTP.md</code> and <code>sparky_csi_radar_spec.md</code>.</span></td>
           </tr>
           <tr>
             <td><span class="it">Strumenti citati</span><span class="en">Cited tools</span></td>
-            <td><span class="it">Rimandano a <code>tools/facecheck/</code></span><span class="en">They point to <code>tools/facecheck/</code></span></td>
-            <td><span class="it">Quel percorso non esiste nel repository: il riferimento va corretto o tolto.</span><span class="en">That path does not exist in the repository: the reference must be fixed or dropped.</span></td>
+            <td><span class="it">Rimandavano a <code>tools/facecheck/</code> (senza prefisso)</span><span class="en">Used to cite <code>tools/facecheck/</code> (missing prefix)</span></td>
+            <td><span class="it">Il percorso corretto nel repository è <code>sparky-amoled/tools/facecheck/</code> (insieme a <code>emu_build.ps1</code> e <code>tools/flash/</code>).</span><span class="en">The actual repository path is <code>sparky-amoled/tools/facecheck/</code> (alongside <code>emu_build.ps1</code> and <code>tools/flash/</code>).</span></td>
           </tr>
           <tr>
             <td><span class="it">Metriche di build</span><span class="en">Build metrics</span></td>
@@ -520,16 +535,16 @@ pio run -e sparky_amoled -t upload --upload-port COM10</code></pre>
   <section id="site-standard" class="wrap">
     <div class="section-head reveal">
       <div><h2><span class="it">Il sito e il suo standard</span><span class="en">The site and its standard</span></h2></div>
-      <p class="section-lead"><span class="it">Anche il sito è un deliverable del progetto e segue lo standard di sito v2.0.0: HTML completo, un solo CSS, nessun blocco sul contenuto, dati strutturati e controllo automatico in CI.</span><span class="en">The site is a project deliverable too and follows site standard v2.0.0: complete HTML, a single CSS file, no blocking on the content, structured data, and an automated check in CI.</span></p>
+      <p class="section-lead"><span class="it">Anche il sito è un deliverable del progetto e segue lo standard di sito v2.1: HTML completo, un solo CSS, hub backlink, pagina Download, dati strutturati e controllo automatico in CI.</span><span class="en">The site is a project deliverable too and follows site standard v2.1: complete HTML, a single CSS file, hub backlinks, Download page, structured data, and an automated check in CI.</span></p>
     </div>
     <div class="g2">
       <div class="panel reveal">
-        <h3><span class="it">Documenti di riferimento</span><span class="en">Reference documents</span></h3>
+        <h3><span class="it">Documenti e governance</span><span class="en">Documents &amp; governance</span></h3>
         <ul class="feature-list">
-          <li><code>docs/SITE-STANDARD.md</code> — <span class="it">lo standard applicato (copia del template v2.0.0)</span><span class="en">the standard in force (copy of the v2.0.0 template)</span></li>
-          <li><code>docs/SITE-PROFILE.md</code> — <span class="it">dati del progetto, gap analysis, deroghe, stato di pubblicazione</span><span class="en">project data, gap analysis, derogations, publication status</span></li>
-          <li><code>docs/SITE-UPDATE.md</code> — <span class="it">promemoria operativo per l'aggiornamento</span><span class="en">operational reminder for updates</span></li>
-          <li><code>SITE_GOVERNANCE.md</code> — <span class="it">governance del sito nel repository</span><span class="en">site governance in the repository</span></li>
+          <li><code>docs/SITE-STANDARD.md</code> / <code>SITE_GOVERNANCE.md</code> — <span class="it">regole sito, profilo e controllo CI</span><span class="en">site rules, profile and CI check</span></li>
+          <li><code>docs/RELEASE.md</code> · <code>CHANGELOG.md</code> — <span class="it">flusso tag v1.2.0 e release note</span><span class="en">v1.2.0 tag workflow and release notes</span></li>
+          <li><code>THIRD-PARTY-NOTICES.txt</code> · <code>SECURITY.md</code> — <span class="it">licenze e segnalazione vulnerabilità</span><span class="en">licenses and security policy</span></li>
+          <li><code>docs/sparky_csi_radar_spec.md</code> — <span class="it">specifica RF multi-piano e Fourier respiro</span><span class="en">multi-floor RF spec and breathing FFT</span></li>
           <li><code>site.config.json</code> — <span class="it">dati macchina: baseUrl, lingue, versione standard</span><span class="en">machine data: baseUrl, languages, standard version</span></li>
         </ul>
       </div>
@@ -563,16 +578,18 @@ pwsh tools/site_update.ps1    # contatori con i valori reali nell'HTML</code></p
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">IT / EN</span> <span class="pill">docs/ · 14 firmware docs</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">IT / EN</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

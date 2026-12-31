@@ -8,6 +8,7 @@
 #include "../BuildVersion.h"
 #include "../audio/AudioIo.h"
 #include "../audio/Codec.h"
+#include "../core/I18n.h"
 #include "../net/Net.h"
 #include "UiKit.h"
 #include "UiTheme.h"
@@ -39,8 +40,8 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
   };
 
   // ---- display / touch
-  put("Display", src_.displayOk ? "368x448" : "no", src_.displayOk ? UiTheme::OK : UiTheme::ERR);
-  put("Touch", touchSeen_ ? "ok" : "in attesa", touchSeen_ ? UiTheme::OK : UiTheme::WARN);
+  put("Display", src_.displayOk ? "368x448" : T(Str::NO), src_.displayOk ? UiTheme::OK : UiTheme::ERR);
+  put("Touch", touchSeen_ ? "ok" : T(Str::WAITING), touchSeen_ ? UiTheme::OK : UiTheme::WARN);
 
   // ---- audio
   if (src_.audio) {
@@ -52,12 +53,12 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
       snprintf(v, sizeof(v), "%u/%u", (unsigned)wr, (unsigned)to);
     else
       snprintf(v, sizeof(v), "%u", (unsigned)wr);
-    put("Uscita", v, to ? UiTheme::WARN : (wr ? UiTheme::OK : UiTheme::MUTED));
+    put(T(Str::DIAG_OUT), v, to ? UiTheme::WARN : (wr ? UiTheme::OK : UiTheme::MUTED));
 
     uint32_t rd = AudioIo::readFrames();
     uint32_t peak = AudioIo::peakSample();
     snprintf(v, sizeof(v), "%u", (unsigned)peak);
-    put("Microfono", v, rd ? UiTheme::OK : UiTheme::WARN);
+    put(T(Str::DIAG_MIC), v, rd ? UiTheme::OK : UiTheme::WARN);
   }
   if (src_.codec) {
     uint8_t reg = src_.codec->readReg(0x32);  // DAC volume
@@ -72,13 +73,13 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
     snprintf(v, sizeof(v), "%u MB", (unsigned)src_.sdMb);
     put("SD card", v, UiTheme::OK);
   } else {
-    put("SD card", "assente", UiTheme::WARN);
+    put("SD card", T(Str::ABSENT), UiTheme::WARN);
   }
   if (src_.fsMounted) {
-    snprintf(v, sizeof(v), "%u KB lib", (unsigned)src_.fsKb);
+    snprintf(v, sizeof(v), "%u KB", (unsigned)src_.fsKb);
     put("Flash", v, UiTheme::OK);
   } else {
-    put("Flash", "non montata", UiTheme::WARN);
+    put("Flash", T(Str::NOT_MOUNTED), UiTheme::WARN);
   }
 
   // ---- network: the same four states as the badge, plus the retry counter
@@ -111,21 +112,21 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
   if (s) {
     if (s->battery.valid) {
       snprintf(v, sizeof(v), "%u%% %umV", (unsigned)s->battery.percent, (unsigned)s->battery.millivolts);
-      put("Batteria", v, s->battery.charging ? UiTheme::OK : (s->battery.low ? UiTheme::ERR : UiTheme::OK));
+      put(T(Str::DIAG_BATT), v, s->battery.charging ? UiTheme::OK : (s->battery.low ? UiTheme::ERR : UiTheme::OK));
     } else {
-      put("Batteria", s->battery.usbPresent ? "usb" : "no", UiTheme::MUTED);
+      put(T(Str::DIAG_BATT), s->battery.usbPresent ? "usb" : T(Str::NO), UiTheme::MUTED);
     }
     if (s->climateValid) {
       snprintf(v, sizeof(v), "%.1f C", s->tempC);
-      put("Temperatura", v, UiTheme::OK);
+      put(T(Str::DIAG_TEMP), v, UiTheme::OK);
     } else {
-      put("Temperatura", "n/d", UiTheme::MUTED);
+      put(T(Str::DIAG_TEMP), "n/d", UiTheme::MUTED);
     }
     if (s->rtcValid) {
       snprintf(v, sizeof(v), "%02u:%02u", (unsigned)s->clock.hour, (unsigned)s->clock.minute);
-      put("Orologio", v, UiTheme::OK);
+      put(T(Str::DIAG_CLOCK), v, UiTheme::OK);
     } else {
-      put("Orologio", "non letto", UiTheme::WARN);
+      put(T(Str::DIAG_CLOCK), T(Str::UNREAD), UiTheme::WARN);
     }
   }
 
@@ -134,14 +135,14 @@ void DiagnosticsScreen::rebuild(uint32_t nowMs) {
   uint32_t heap = (uint32_t)esp_get_free_heap_size() / 1024;
   uint32_t big = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024;
   snprintf(v, sizeof(v), "%u KB", (unsigned)heap);
-  put("RAM libera", v, heap > 40 ? UiTheme::OK : UiTheme::WARN);
+  put(T(Str::INFO_FREE_RAM), v, heap > 40 ? UiTheme::OK : UiTheme::WARN);
   snprintf(v, sizeof(v), "%u KB max", (unsigned)big);
-  put("Blocco max", v, UiTheme::OK);
+  put(T(Str::DIAG_BLOCK), v, UiTheme::OK);
 #endif
 
   uint32_t up = nowMs - src_.bootMs;
   snprintf(v, sizeof(v), "%um %02us", (unsigned)(up / 60000), (unsigned)((up / 1000) % 60));
-  put("Acceso da", v, UiTheme::MUTED);
+  put(T(Str::INFO_UPTIME), v, UiTheme::MUTED);
   put("Firmware", BUILD_VERSION, UiTheme::MUTED);
 }
 
@@ -209,7 +210,7 @@ void DiagnosticsScreen::draw(Canvas &c, uint32_t nowMs) {
 
   char counter[16];
   snprintf(counter, sizeof(counter), "%d/%d", count_ ? cursor_ + 1 : 0, count_);
-  UiKit::header(c, "VERIFICA", counter);
+  UiKit::header(c, T(Str::TITLE_DIAG), counter);
 
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;

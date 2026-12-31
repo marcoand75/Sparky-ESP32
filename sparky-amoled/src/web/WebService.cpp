@@ -1037,8 +1037,8 @@ static void handleApiNewsSourcesPost() {
   }
   Config::loadFeeds(*f);
   for (int i = 0; i < count; i++) {
-    snprintf(f->feeds[i].name, sizeof(f->feeds[i].name), "%s", names[i]);
-    snprintf(f->feeds[i].url, sizeof(f->feeds[i].url), "%s", urls[i]);
+    snprintf(f->feeds[i].name, sizeof(f->feeds[i].name), "%.19s", names[i]);
+    snprintf(f->feeds[i].url, sizeof(f->feeds[i].url), "%.99s", urls[i]);
   }
   f->feedCount = count;
   bool stored = Config::saveFeeds(*f);
@@ -3831,7 +3831,7 @@ static void handleApiChatSend() {
   if (text.length() > sizeof(gChat.ask) - 1) text = text.substring(0, sizeof(gChat.ask) - 1);
   strncpy(gChat.ask, text.c_str(), sizeof(gChat.ask) - 1);
   gChat.ask[sizeof(gChat.ask) - 1] = 0;
-  gChat.seq++;
+  gChat.seq = gChat.seq + 1;
   gChat.text[0] = 0;
   gChat.err[0] = 0;
   gChat.ok = false;
@@ -6070,7 +6070,7 @@ void WebService::chatAsk(const String &text) {
   if (t.length() > (int)sizeof(gChat.ask) - 1) t = t.substring(0, sizeof(gChat.ask) - 1);
   strncpy(gChat.ask, t.c_str(), sizeof(gChat.ask) - 1);
   gChat.ask[sizeof(gChat.ask) - 1] = 0;
-  gChat.seq++;
+  gChat.seq = gChat.seq + 1;
   gChat.text[0] = 0;
   gChat.err[0] = 0;
   gChat.ok = false;

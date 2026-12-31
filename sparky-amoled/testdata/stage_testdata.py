@@ -4,7 +4,7 @@
 The firmware exposes /api/fs/mkdir and /api/fs/upload.  This script uses only
 Python's standard library, so it can be run on a clean workstation:
 
-    python stage_testdata.py --base-url http://192.168.100.79
+    python stage_testdata.py --base-url http://192.168.1.100
 
 There are two sets, chosen with --set:
 
@@ -103,7 +103,7 @@ def download(base_url: str, path: str, timeout: float) -> bytes | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", default="http://192.168.100.79", help="device web server URL")
+    parser.add_argument("--base-url", default="http://192.168.1.100", help="device web server URL")
     parser.add_argument("--timeout", type=float, default=15.0, help="HTTP timeout in seconds")
     parser.add_argument("--set", choices=SETS, default="smoke", help="which set to stage (default: smoke)")
     parser.add_argument("--dry-run", action="store_true", help="show the plan without uploading")

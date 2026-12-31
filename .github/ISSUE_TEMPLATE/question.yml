@@ -1,0 +1,23 @@
+name: Question / Domanda
+description: Domande su configurazione, flash, radar o integrazioni locali / Ask a question
+title: "[QUESTION] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Prima di chiedere, controlla la [documentazione](https://github.com/marcoand75/Sparky-ESP32/tree/main/docs) e il [sito del progetto](https://marcoand75.github.io/Sparky-ESP32/).
+        Before asking, please check the documentation and project website.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Domanda / Question
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versione / Version
+      placeholder: "1.2.0"

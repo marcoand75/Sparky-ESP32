@@ -1,16 +1,18 @@
-"""Serial capture / reset helper for the AMOLED board (COM10).
+"""Serial capture / reset helper for the ESP32-S3 AMOLED board.
 
 usage:
   python serial_log.py log 20            # listen 20 s (passive)
   python serial_log.py reset 20          # pulse EN, then listen 20 s
   python serial_log.py send "perf"       # send a command, print 3 s of answer
+  Set SPARKY_PORT env var (default: auto / COM3) or pass --port COMx.
 """
+import os
 import sys
 import time
 
 import serial
 
-PORT = "COM10"
+PORT = os.environ.get("SPARKY_PORT", "COM3")
 BAUD = 115200
 
 

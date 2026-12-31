@@ -1,6 +1,6 @@
 # 5. API HTTP
 
-Base: `http://<ip>/` (default `192.168.100.79`). Nella modalità web normale il server è
+Base: `http://<ip>/` (default `<SPARKY_IP>`). Nella modalità web normale il server è
 **sempre attivo** (anche a schermo spento e con un'app aperta). L'unica eccezione è la
 modalità BLE esclusiva selezionata al boot: in quel caso il web non viene avviato.
 Risponde in JSON, `Connection: close`, un client per volta. Le route sono registrate in
@@ -53,7 +53,8 @@ Gli stati: `IDLE`, `SCANNING`, `CONNECTING`, `CONNECTED`, `FAILED` (vedi `6-Rete
 Schema unico:
 
 ```
-GET  /api/app            -> [ {id,title,api,hidden,active,state}, … ]  (13 app)
+GET  /api/version        -> {version:"1.2.0", build:"<git-sha>"}
+GET  /api/app            -> [ {id,title,api,hidden,active,state}, … ]  (14 app)
 GET  /api/apps           -> lo stesso (alias)
 GET  /api/app/<id>       -> {ok,id,title,api,active,state, …campi dell'app}
 POST /api/app/<id>       -> {ok,app,action,used,state}
@@ -90,10 +91,10 @@ risposta è immediata, il vetro continua a disegnare — e lo stato si rilegge d
 `GET /api/app/ble`.
 
 ```powershell
-Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=open" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=scan" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/app/ble?cmd=on"    -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/app/ble"           -Method Get
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/ble?cmd=open" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/ble?cmd=scan" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/ble?cmd=on"    -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/ble"           -Method Get
 ```
 
 | cmd | Cosa | Risposta |
@@ -115,10 +116,10 @@ vede rifiutare la richiesta con `memoria KO`.
 ### Game Boy
 
 ```powershell
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?action=open" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc" -Method Get
-Invoke-RestMethod "http://192.168.100.79/api/input/tap?x=64&y=80" -Method Post
-Invoke-RestMethod "http://192.168.100.79/api/input/button?btn=boot&kind=short" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?action=open" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc" -Method Get
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/tap?x=64&y=80" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/input/button?btn=boot&kind=short" -Method Post
 ```
 
 Le coordinate del tap sono in face unit. BOOT breve = A, PWR breve = B; una pressione
@@ -145,13 +146,13 @@ tasti del gioco; `arg` conta i passi (max 20) per i comandi che ripetono.
 
 ```powershell
 # sceglie la 1ª ROM (indice 0) e la avvia
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=load&arg=0" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?cmd=load&arg=0" -Method Post
 # torna alla libreria (la pagina resta sul vetro)
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=library" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?cmd=library" -Method Post
 # rilegge la scheda
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=rescan" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?cmd=rescan" -Method Post
 # la shell: chiude la pagina (come la pressione lunga sui tasti laterali)
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?cmd=back" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?cmd=back" -Method Post
 ```
 
 La risposta è sempre un JSON piccolo: `{"ok":true,"action":"load","index":0}`.
@@ -414,10 +415,9 @@ Il corpo degli errori è `{"ok":false,"error":"…"}`.
 ## 5.12 Il web UI
 
 La pagina non è più una stringa dentro `WebService.cpp`: vive in **`src/web/assets/`** come
-file veri e viene cotta nel firmware da `extra_script.py`, che a ogni build genera
-`src/web/WebAssets.h` (stringhe PROGMEM + tabella delle route). Il server la serve **un
-file per richiesta** sotto `/app/`, con `Cache-Control: no-store`: la pagina cambia con il
-firmware, quindi non si mette in cache.
+file veri e viene compressa in Gzip + hash ETag nel firmware da `extra_script.py`, che a
+ogni build genera `src/web/WebAssets.h` e `data/radar/index.html.gz`. Il server serve
+`/app/*` con header `ETag` / `304 Not Modified` più `/radar` come dashboard dedicata.
 
 | File | Cosa |
 |---|---|
@@ -425,7 +425,8 @@ firmware, quindi non si mette in cache.
 | `app.css` | il sistema di design: variabili, pannelli, campi, switch, chip, stati, tema chiaro/scuro |
 | `app.js` | il nucleo: router delle schede, client dell'API, toast, icone, livelli rapidi |
 | `tabs/index.js` | l'elenco delle schede (l'ordine del rail) |
-| `tabs/<nome>.js` | **una scheda per file**: brain, assistant, chat, info, settings, stats, mp3, gbc, tools, news, streams, files, conn, api |
+| `tabs/<nome>.js` | **una scheda per file**: info, settings, stats, brain, radar, chat, notify, assistant, mp3, live, gbc, news, streams, files, conn, tools, control, about, api |
+| `radar/index.html` | dashboard bilingue Sparky-CSI Radar (X-Z / X-Y, waterfall, FFT respiro) |
 | `face/face.js` | il viso: port riga per riga del renderer del firmware |
 
 Ogni scheda è un modulo che si registra con `App.register({id, label, icon, group, hint,
@@ -514,6 +515,21 @@ Seconda pagina, sempre in PROGMEM (`kControlPage`), stesso origin dell'API:
 default): 24 bucket, conteggi per tipo, dettagli più frequenti. La lettura parte da un
 offset calcolato dagli epoch di inizio/fine del file, così "24 ore" su una settimana di
 storico costa ~1,5 s invece di 7,6 s. Senza `hours` risponde il JSON di sessione.
+
+### `/radar` e `/api/radar/*` — Sparky-CSI Radar
+
+Dashboard RF multi-piano (`SOL` / `P1` / `PT`) su HTTP `:80` e stream WebSocket su `:81` (`/ws/radar`, fino a 3 client).
+Dettagli completi in [sparky_csi_radar_spec.md](sparky_csi_radar_spec.md).
+
+| Route | Metodo | Cosa |
+|---|---|---|
+| `/radar` | GET | Dashboard HTML standalone Sparky-CSI Radar |
+| `/api/radar/state` | GET | Stato live nodi (`SOL`/`P1`/`PT`), sottoportanti e stima respiro |
+| `/api/radar/config` | GET/POST | Configurazione BSSID, posizioni, soglie e flag in NVS |
+| `/api/radar/calibrate` | POST | Avvia calibrazione baseline 30 s |
+| `/api/radar/scan` | GET | Scansione BSSID 2,4 GHz nelle vicinanze |
+| `/api/radar/control` | POST | `start`, `stop`, `pause`, `resume`, `toggle_pause` |
+| `/api/radar/export` | GET | Esporta lo storico CSI Radar in CSV |
 
 ### Diagnostica PMU
 

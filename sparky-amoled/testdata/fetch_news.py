@@ -7,7 +7,7 @@ parsed exactly like the firmware does (src/ui/NewsScreen.cpp: parseFeed).
 
 usage:
   py fetch_news.py --out device/news.json
-  py fetch_news.py --device http://192.168.100.79 --out device/news.json --force-feeds
+  py fetch_news.py --device http://192.168.1.100 --out device/news.json --force-feeds
 """
 import argparse
 import json
@@ -161,7 +161,7 @@ def from_feeds(feeds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--device", default="http://192.168.100.79")
+    parser.add_argument("--device", default=os.environ.get("SPARKY_URL", "http://192.168.1.100"))
     parser.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "device", "news.json"))
     parser.add_argument("--force-feeds", action="store_true",
                         help="skip the device and read the feeds directly")

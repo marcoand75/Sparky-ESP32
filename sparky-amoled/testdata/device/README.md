@@ -1,7 +1,7 @@
 # Demo data taken from the real device
 
 Everything in this folder is a real snapshot of the robot, pulled over its own HTTP API
-(`http://192.168.100.79`) on 2026-11-27. It exists so the demos (host emulator, site
+(`http://192.168.1.100`) on 2026-11-27. It exists so the demos (host emulator, site
 mock-ups, tests) work with real content instead of placeholders.
 
 | File | What it is | How it was obtained |
@@ -56,7 +56,7 @@ The Game Boy page lists them like on the glass, and the gallery shows the two ph
 folder). The `device` set loads the two photos and `streams.json`:
 
 ```sh
-py testdata/stage_testdata.py --set device --base-url http://192.168.100.79
+py testdata/stage_testdata.py --set device --base-url http://192.168.1.100
 ```
 
 The photos go to `/sparky/photos` (the first folder the gallery looks at) and

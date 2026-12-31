@@ -2,7 +2,7 @@
 Capture one screen as PNG.
   .\snap.ps1 -App launcher -Name launcher
   .\snap.ps1 -Raw -Name face          # capture current screen without opening an app
-  .\snap.ps1 -App news -Name news -Ip 192.168.100.73
+  .\snap.ps1 -App news -Name news -Ip 192.168.1.100
 Waits -Wait seconds after the POST (default 2.0) before the BMP fetch.
 The device IP is DHCP: if the default fails, read it with the serial `net` command
 (or the Info page) and pass it with -Ip.
@@ -12,7 +12,7 @@ param(
   [string]$Name = "shot",
   [switch]$Raw,
   [double]$Wait = 2.0,
-  [string]$Ip = "192.168.100.73"
+  [string]$Ip = $(if ($env:SPARKY_IP) { $env:SPARKY_IP } else { "192.168.1.100" })
 )
 $ErrorActionPreference = 'Stop'
 $base = "http://$Ip"

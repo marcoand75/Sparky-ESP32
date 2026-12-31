@@ -42,15 +42,16 @@
   "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
   "author": {
     "@type": "Person",
-    "name": "marcoand75",
-    "url": "https://github.com/marcoand75"
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
   },
+  "softwareVersion": "1.2.0",
   "inLanguage": "it",
   "isAccessibleForFree": true
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -58,11 +59,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link active" aria-current="page" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -97,7 +101,7 @@
         <a class="btn" href="webpage.html"><span data-i18n="home.cta.webpage">Vai alla Webpage</span></a>
         <a class="btn ghost" href="tech.html"><span data-i18n="home.cta.tech">Come funziona</span></a>
         <a class="btn ghost" href="api.html">API</a>
-        <a class="btn ghost" href="https://github.com/marcoand75/Sparky-ESP32/releases/latest" target="_blank" rel="noopener noreferrer"><span data-i18n="home.cta.download">Scarica il firmware</span></a>
+        <a class="btn ghost" href="download.html"><span data-i18n="home.cta.download">Scarica il firmware</span></a>
       </div>
       <div class="badges">
         <span class="badge"><b>MCU</b> ESP32-S3 N16R8</span>
@@ -123,12 +127,12 @@
       <p class="section-lead"><span class="it">Statistiche generate dal repository e aggiornate con un comando. I contatori partono quando l'area entra nel viewport.</span><span class="en">Repository statistics regenerated with one command. Counters start when the section enters the viewport.</span></p>
     </div>
     <div class="stats-row reveal" style="transition-delay:.1s">
-      <div class="stat"><b data-stat="commits" data-count="229">229</b><span><span class="it">commit</span><span class="en">commits</span></span></div>
-      <div class="stat"><b data-stat="files" data-count="332">332</b><span><span class="it">file totali</span><span class="en">total files</span></span></div>
-      <div class="stat"><b data-stat="loc" data-div="1000" data-suffix="k" data-count="55180">55.2k</b><span><span class="it">righe di codice</span><span class="en">lines of code</span></span></div>
-      <div class="stat"><b data-stat="srcFiles" data-count="182">182</b><span><span class="it">file sorgente C++</span><span class="en">C++ source files</span></span></div>
-      <div class="stat"><b data-stat="webFiles" data-count="43">43</b><span><span class="it">file web JS/CSS</span><span class="en">web JS/CSS files</span></span></div>
-      <div class="stat"><b>115</b><span><span class="it">route HTTP registrate</span><span class="en">registered HTTP routes</span></span></div>
+      <div class="stat"><b data-stat="commits" data-count="240">240</b><span><span class="it">commit</span><span class="en">commits</span></span></div>
+      <div class="stat"><b data-stat="files" data-count="372">372</b><span><span class="it">file totali</span><span class="en">total files</span></span></div>
+      <div class="stat"><b data-stat="loc" data-div="1000" data-suffix="k" data-count="60490">60.5k</b><span><span class="it">righe di codice</span><span class="en">lines of code</span></span></div>
+      <div class="stat"><b data-stat="srcFiles" data-count="194">194</b><span><span class="it">file sorgente C++</span><span class="en">C++ source files</span></span></div>
+      <div class="stat"><b data-stat="webFiles" data-count="46">46</b><span><span class="it">file web JS/CSS</span><span class="en">web JS/CSS files</span></span></div>
+      <div class="stat"><b>122</b><span><span class="it">handler HTTP (98 URI)</span><span class="en">HTTP handlers (98 URIs)</span></span></div>
     </div>
   </section>
 
@@ -143,7 +147,7 @@
     <div class="grid g2 reveal-stagger" style="transition-delay:.05s">
       <article class="card">
         <h3><span class="it">Cosa fa</span><span class="en">What it does</span></h3>
-        <p><span class="it"><b>Sparky-ESP32</b> riunisce un viso AMOLED touch da 368×448, un assistente vocale, notifiche interattive, riproduzione MP3 dalla scheda SD, streaming MJPEG, scanner BLE e una web UI completa. Il server HTTP viene eseguito direttamente sul microcontrollore: dal browser si aprono app, si leggono statistiche, si caricano file e si modificano impostazioni senza passare per un servizio cloud.</span><span class="en"><b>Sparky-ESP32</b> combines a 368×448 AMOLED touch face, a voice assistant, interactive notifications, SD-card MP3 playback, MJPEG streaming, a BLE scanner, and a complete web UI. The HTTP server runs on the microcontroller itself: from a browser you can open apps, read statistics, upload files, and change settings without an intervening cloud service.</span></p>
+        <p><span class="it"><b>Sparky-ESP32</b> riunisce un viso AMOLED touch da 368×448, assistente vocale, notifiche interattive, riproduzione MP3 da SD, streaming MJPEG, scanner BLE, <b>Sparky-CSI Radar</b> multi-piano e console web completa. Il server HTTP gira direttamente sul microcontrollore: dal browser si aprono app, si monitora il radar RF e si gestiscono impostazioni senza servizi cloud.</span><span class="en"><b>Sparky-ESP32</b> combines a 368×448 AMOLED touch face, voice assistant, interactive notifications, SD-card MP3 playback, MJPEG streaming, BLE scanner, multi-floor <b>Sparky-CSI Radar</b>, and a complete web console. The HTTP server runs directly on the microcontroller: from a browser you can open apps, monitor the RF radar, and change settings with no cloud service.</span></p>
       </article>
       <article class="card">
         <h3><span class="it">Come è costruito</span><span class="en">How it is built</span></h3>
@@ -212,12 +216,12 @@
   <section id="quick" class="wrap">
     <div class="section-head reveal">
       <div><h2><span class="it">Esplora il sito</span><span class="en">Explore the site</span></h2></div>
-      <p class="section-lead"><span class="it">Sette pagine, un percorso completo dal dispositivo fisico fino ai contratti HTTP.</span><span class="en">Seven pages provide a complete path from the physical device to the HTTP contracts.</span></p>
+      <p class="section-lead"><span class="it">Otto pagine, un percorso completo dal download binario fino ai contratti HTTP.</span><span class="en">Eight pages provide a complete path from binary downloads to HTTP contracts.</span></p>
     </div>
     <div class="grid g4 reveal-stagger" style="transition-delay:.05s">
       <a class="card" href="device.html">
         <h3>Device</h3>
-        <p class="small"><span class="it">Hardware, display, viso e tutte le 13 app con screenshot reali 368×448.</span><span class="en">Hardware, display, face, and all 13 apps with real 368×448 screenshots.</span></p>
+        <p class="small"><span class="it">Hardware, display, viso e tutte le 14 app incl. CSI Radar con screenshot reali.</span><span class="en">Hardware, display, face, and all 14 apps incl. CSI Radar with real screenshots.</span></p>
         <span class="btn sm" style="margin-top:12px"><span class="it">Apri</span><span class="en">Open</span></span>
       </a>
       <a class="card" href="webpage.html">
@@ -255,7 +259,7 @@
         </div>
         <div class="note ok" style="margin-top:18px">
           <strong><span class="it">Privacy e perimetro:</span><span class="en">Privacy and scope:</span></strong>
-          <span class="it">La shell web e i dati di diagnostica restano sul robot e sulla rete locale. L'assistente vocale, se abilitato, può however utilizzare Gemini o un server OpenAI-compatibile configurato dall'utente. Nel sito non viene pubblicato l'indirizzo IP del dispositivo e gli screenshot applicano regole deterministiche di mascheramento.</span>
+          <span class="it">La shell web e i dati di diagnostica restano sul robot e sulla rete locale. L'assistente vocale, se abilitato, può utilizzare Gemini o un server OpenAI-compatibile configurato dall'utente. Nel sito non viene pubblicato l'indirizzo IP del dispositivo e gli screenshot applicano regole deterministiche di mascheramento.</span>
           <span class="en">The web shell and diagnostic data remain on the robot and the local network. The voice assistant, when enabled, may use Gemini or a user-configured OpenAI-compatible server. The site never publishes the device IP, and screenshots follow deterministic masking rules.</span>
         </div>
       </div>
@@ -266,16 +270,18 @@
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span> <span class="pill">AMOLED 368×448</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">AMOLED 368×448</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

@@ -8,6 +8,7 @@
 #include <freertos/task.h>
 
 #include "../app/Registry.h"
+#include "../core/I18n.h"
 #include "Settings.h"
 #include "UiKit.h"
 #include "UiTheme.h"
@@ -455,7 +456,7 @@ void BleScanner::draw(Canvas &c, uint32_t nowMs) {
 
     char counter[24];
     snprintf(counter, sizeof(counter), "%d/%d", svcScroll_ + 1, svcLines_ ? svcLines_ : 1);
-    UiKit::header(c, "Servizi BLE", counter);
+    UiKit::header(c, T(Str::TITLE_BLE_SRV), counter);
 
     const float x = UiTheme::MARGIN;
     const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
@@ -465,7 +466,7 @@ void BleScanner::draw(Canvas &c, uint32_t nowMs) {
     // The device the services belong to, then the lines of the inspection.
     int row = 0;
     if (svcDevice_[0]) {
-      UiKit::listRow(c, x, top, w, UiTheme::ROW_H, svcDevice_, "servizi", false,
+      UiKit::listRow(c, x, top, w, UiTheme::ROW_H, svcDevice_, T(Str::BLE_SERVICES), false,
                      UiKit::ICON_NETWORK, UiTheme::ACCENT, 1.0f, UiTheme::TEXT_MD);
       row = 1;
     }
@@ -482,7 +483,7 @@ void BleScanner::draw(Canvas &c, uint32_t nowMs) {
                      UiTheme::TEXT, 1.0f, UiTheme::TEXT_MD);
     }
 
-    UiKit::footer(c, "indietro");
+    UiKit::footer(c, T(Str::FOOT_BACK));
     return;
   }
 
@@ -515,7 +516,7 @@ void BleScanner::draw(Canvas &c, uint32_t nowMs) {
   // Row 1: the scan.
   {
     const char *value = scanning_ ? "scan" : (resultCount_ ? "ok" : "5 s");
-    UiKit::listRow(c, x, top + 1 * pitch, w, UiTheme::ROW_H, "Scansiona", value,
+    UiKit::listRow(c, x, top + 1 * pitch, w, UiTheme::ROW_H, T(Str::BLE_SCAN), value,
                    cursor_ == 1, UiKit::ICON_NETWORK,
                    scanning_ ? UiTheme::WARN : UiTheme::ACCENT, 1.0f, UiTheme::TEXT_MD);
   }
@@ -539,7 +540,7 @@ void BleScanner::draw(Canvas &c, uint32_t nowMs) {
   if (status_[0] && (int32_t)(nowMs - statusUntilMs_) < 0) {
     snprintf(hint, sizeof(hint), "%s", status_);
   } else {
-    snprintf(hint, sizeof(hint), "OK: attiva");
+    snprintf(hint, sizeof(hint), "%s", T(Str::BLE_OK_ACTIVATE));
   }
   UiKit::footer(c, hint);
 }

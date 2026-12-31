@@ -1,37 +1,38 @@
-// The language of the page, independent from the glass (Settings.webLang).
-//
-// WHY THIS SHAPE: the tabs are template literals written in Italian, one file each.
-// Rewriting every literal as t('key') would touch ~15 files and every future edit would
-// have to remember the wrapper; instead the page has a small dictionary keyed by the
-// Italian source text and one pass over the DOM replaces text nodes and the attributes
-// that carry words (title, placeholder, aria-label, alt). New code can call t() directly.
-//
-// It is all client-side: the device sends the same static assets whatever the language,
-// and the browser does the work. Nothing is added to the firmware's heap.
-//
-// A missing entry is not an error: the Italian text stays visible (graceful), so a new
-// label can be added to the pages and translated later without breaking anything.
+// Page language, independent from the glass UI (Settings.webLang).
+// Translates text nodes and readable attributes client-side with zero heap cost.
+
 const DICTS = {
   en: {
-    // ---- shell -------------------------------------------------------------------
+    // ---- shell & header ----------------------------------------------------------
     Disconnetti: 'Disconnect',
     Connetti: 'Connect',
     Sezioni: 'Sections',
-    'Spegni lo schermo': 'Turn the screen off',
-    'Accendi lo schermo': 'Turn the screen on',
+    'Spegni lo schermo': 'Turn screen off',
+    'Accendi lo schermo': 'Turn screen on',
     'Ferma MP3': 'Stop MP3',
     'Nessun brano in riproduzione': 'Nothing playing',
+    Volume: 'Volume',
     Luminosità: 'Brightness',
     'Volume MP3': 'MP3 volume',
-    'Autonomia stimata con la carica attuale': 'Estimated runtime on the current charge',
+    Schermo: 'Screen',
+    'Autonomia stimata con la carica attuale': 'Estimated runtime on current charge',
+    Novità: 'Update',
+    'Aggiornamento firmware disponibile su GitHub': 'Firmware update available on GitHub',
+    'Autore: Marco Andreacchio (marcoand75) · Repository GitHub Sparky-ESP32':
+      'Author: Marco Andreacchio (marcoand75) · Sparky-ESP32 GitHub Repository',
+    'Sito principale Marco Andreacchio': 'Marco Andreacchio Main Website',
 
-    // ---- tabs and groups ---------------------------------------------------------
-    Informazioni: 'Information',
+    // ---- tabs & groups -----------------------------------------------------------
+    Info: 'Info',
+    Informazioni: 'About',
     Impostazioni: 'Settings',
     Assistente: 'Assistant',
+    Brain: 'Brain',
     Cervello: 'Brain',
     Foto: 'Photos',
     Player: 'Player',
+    MP3: 'MP3',
+    News: 'News',
     Notizie: 'News',
     File: 'Files',
     Statistiche: 'Statistics',
@@ -41,17 +42,30 @@ const DICTS = {
     Rete: 'Network',
     Sistema: 'System',
     Media: 'Media',
+    Robot: 'Robot',
+    'CSI Radar': 'CSI Radar',
+    Connettività: 'Connectivity',
+    Audio: 'Audio',
+    'Game Boy': 'Game Boy',
+    'Video Live': 'Live Video',
+    Stream: 'Stream',
+    Chat: 'Chat',
 
     // ---- info tab ----------------------------------------------------------------
     'Uptime, memoria, rete, pila e scheda SD': 'Uptime, memory, network, battery and SD card',
     'Il dispositivo': 'The device',
     Aggiorna: 'Refresh',
+    Uptime: 'Uptime',
     'Heap libero': 'Free heap',
     Minimo: 'Minimum',
+    PSRAM: 'PSRAM',
     Indirizzo: 'Address',
     Ora: 'Time',
     Pila: 'Battery',
+    'SD card': 'SD card',
+    IMU: 'IMU',
     Microfono: 'Microphone',
+    Firmware: 'Firmware',
     'Eventi registrati': 'Recorded events',
     'Il carattere': 'The character',
     Espressione: 'Expression',
@@ -59,118 +73,323 @@ const DICTS = {
     Motivo: 'Reason',
     'Log seriale': 'Serial log',
     'Premi Start per vedere il log seriale del dispositivo in tempo reale.':
-      'Press Start to see the device serial log live.',
+      'Press Start to see the live device serial log.',
     'Il robot ha un umore che cambia con il tempo, la compagnia e gli stimoli: la pagina':
-      'The robot has a mood that changes with time, company and stimuli: the page',
+      'The robot has a mood that changes with time, company and stimuli: the',
     'mostra il viso e le espressioni, questa solo lo stato.':
-      'shows the face and the expressions, this one only the state.',
+      'page shows the face and expressions, this one only the status.',
     'non montata': 'not mounted',
 
-    // ---- settings tab ------------------------------------------------------------
-    'La voce, le reazioni, il risparmio e la barra di stato':
-      'Voice, reactions, power saving and the status bar',
+    // ---- settings tab & quick profiles -------------------------------------------
+    'Profili rapidi, voce, risparmio e barra di stato':
+      'Quick profiles, voice, power saving and status bar',
+    'Profili rapidi:': 'Quick profiles:',
+    Scrivania: 'Desk',
+    Silenzioso: 'Quiet',
+    Notte: 'Night',
+    'profilo applicato': 'profile applied',
+    'Opzioni avanzate': 'Advanced options',
     Interfaccia: 'Interface',
     'Lingua della pagina': 'Page language',
     Lingua: 'Language',
     'Voce e reazioni': 'Voice and reactions',
     Voce: 'Voice',
-    'Fine conversazione dopo': 'End the conversation after',
+    'Fine conversazione dopo': 'End conversation after',
     'Durata max registrazione PTT': 'Max PTT recording length',
-    'Push-to-talk: quanto registra al massimo': 'Push-to-talk: how long it records at most',
+    'Push-to-talk: quanto registra al massimo': 'Push-to-talk: maximum recording time',
     'Suoni del viso': 'Face sounds',
     Autonomo: 'Autonomous',
     'Da solo: esplora, guarda, si annoia': 'On its own: explores, looks around, gets bored',
-    'Reagisce al movimento (IMU)': 'Reacts to movement (IMU)',
+    'Reagisce al movimento (IMU)': 'Reacts to motion (IMU)',
     'Reagisce al suono': 'Reacts to sound',
     'Log CSV su SD (eventi)': 'CSV log on SD (events)',
     Risparmio: 'Power saving',
-    Riposo: 'Rest',
-    'CPU 80 MHz, vetro più scuro': 'CPU 80 MHz, darker glass',
+    Riposo: 'Dim / Sleep',
+    'CPU 80 MHz, vetro più scuro': 'CPU 80 MHz, dimmer display',
     'Schermo spento dopo': 'Screen off after',
     'Modalità eco': 'Eco mode',
     '15 fps invece di 30': '15 fps instead of 30',
     'Wi-Fi modem sleep': 'Wi-Fi modem sleep',
-    'Meno consumo, più latenza': 'Less power, more latency',
+    'Meno consumo, più latenza': 'Lower power, higher latency',
+    'Spegni Wi-Fi a schermo spento': 'Turn Wi-Fi off when screen is off',
+    'per non consumare; la radio torna con lo schermo': 'saves power; radio wakes with screen',
     'Barra di stato': 'Status bar',
     'Cella e percentuale': 'Cell and percentage',
     'Icona Wi-Fi': 'Wi-Fi icon',
     'Impulsi Wi-Fi e chip': 'Wi-Fi and chip pulses',
     'Foglia in low power': 'Leaf in low power',
-    'Microfono sempre in home': 'Microphone always on the home',
-    Applicazione: 'Applying',
-    'Le modifiche sono applicate subito e salvate nel formato binario interno del device.':
-      'Changes are applied immediately and saved in the device internal format.',
+    'Microfono sempre in home': 'Microphone always on home',
     Salva: 'Save',
-    'Ricarica dal device': 'Reload from the device',
+    'Ricarica dal device': 'Reload from device',
     salvato: 'saved',
     ricaricato: 'reloaded',
     'salvo...': 'saving...',
 
-    // ---- values (selects and rows) ------------------------------------------------
+    // ---- values & common ---------------------------------------------------------
     mai: 'never',
     si: 'yes',
     'in carica': 'charging',
     'a batteria': 'on battery',
-    'rimaste': 'left',
+    rimaste: 'left',
+    Stato: 'Status',
+    Nome: 'Name',
+    Pulisci: 'Clear',
+    Verifica: 'Verify',
+    Avvia: 'Start',
+    Ferma: 'Stop',
+    Apri: 'Open',
+    Chiudi: 'Close',
+    Usa: 'Use',
+    opzionale: 'optional',
+    '▶ Start': '▶ Start',
+    '⏸ Stop': '⏸ Stop',
+    disconnesso: 'disconnected',
+    'errore di rete': 'network error',
 
-    // ---- connectivity: the saved networks -----------------------------------------
+    // ---- about & updates ---------------------------------------------------------
+    'Progetto, aggiornamenti GitHub, autore, licenze e attribuzioni':
+      'Project, GitHub updates, author, licenses and attributions',
+    'Desktop robot su': 'Desktop robot on',
+    '(Waveshare AMOLED touch 368×448): viso vettoriale reattivo, assistente vocale, push-to-talk, lettore MP3, galleria foto, Game Boy, feed RSS, BLE Scanner, Sparky-CSI Radar e console web locale.':
+      '(Waveshare AMOLED touch 368×448): reactive vector face, voice assistant, push-to-talk, MP3 player, photo gallery, Game Boy, RSS feeds, BLE Scanner, Sparky-CSI Radar and local web console.',
+    "Tutto gira sul dispositivo: nessun cloud richiesto (l'assistente supporta Gemini o server locali OpenAI-compatibili / AiLocalVoiceServer).":
+      'Everything runs on the device: no cloud required (assistant supports Gemini or local OpenAI-compatible / AiLocalVoiceServer backends).',
+    'Versione firmware': 'Firmware version',
+    'Commit build': 'Build commit',
+    'Sito progetto': 'Project website',
+    'Aggiornamenti GitHub': 'GitHub Updates',
+    'Controlla ora': 'Check now',
+    'Stato release': 'Release status',
+    'Ultima su GitHub': 'Latest on GitHub',
+    "Controlla automaticamente all'avvio": 'Check automatically on startup',
+    'Solo dal browser verso GitHub Releases': 'Client-side browser check against GitHub Releases',
+    'Non verificato': 'Not checked',
+    Aggiornato: 'Up to date',
+    'Aggiornamento disponibile': 'Update available',
+    'Offline / LAN': 'Offline / LAN',
+    'Verifica...': 'Checking...',
+    'Nessun accesso a GitHub Releases da questo browser (connettività internet assente o LAN isolata).':
+      'Cannot reach GitHub Releases from this browser (no internet access or isolated LAN).',
+    'Sviluppatore e collegamenti': 'Developer & links',
+    Autore: 'Author',
+    'Sito principale': 'Main website',
+    Licenza: 'License',
+    Segnalazioni: 'Issues',
+    'Licenze e attribuzioni': 'Licenses & attributions',
+    'Componenti e librerie open-source integrate o supportate dal progetto:':
+      'Open-source components and libraries integrated or supported by the project:',
+    'Apri THIRD-PARTY-NOTICES.txt ↗': 'Open THIRD-PARTY-NOTICES.txt ↗',
+
+    // ---- connectivity ------------------------------------------------------------
+    'Wi-Fi, Bluetooth e lo streaming video/audio': 'Wi-Fi, Bluetooth and video/audio streaming',
     Connetti: 'Connect',
     Riconnetti: 'Reconnect',
     Modifica: 'Edit',
     Elimina: 'Delete',
+    Scansiona: 'Scan',
+    'Rete salvata': 'Saved network',
+    Password: 'Password',
+    'Mantieni la password esistente': 'Keep existing password',
+    'Salva e connetti': 'Save & connect',
+    Nuova: 'New',
     'nessuna rete salvata': 'no saved networks',
+    'nessuna rete trovata': 'no networks found',
     'carico...': 'loading...',
+    'scansione...': 'scanning...',
     'in uso': 'in use',
     'in uso:': 'in use:',
     'IN USO': 'IN USE',
-    'Spegni la radio Wi-Fi': 'Turn the Wi-Fi radio off',
-    'a schermo spento, per non consumare': 'once the screen is off, to save power',
+    'Attiva BLE': 'Enable BLE',
+    'nessun dispositivo': 'no devices',
+    'Le password restano nel device. Le reti salvate sono persistenti anche senza SD.':
+      'Passwords stay on the device. Saved networks persist even without an SD card.',
 
-    // ---- notifications and API page ------------------------------------------------
-    Notifiche: 'Notifications',
+    // ---- notifications -----------------------------------------------------------
+    'Fumetto, voce, domande sì/no e iterazioni proattive':
+      'Balloon, voice, yes/no questions and proactive iterations',
     'Messaggi di sistema': 'System messages',
     'Voce delle notifiche': 'Notification voice',
     Errori: 'Errors',
     Batteria: 'Battery',
     'Invia prova': 'Send test',
-    'inviata al vetro': 'sent to the glass',
+    'inviata al vetro': 'sent to glass',
     'invio...': 'sending...',
-    'Audio e musica': 'Audio and music',
-    'File (SD)': 'Files (SD)',
-    Viso: 'Face',
-    'Assistente e voce': 'Assistant and voice',
-    'in riproduzione': 'playing',
-    'App sul vetro': 'Apps on the glass',
-    'Stream e news': 'Streams and news',
-    Metodo: 'Method',
-    Percorso: 'Path',
-    'Cosa fa': 'What it does',
-    Prova: 'Try',
-    'Copia come markdown': 'Copy as markdown',
-    'Tutti gli endpoint del robot, con esempi e prova': 'Every endpoint of the robot, with examples and a try button',
+    'Prova il fumetto': 'Test speech balloon',
+    Testo: 'Text',
+    'Ciao, sono Sparky!': 'Hi, I am Sparky!',
+    'Con voce (TTS)': 'With voice (TTS)',
+    'Mostra fumetto': 'Show balloon',
+    'Chiedi sì/no': 'Ask yes/no',
+    'Rispondi alla domanda (come il tocco sul vetro):': 'Answer the prompt (same as tapping on screen):',
+    '✓ Sì': '✓ Yes',
+    '✗ No': '✗ No',
+    'Iterazioni proattive': 'Proactive iterations',
+    'Bassa (~15 min)': 'Low (~15 min)',
+    'Media (~8 min)': 'Medium (~8 min)',
+    'Alta (~4 min)': 'High (~4 min)',
+    Formale: 'Formal',
+    Semplice: 'Casual',
+    'Leggi i messaggi ad alta voce': 'Read messages aloud',
+    'Salva iterazioni': 'Save settings',
+    'Impostazioni → Notifiche': 'Settings → Notifications',
 
-    // ---- mp3 page ------------------------------------------------------------------
+    // ---- brain -------------------------------------------------------------------
+    'Il viso del robot: espressioni, emozioni, atti e rete':
+      'The robot face: expressions, emotions, acts and graph',
+    'Il viso': 'The face',
+    '▶ vivo': '▶ live',
+    '▣ vetro': '▣ screen',
+    'Atto in scena': 'Active act',
+    vivo: 'live',
+    vetro: 'screen',
+    '= il viso vettoriale (occhi, bocca, decorazioni e accessori degli atti).':
+      '= vector face (eyes, mouth, decorations and act props).',
+    '= il fotogramma reale del display.': '= real frame shown on display.',
+    Atti: 'Acts',
+    'Le espressioni': 'Expressions',
+    'La rete delle espressioni': 'Expression graph',
+
+    // ---- assistant & chat --------------------------------------------------------
+    'Chi risponde: Gemini o un profilo con un solo URL':
+      'Who replies: Gemini or a single-URL server profile',
+    'Chiave API': 'API Key',
+    'lasciare vuoto per non cambiarla': 'leave blank to keep current',
+    'Salva chiave': 'Save key',
+    Profili: 'Profiles',
+    Profilo: 'Profile',
+    'Profili alternativi': 'Alternative profiles',
+    'URL del server': 'Server URL',
+    'Modello LLM': 'LLM Model',
+    'Modello STT': 'STT Model',
+    'Voce TTS': 'TTS Voice',
+    'Salva profilo': 'Save profile',
+    'Carica modelli': 'Load models',
+    'Carica voci': 'Load voices',
+    'Carica STT': 'Load STT',
+    'Auto discovery (mDNS)': 'Auto discovery (mDNS)',
+    'Cerca ora': 'Search now',
+    'Scoperta automatica': 'Auto discovery',
+    'nessuna ricerca fatta': 'not searched yet',
+    Conversazione: 'Conversation',
+    'Profilo attivo': 'Active profile',
+    Invia: 'Send',
+    'Registra 4 s': 'Record 4s',
+    'Test TTS': 'Test TTS',
+    Ascolta: 'Listen',
+    'Scrivi un messaggio...': 'Type a message...',
+
+    // ---- control & gbc -----------------------------------------------------------
+    'Il controllo remoto del robot: anteprima del vetro, tasti e tocchi':
+      'Remote robot control: live screen preview, buttons and touch',
+    'Controllo remoto': 'Remote control',
+    Qualità: 'Quality',
+    Fotogramma: 'Frame',
+    Refresh: 'Refresh',
+    'Tasti fisici': 'Hardware buttons',
+    'BOOT lungo': 'BOOT long',
+    'PWR lungo': 'PWR long',
+    'Tasti touch': 'Touch keys',
+    'Il Game Boy del robot: libreria, joypad e anteprima del gioco':
+      'Built-in Game Boy emulator: ROM library, joypad and live preview',
+    Gioco: 'Game',
+    Velocità: 'Speed',
+    'Apri sul vetro': 'Open on glass',
+    '↻ Ricarica': '↻ Reload',
+    Biblioteca: 'Library',
+    'Premi Start per leggere la libreria.': 'Press Start to read library.',
+    Campioni: 'Samples',
+    'Nessuna ROM sulla scheda (.gb / .gbc).': 'No ROMs on SD card (.gb / .gbc).',
+
+    // ---- mp3, live, streams, news, files, tools, stats, radar --------------------
+    'La musica della scheda SD, suonata dal robot': 'SD card music played natively on the robot',
     Libreria: 'Library',
     Riproduzione: 'Playback',
-    Play: 'Play',
-    Fermato: 'Stopped',
-    'in riproduzione': 'playing',
+    'In riproduzione': 'Now playing',
     'in pausa': 'paused',
     fermo: 'stopped',
     Cartella: 'Folder',
     'Nessun brano': 'No track',
-    Usa: 'Use',
-    Profili: 'Profiles',
-    Profilo: 'Profile',
-    Nuovo: 'New',
-    aperta: 'open',
+    Carica: 'Upload',
+    'nessun brano in questa cartella.': 'no tracks in this folder.',
+    'Video live MJPEG e audio PCM dal robot': 'Live MJPEG video and PCM audio streaming',
+    'URL video': 'Video URL',
+    'MJPEG, il vetro diventa lo stream': 'MJPEG shown full-screen on glass',
+    'URL audio': 'Audio URL',
+    'PCM 16 kHz mono, vuoto = in attesa': 'PCM 16 kHz mono, blank = standby push',
+    'Audio on': 'Audio on',
+    'Audio off': 'Audio off',
+    Risoluzione: 'Resolution',
+    'Le telecamere che il vetro può mostrare': 'Camera streams displayed on screen',
+    'Stream salvati': 'Saved streams',
+    'Nuovo stream': 'New stream',
+    Utente: 'Username',
+    'nessuno stream: aggiungine uno qui sotto': 'no streams saved yet: add one below',
+    'Le sorgenti dei titoli, una per riga': 'Headline sources, one per line',
+    Sorgenti: 'Sources',
+    Ricarica: 'Reload',
+    Anteprima: 'Preview',
+    'Una per riga, formato': 'One per line, format',
+    'La scheda SD: sfoglia, carica, sposta, rinomina': 'SD card manager: browse, upload, rename',
+    'Scheda SD': 'SD card',
+    Su: 'Up',
+    Radice: 'Root',
+    'Nuova cartella': 'New folder',
+    'Carica qui': 'Upload here',
+    'Cartella vuota.': 'Empty folder.',
+    'Le clip audio del robot: carica, ascolta, cancella': 'Robot audio clips: upload, play, delete',
+    'Carica una clip': 'Upload a clip',
+    'Volume di ascolto': 'Playback volume',
+    'Carica e ascolta': 'Upload & play',
+    'Le clip sul device': 'Clips on device',
+    'Nessuna clip caricata.': 'No clips uploaded.',
+    'Cosa è successo, quanto spesso e con quanta energia': 'What happened, how often and energy usage',
+    Eventi: 'Events',
+    'Eventi / ora': 'Events / hour',
+    'Fascia più attiva': 'Busiest window',
+    'Dettaglio top': 'Top detail',
+    'Heap libero / min': 'Free heap / min',
+    Storage: 'Storage',
+    'Volume nel tempo': 'Events over time',
+    '1 ora': '1 hour',
+    '6 ore': '6 hours',
+    '24 ore': '24 hours',
+    '3 giorni': '3 days',
+    '7 giorni': '7 days',
+    '30 giorni': '30 days',
+    'Tipi di evento': 'Event types',
+    'Dettagli più frequenti': 'Most frequent details',
+    'Ripartizione per tipo': 'Breakdown by type',
+    'Potenza della sessione': 'Session power',
+    'Ultimi eventi': 'Recent events',
+    'Scarica CSV': 'Download CSV',
+    Tipo: 'Type',
+    Quota: 'Share',
+    Barra: 'Bar',
+    'Rilevamento RF multi-piano (SOL / P1 / PT), presenza e respiro via Wi-Fi CSI':
+      'Multi-floor RF sensing (SOL / P1 / PT), presence & breathing via Wi-Fi CSI',
+    'Sparky-CSI Radar (Geometria Multi-Piano)': 'Sparky-CSI Radar (Multi-Floor Geometry)',
+    'Apri a schermo intero ↗': 'Open fullscreen ↗',
+
+    // ---- API tab -----------------------------------------------------------------
+    'Tutti gli endpoint del robot, con esempi e prova':
+      'All robot endpoints, with live examples and try-it button',
+    'Audio e musica': 'Audio & music',
+    'File (SD)': 'Files (SD)',
+    Viso: 'Face',
+    'Assistente e voce': 'Assistant & voice',
+    'App sul vetro': 'On-device apps',
+    'Stream e news': 'Streams & news',
+    Metodo: 'Method',
+    Percorso: 'Path',
+    'Cosa fa': 'Description',
+    Prova: 'Try',
+    'Copia come markdown': 'Copy as Markdown',
+    Copiato: 'Copied',
   },
 };
 
 let lang = 'it';
 
-// Every string we know how to translate back to its Italian source, so switching
-// en -> it (or to a future language) works without reloading the page.
 const TO_SOURCE = new Map();
 for (const dict of Object.values(DICTS)) {
   for (const [src, dst] of Object.entries(dict)) {
@@ -197,13 +416,10 @@ export function t(source) {
 
 const ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
 
-// The text in `s` for the current language, or null when nothing has to change.
 function mapText(s) {
   if (!s) return null;
   const source = TO_SOURCE.get(s.trim()) || s.trim();
   const dict = DICTS[lang];
-  // Italian is the source language: going back means showing the source again, even
-  // though there is no `it` dictionary to look it up in.
   const out = (dict && dict[source]) || (lang === 'it' ? source : null);
   if (!out || out === s.trim()) return null;
   const lead = s.slice(0, s.length - s.trimStart().length);
@@ -236,8 +452,6 @@ export function applyI18n(root) {
   applying = false;
 }
 
-// The tabs re-render their DOM (a refresh, a poll, a toast): translate what appears.
-// Only while a non-Italian language is active, and one pass per animation frame.
 let queued = false;
 function schedule() {
   if (queued) return;

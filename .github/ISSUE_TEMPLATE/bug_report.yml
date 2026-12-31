@@ -1,0 +1,74 @@
+name: Bug report / Segnalazione bug
+description: Segnala un problema con Sparky-ESP32 / Report a bug in Sparky-ESP32
+title: "[BUG] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Grazie per la segnalazione. / Thanks for reporting.
+        Verifica che il problema persista sull'ultima release e indica versione e hash build da `/api/version` o dalla pagina Info.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Cosa è successo / What happened
+      description: Descrizione chiara del problema e del comportamento atteso.
+      placeholder: "Dopo l'apertura di ... lo schermo rimane ... invece di ..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area interessata / Affected area
+      options:
+        - Firmware / Display AMOLED UI
+        - Sparky-CSI Radar (RF sensing / WebSocket)
+        - Web UI (/app/*)
+        - Assistente vocale / Gemini / AiLocalVoiceServer
+        - Media / MP3 / Gallery / Game Boy / Stream
+        - Rete (Wi-Fi / BLE / mDNS)
+        - Emulatore desktop (robot_emu)
+        - Build / Flash / Tooling
+        - Sito web / Documentazione
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versione e commit / Version & build hash
+      description: Valore da VERSION, /api/version o pagina Info (es. 1.2.0 / 5f6b6c4).
+      placeholder: "1.2.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment-target
+    attributes:
+      label: Ambiente / Target
+      options:
+        - Waveshare ESP32-S3-Touch-AMOLED-1.8 (hardware reale)
+        - Emulatore desktop Windows (robot_emu.exe)
+        - Altro (specificare sotto)
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Passi per riprodurre / Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log seriale o output HTTP / Serial logs or HTTP output
+      description: Incolla eventuali righe seriali, /api/diag o console browser (rimuovi IP/SSID/chiavi API!).
+      render: shell

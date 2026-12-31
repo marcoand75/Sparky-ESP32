@@ -35,7 +35,7 @@ export default App.register({
               <input id="stName" type="text" placeholder="Camera">
             </div>
             <div class="row stack">
-              <span class="r-label">URL <small>per esempio http://192.168.100.68:8080/stream.mjpg</small></span>
+              <span class="r-label">URL <small>per esempio http://192.168.1.50:8080/stream.mjpg</small></span>
               <input id="stUrl" type="text" placeholder="http://...">
             </div>
             <div class="row stack">

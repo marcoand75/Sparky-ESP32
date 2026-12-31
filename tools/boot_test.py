@@ -2,12 +2,13 @@
 
 usage: python boot_test.py [n] [listen_seconds]
 """
+import os
 import sys
 import time
 
 import serial
 
-PORT = "COM10"
+PORT = os.environ.get("SPARKY_PORT", "COM3")
 BAUD = 115200
 
 

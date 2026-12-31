@@ -1,0 +1,200 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to package (without 'v' prefix), e.g. 1.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-firmware:
+    name: Build Firmware Kit (Ubuntu / PlatformIO)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python & Node.js
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify VERSION matches tag
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace 'refs/tags/v', '' } else { $env:INPUT_VERSION }
+          if ($version -ne $tag) { throw "VERSION ($version) does not match target ($tag)." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Run offline checks
+        run: |
+          python tests/test_repo_consistency.py
+          node tests/test_web_assets.mjs
+          python tools/check_site.py --config site.config.json
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: release-pio-${{ hashFiles('sparky-amoled/platformio.ini') }}
+
+      - name: Install PlatformIO & build firmware
+        run: |
+          pip install --upgrade pip
+          pip install platformio esptool
+          cd sparky-amoled && pio run -e sparky_amoled
+
+      - name: Package Firmware Kit & merged flash image
+        shell: pwsh
+        run: |
+          $v = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $pio = "sparky-amoled/.pio/build/sparky_amoled"
+          $fw = "$pio/firmware.bin"
+          $boot = "$pio/bootloader.bin"
+          $part = "$pio/partitions.bin"
+          $bootApp = "$env:HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+          $merged = "dist/Sparky-ESP32-$v-esp32s3-merged.bin"
+          $mergeArgs = @("--chip", "esp32s3", "merge-bin", "-o", $merged, "--flash-mode", "qio", "--flash-freq", "80m", "--flash-size", "16MB", "0x0", $boot, "0x8000", $part)
+          if (Test-Path $bootApp) { $mergeArgs += @("0xe000", $bootApp) }
+          $mergeArgs += @("0x10000", $fw)
+          $pioEsptool = "$env:HOME/.platformio/packages/tool-esptool/esptool"
+          $pioEsptoolPy = "$env:HOME/.platformio/packages/tool-esptoolpy/esptool.py"
+          if (Get-Command esptool -ErrorAction SilentlyContinue) {
+            & esptool @mergeArgs
+          } elseif (Test-Path $pioEsptool) {
+            & $pioEsptool @mergeArgs
+          } elseif (Test-Path $pioEsptoolPy) {
+            & python $pioEsptoolPy @mergeArgs
+          } else {
+            & python -m esptool @mergeArgs
+          }
+          if ($LASTEXITCODE -ne 0) { throw "merge-bin failed ($LASTEXITCODE)" }
+
+          Copy-Item $fw "dist/Sparky-ESP32-$v-firmware.bin" -Force
+          $stage = "dist/_fw_kit"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $fw "$stage/firmware.bin"
+          Copy-Item $boot "$stage/bootloader.bin"
+          Copy-Item $part "$stage/partitions.bin"
+          if (Test-Path $bootApp) { Copy-Item $bootApp "$stage/boot_app0.bin" }
+          Copy-Item $merged "$stage/"
+          Copy-Item "sparky-amoled/partitions.csv" "$stage/"
+          Copy-Item -Path @("VERSION", "LICENSE", "THIRD-PARTY-NOTICES.txt") -Destination "$stage/"
+          Copy-Item -Path @("tools/flash/flash.bat", "tools/flash/flash.ps1", "tools/flash/flash.sh", "tools/flash/README-FLASH.md") -Destination "$stage/"
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/Sparky-ESP32-$v-firmware-kit.zip" -CompressionLevel Optimal
+          Remove-Item -Recurse -Force $stage
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-dist
+          path: dist/*
+
+  build-emulator:
+    name: Build Windows Emulator (Windows / MinGW)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build robot_emu.exe with raylib 6.2
+        shell: pwsh
+        run: |
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) {
+            foreach ($cand in @("C:\mingw64\bin", "C:\msys64\mingw64\bin", "C:\ProgramData\mingw64\mingw64\bin")) {
+              if (Test-Path "$cand\g++.exe") { $env:PATH = "$cand;$env:PATH"; break }
+            }
+          }
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) {
+            choco install -y mingw --no-progress
+            $env:PATH = "C:\ProgramData\mingw64\mingw64\bin;$env:PATH"
+          }
+          & pwsh sparky-amoled/tools/emu_build.ps1 -FetchRaylib -j 4
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & pwsh tools/build_release.ps1 -EmulatorOnly -NoMirrorRelease
+          # Keep only emulator zip from this job; firmware job handles firmware + combined checksums
+          Get-ChildItem dist | Where-Object { $_.Name -notlike "*emulator*" } | Remove-Item -Force
+
+      - name: Upload emulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-dist
+          path: dist/*emulator*.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-firmware, build-emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare dist & SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem artifacts -Recurse -File | ForEach-Object { Copy-Item $_.FullName dist/ -Force }
+          $sums = Get-ChildItem dist -File | Where-Object { $_.Extension -in @('.zip', '.bin') } | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          Set-Content -Path "dist/SHA256SUMS.txt" -Value ($sums -join "`n") -Encoding UTF8
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Prepare release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $v = "${{ needs.build-firmware.outputs.version }}"
+          $notes = "docs/RELEASE_NOTES/$v.md"
+          if (-not (Test-Path $notes)) { throw "Missing release notes: $notes" }
+          Copy-Item $notes "$env:RUNNER_TEMP/release-notes.md" -Force
+          "notes=$env:RUNNER_TEMP/release-notes.md" >> $env:GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build-firmware.outputs.version }}
+          name: Sparky-ESP32 ${{ needs.build-firmware.outputs.version }}
+          body_path: ${{ steps.notes.outputs.notes }}
+          draft: false
+          prerelease: false
+          files: |
+            dist/Sparky-ESP32-${{ needs.build-firmware.outputs.version }}-firmware-kit.zip
+            dist/Sparky-ESP32-${{ needs.build-firmware.outputs.version }}-esp32s3-merged.bin
+            dist/Sparky-ESP32-${{ needs.build-firmware.outputs.version }}-firmware.bin
+            dist/Sparky-ESP32-${{ needs.build-firmware.outputs.version }}-emulator-win64.zip
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

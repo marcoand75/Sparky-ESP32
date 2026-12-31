@@ -10,7 +10,7 @@
 <script src="/Sparky-ESP32/assets/theme-init.js"></script>
 <link rel="stylesheet" href="/Sparky-ESP32/assets/style.css">
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -18,11 +18,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="/Sparky-ESP32/" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="/Sparky-ESP32/download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="/Sparky-ESP32/device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="/Sparky-ESP32/webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="/Sparky-ESP32/emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -48,27 +51,30 @@
   <h2><span class="it">Pagine del sito</span><span class="en">Site pages</span></h2>
   <ul>
     <li><a href="/Sparky-ESP32/">Home</a> — <span class="it">il robot da scrivania in breve</span><span class="en">the desk robot at a glance</span></li>
-    <li><a href="/Sparky-ESP32/device.html">Device</a> — <span class="it">hardware, display AMOLED e le 13 app</span><span class="en">hardware, AMOLED display and the 13 apps</span></li>
+    <li><a href="/Sparky-ESP32/download.html">Download</a> — <span class="it">firmware ESP32-S3, flash USB ed emulatore Windows</span><span class="en">ESP32-S3 firmware, USB flash scripts and Windows emulator</span></li>
+    <li><a href="/Sparky-ESP32/device.html">Device</a> — <span class="it">hardware, display AMOLED e le 14 app</span><span class="en">hardware, AMOLED display and the 14 apps</span></li>
     <li><a href="/Sparky-ESP32/webpage.html">Webpage</a> — <span class="it">la console web servita dal robot</span><span class="en">the web console served by the robot</span></li>
     <li><a href="/Sparky-ESP32/emulator.html">Emulator</a> — <span class="it">il firmware reale sul PC</span><span class="en">the real firmware on a PC</span></li>
     <li><a href="/Sparky-ESP32/tech.html">Tech</a> — <span class="it">architettura interna del firmware</span><span class="en">internal architecture of the firmware</span></li>
-    <li><a href="/Sparky-ESP32/api.html">API</a> — <span class="it">i 115 route HTTP</span><span class="en">the 115 HTTP routes</span></li>
+    <li><a href="/Sparky-ESP32/api.html">API</a> — <span class="it">i 122 handler HTTP (98 URI)</span><span class="en">the 122 HTTP handlers (98 URIs)</span></li>
     <li><a href="/Sparky-ESP32/docs.html">Docs</a> — <span class="it">documentazione e guida del sito</span><span class="en">documentation and site guide</span></li>
   </ul>
   <p><span class="it">La lingua si cambia con il pulsante in alto a destra; la scelta resta nel browser.</span><span class="en">Use the button at the top right to switch language; the choice stays in this browser.</span></p>
 </main>
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span> <span class="pill">AMOLED 368×448</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">ESP32-S3</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

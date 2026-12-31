@@ -143,9 +143,10 @@ function toggleTheme() {
 }
 
 function menuIcon(open) {
-  return open
+  const svg = open
     ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
     : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  return svg + '<span class="menu-label">Menu</span>';
 }
 
 // The navigation is already in the HTML (§3.2): here we only add the mobile
@@ -173,7 +174,7 @@ function initNav() {
 
     menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenu(false)));
 
-    const desktopQuery = window.matchMedia('(min-width: 981px)');
+    const desktopQuery = window.matchMedia('(min-width: 1061px)');
     desktopQuery.addEventListener('change', (event) => {
       if (event.matches) setMenu(false);
     });
@@ -470,12 +471,171 @@ function initLightbox() {
   syncLabels();
 }
 
+const GITHUB_REPO = 'marcoand75/Sparky-ESP32';
+const RELEASE_CACHE_KEY = 'sparky_gh_release';
+
+function formatMb(bytes) {
+  if (!bytes) return '';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function initScrollFX() {
+  const bar = document.createElement('div');
+  bar.className = 'scroll-progress';
+  bar.setAttribute('aria-hidden', 'true');
+  const barFill = document.createElement('span');
+  bar.appendChild(barFill);
+  document.body.prepend(bar);
+
+  const btn = document.createElement('button');
+  btn.id = 'backToTop';
+  btn.className = 'back-to-top';
+  btn.type = 'button';
+  btn.setAttribute('aria-label', LANG === 'en' ? 'Back to top' : 'Torna in cima');
+  btn.textContent = '↑';
+  btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  document.body.appendChild(btn);
+
+  const onScroll = () => {
+    const doc = document.documentElement;
+    const max = doc.scrollHeight - window.innerHeight;
+    const pct = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0;
+    barFill.style.width = pct.toFixed(1) + '%';
+    btn.classList.toggle('show', window.scrollY > 360);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  document.addEventListener('sparky:languagechange', () => {
+    btn.setAttribute('aria-label', LANG === 'en' ? 'Back to top' : 'Torna in cima');
+  });
+}
+
+let LATEST_RELEASE = null;
+
+function renderGitHubRelease(rel) {
+  if (!rel || !rel.tag_name) return;
+  const ver = String(rel.tag_name).replace(/^v/i, '');
+  const rawDate = rel.published_at || rel.created_at;
+  const dateLabel = rawDate
+    ? new Date(rawDate).toLocaleDateString(LANG === 'en' ? 'en-US' : 'it-IT', { year: 'numeric', month: 'short', day: 'numeric' })
+    : '';
+  const assets = Array.isArray(rel.assets) ? rel.assets : [];
+  const kitAsset = assets.find((a) => /firmware-kit.*\.zip$/i.test(a.name)) || assets.find((a) => /\.zip$/i.test(a.name));
+  const mergedAsset = assets.find((a) => /merged.*\.bin$/i.test(a.name));
+  const emuAsset = assets.find((a) => /emulator.*\.zip$/i.test(a.name));
+  const sumsAsset = assets.find((a) => /SHA256SUMS/i.test(a.name));
+
+  document.querySelectorAll('[data-gh-release="kicker"]').forEach((el) => {
+    el.textContent = LANG === 'en'
+      ? `Release ${rel.tag_name} · ESP32-S3 Firmware & Windows Emulator`
+      : `Release ${rel.tag_name} · Firmware ESP32-S3 & Emulatore Windows`;
+  });
+  document.querySelectorAll('[data-gh-release="badge"]').forEach((el) => {
+    el.textContent = dateLabel ? `Release ${rel.tag_name} · ${dateLabel}` : `Release ${rel.tag_name}`;
+  });
+  document.querySelectorAll('[data-gh-release="kit"]').forEach((el) => {
+    if (kitAsset?.browser_download_url) {
+      el.setAttribute('href', kitAsset.browser_download_url);
+      const sz = formatMb(kitAsset.size);
+      el.textContent = LANG === 'en'
+        ? `⬇ Firmware Kit (.zip${sz ? ' · ' + sz : ''})`
+        : `⬇ Firmware Kit (.zip${sz ? ' · ' + sz : ''})`;
+    } else if (rel.html_url) {
+      el.setAttribute('href', rel.html_url);
+    }
+  });
+  document.querySelectorAll('[data-gh-release="merged"]').forEach((el) => {
+    if (mergedAsset?.browser_download_url) {
+      el.setAttribute('href', mergedAsset.browser_download_url);
+      const sz = formatMb(mergedAsset.size);
+      el.textContent = LANG === 'en'
+        ? `⬇ All-in-one Merged Flash (.bin${sz ? ' · ' + sz : ''})`
+        : `⬇ Immagine Unica Merged (.bin${sz ? ' · ' + sz : ''})`;
+    } else if (rel.html_url) {
+      el.setAttribute('href', rel.html_url);
+    }
+  });
+  document.querySelectorAll('[data-gh-release="emu"]').forEach((el) => {
+    if (emuAsset?.browser_download_url) {
+      el.setAttribute('href', emuAsset.browser_download_url);
+      const sz = formatMb(emuAsset.size);
+      el.textContent = LANG === 'en'
+        ? `⬇ Windows Emulator (.zip${sz ? ' · ' + sz : ''})`
+        : `⬇ Emulatore Windows (.zip${sz ? ' · ' + sz : ''})`;
+    } else if (rel.html_url) {
+      el.setAttribute('href', rel.html_url);
+    }
+  });
+  document.querySelectorAll('[data-gh-release="sums"]').forEach((el) => {
+    if (sumsAsset?.browser_download_url) el.setAttribute('href', sumsAsset.browser_download_url);
+    else if (rel.html_url) el.setAttribute('href', rel.html_url);
+  });
+  document.querySelectorAll('[data-gh-release="notes-box"]').forEach((box) => {
+    const body = String(rel.body || '');
+    const secHead = LANG === 'en' ? '## English' : '## Italiano';
+    const start = body.indexOf(secHead);
+    const slice = start >= 0 ? body.slice(start) : body;
+    const bullets = slice.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim()).slice(0, 6);
+    const titleEl = box.querySelector('[data-gh-notes-title]');
+    const listEl = box.querySelector('[data-gh-notes-list]');
+    const linkEl = box.querySelector('[data-gh-notes-link]');
+    if (titleEl) {
+      titleEl.textContent = LANG === 'en'
+        ? `What's new in ${rel.tag_name}${dateLabel ? ' (' + dateLabel + ')' : ''}`
+        : `Novità nella release ${rel.tag_name}${dateLabel ? ' (' + dateLabel + ')' : ''}`;
+    }
+    if (listEl) {
+      listEl.innerHTML = '';
+      bullets.forEach((b) => {
+        const li = document.createElement('li');
+        li.textContent = b;
+        listEl.appendChild(li);
+      });
+    }
+    if (linkEl && rel.html_url) linkEl.href = rel.html_url;
+    box.hidden = bullets.length === 0 && !rel.html_url;
+  });
+}
+
+async function initGitHubRelease() {
+  if (!document.querySelector('[data-gh-release]')) return;
+  try {
+    const raw = sessionStorage.getItem(RELEASE_CACHE_KEY);
+    if (raw) {
+      const c = JSON.parse(raw);
+      if (c && c.ts && Date.now() - c.ts < 600000 && c.data) {
+        LATEST_RELEASE = c.data;
+        renderGitHubRelease(LATEST_RELEASE);
+        return;
+      }
+    }
+  } catch (e) {}
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.tag_name) return;
+    LATEST_RELEASE = data;
+    try { sessionStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), data })); } catch (e) {}
+    renderGitHubRelease(LATEST_RELEASE);
+  } catch (e) {}
+}
+
+document.addEventListener('sparky:languagechange', () => {
+  if (LATEST_RELEASE) renderGitHubRelease(LATEST_RELEASE);
+});
+
 function init() {
   initNav();
+  initScrollFX();
   initHeroFaces();
   initCounters();
   initReveals();
   initLightbox();
+  initGitHubRelease();
   applyLang();
   applyTheme();
 }

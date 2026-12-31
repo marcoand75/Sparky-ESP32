@@ -1,0 +1,49 @@
+name: Feature request / Richiesta funzionalità
+description: Proponi un'idea o miglioramento per Sparky-ESP32 / Suggest an idea for Sparky-ESP32
+title: "[FEAT] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Descrivi il caso d'uso reale prima della soluzione tecnica (ricordando i limiti hardware dell'ESP32-S3: ~320 KB SRAM interna).
+        Describe the use case first, keeping ESP32-S3 constraints (~320 KB internal SRAM) in mind.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Caso d'uso / Use case
+      description: Che esigenza o limite risolvi?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Soluzione proposta / Proposed behavior
+      description: Come dovrebbe comportarsi l'app su vetro, la Web UI o l'API HTTP?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Area
+      options:
+        - App sul display AMOLED
+        - Sparky-CSI Radar
+        - Web UI (/app/*)
+        - HTTP API / Automazione
+        - Assistente / Audio / Voce
+        - Emulatore desktop / Tooling
+        - Sito web / Documentazione
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribuzione / Contribution
+      options:
+        - label: Sono disponibile ad aprire una pull request (vedi CONTRIBUTING.md)
+          required: false

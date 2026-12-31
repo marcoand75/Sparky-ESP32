@@ -25,7 +25,7 @@ export default App.register({
             <div class="row stack">
               <span class="r-label">URL video <small>MJPEG, il vetro diventa lo stream</small></span>
               <div class="barRow">
-                <input id="streamUrl" type="text" placeholder="http://192.168.100.68:8080/">
+                <input id="streamUrl" type="text" placeholder="http://192.168.1.50:8080/">
                 <button class="primary" id="btnStreamOpen">Apri</button>
                 <button class="danger" id="btnStreamClose">Chiudi</button>
               </div>
@@ -33,7 +33,7 @@ export default App.register({
             <div class="row stack">
               <span class="r-label">URL audio <small>PCM 16 kHz mono, vuoto = in attesa</small></span>
               <div class="barRow">
-                <input id="audioUrl" type="text" placeholder="http://192.168.100.68:8080/pcm">
+                <input id="audioUrl" type="text" placeholder="http://192.168.1.50:8080/pcm">
                 <button id="btnAudioOn">Audio on</button>
                 <button class="ghost" id="btnAudioOff">Audio off</button>
               </div>

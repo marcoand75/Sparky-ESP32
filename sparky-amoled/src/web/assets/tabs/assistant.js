@@ -63,7 +63,7 @@ export default App.register({
             </div>
             <div class="row stack">
               <span class="r-label">URL del server</span>
-              <input id="asChatUrl" type="text" placeholder="http://192.168.100.68:17500">
+              <input id="asChatUrl" type="text" placeholder="http://192.168.1.50:17500">
             </div>
             <div class="row stack">
               <span class="r-label">Chiave API <small>opzionale</small></span>

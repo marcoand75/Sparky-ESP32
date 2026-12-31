@@ -12,7 +12,7 @@
 //   Two ways to use it:
 //     PULL  the device connects to the source (a VLC/ffmpeg HTTP output):
 //             vlc in.mp4 --sout="#transcode{vcodec=MJPG,vb=1200,scale=368}:std{access=http,mux=mpjpeg,dst=:8080/}"
-//             /api/stream/open?url=http://192.168.100.68:8080/
+//             /api/stream/open?url=http://192.168.1.50:8080/
 //     PUSH  the source posts to the device (:8080/mjpe):
 //             ffmpeg -i in.mp4 -f mpjpeg -q:v 6 -r 10 http://<device>:8080/mjpe
 //   The audio is a second, independent stream: MP3, fed to the same Player

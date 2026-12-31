@@ -1,7 +1,7 @@
 # Strumenti
 
 Quattro script Python, senza dipendenze oltre la standard library. Vanno lanciati con
-l'interprete di PlatformIO (`C:\Users\marco\.platformio\penv\Scripts\python.exe`): `python` non
+l'interprete di PlatformIO (`py`): `python` non
 è nel PATH di PowerShell.
 
 | Script | Cosa fa |
@@ -18,9 +18,9 @@ l'interprete di PlatformIO (`C:\Users\marco\.platformio\penv\Scripts\python.exe`
 ## Uso tipico
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\boot_test.py 3 10
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\shot.py launcher launcher
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" E:\PWA\Sparky-ESP32\tools\api_sweep.py 192.168.100.79
+py tools\boot_test.py 3 10
+py tools\shot.py launcher launcher
+py tools\api_sweep.py <SPARKY_IP>
 ```
 
 ## Note

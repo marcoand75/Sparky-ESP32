@@ -34,16 +34,27 @@
   "description": "L'emulatore desktop esegue il codice reale del firmware Sparky-ESP32: viso, brain, schermi e pipeline audio, con stub per rete e servizi esterni e limiti noti.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/emulator.html",
   "inLanguage": "it",
+  "author": {
+    "@type": "Person",
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
+  },
   "about": {
     "@type": "SoftwareSourceCode",
     "name": "Sparky-ESP32",
+    "softwareVersion": "1.2.0",
     "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
-    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "Marco Andreacchio",
+      "url": "https://marcoand75.github.io/"
+    }
   }
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -51,11 +62,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link active" aria-current="page" data-i18n="nav.emulator">Emulatore</a>
@@ -138,10 +152,10 @@ make
         </ul>
       </article>
     </div>
-    <div class="note warn reveal" style="margin-top:18px">
+    <div class="note ok reveal" style="margin-top:18px">
       <strong><span class="it">Stato della build host:</span><span class="en">Host-build status:</span></strong>
-      <span class="it">Non è stata verificata una build host completa dell'emulatore nel repository: fino a quel momento i riferimenti di questa pagina valgono come documentazione del codice sorgente, non come collaudo. L'unico modulo compilato con successo su host finora è stata l'APU, con MSVC.</span>
-      <span class="en">No complete host build of the emulator has been verified in the repository: until that happens, the references on this page are documentation of the source code, not a test report. The only module compiled successfully on a host so far has been the APU, with MSVC.</span>
+      <span class="it">Dalla versione v1.2.0 la build Windows completa (<code>robot_emu.exe</code> con MinGW-w64 e raylib 6.2 tramite <code>sparky-amoled/tools/emu_build.ps1</code>) è verificata, testata con <code>--script</code> headless e distribuita in pacchetto ZIP precompilato nella pagina <a href="download.html">Download</a> (flag <code>-DCSI_RADAR_ENABLE=0 -DBRUCE_APPS_ENABLE=0</code> per stub desktop).</span>
+      <span class="en">From v1.2.0 the complete Windows build (<code>robot_emu.exe</code> with MinGW-w64 and raylib 6.2 via <code>sparky-amoled/tools/emu_build.ps1</code>) is verified, smoke-tested with headless <code>--script</code>, and distributed as a prebuilt ZIP package on the <a href="download.html">Download</a> page (<code>-DCSI_RADAR_ENABLE=0 -DBRUCE_APPS_ENABLE=0</code> desktop stub flags).</span>
     </div>
   </section>
 
@@ -250,8 +264,8 @@ make
     </div>
     <div class="note warn reveal">
       <strong><span class="it">Nessuno stack di rete reale:</span><span class="en">No real network stack:</span></strong>
-      <span class="it">Non esiste un servizio di compatibilità che esponga le 115 route HTTP del dispositivo. Le API del robot devono essere provate sul dispositivo o con uno stub dedicato; l'emulatore serve il viso, il Brain e le app. Allo stesso modo mancano BLE, streaming video, metriche reali e i contenuti News e Stream.</span>
-      <span class="en">There is no compatibility service exposing the device's 115 HTTP routes. The robot's APIs must be tested on the device or with a dedicated stub; the emulator serves the face, the Brain, and the apps. Likewise, BLE, video streaming, real metrics, and News/Stream content are missing.</span>
+      <span class="it">Non esiste un servizio di compatibilità che esponga i 122 handler HTTP (98 URI) del dispositivo. Le API del robot devono essere provate sul dispositivo o con uno stub dedicato; l'emulatore serve il viso, il Brain e le app. Allo stesso modo mancano BLE, streaming video, CSI Radar RF, metriche reali e i contenuti News e Stream.</span>
+      <span class="en">There is no compatibility service exposing the device's 122 HTTP handlers (98 URIs). The robot's APIs must be tested on the device or with a dedicated stub; the emulator serves the face, the Brain, and the apps. Likewise, BLE, video streaming, RF CSI Radar, real metrics, and News/Stream content are missing.</span>
     </div>
     <div class="callout-grid reveal" style="margin-top:18px">
       <article class="callout"><h3><span class="it">Cosa manca</span><span class="en">What is missing</span></h3><p><span class="it">Wi-Fi e scansione delle reti, server web, stack BLE, streaming MJPEG, metriche di produzione, feed RSS e schermate Stream.</span><span class="en">Wi-Fi and network scanning, web server, BLE stack, MJPEG streaming, production metrics, RSS feeds, and Stream screens.</span></p></article>
@@ -263,16 +277,18 @@ make
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">raylib</span> <span class="pill">stubs Arduino/ESP</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">raylib</span> <span class="pill">stubs Arduino/ESP</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

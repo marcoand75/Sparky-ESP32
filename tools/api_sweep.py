@@ -8,18 +8,20 @@ field that disappeared) is visible without a browser. Mutating or destructive en
 (reboot, uploads, deletes, reconnects) are intentionally left to targeted tests.
 """
 import json
+import os
 import sys
 import time
 import urllib.error
 import urllib.request
 
-IP = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.79"
+IP = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("SPARKY_IP", "192.168.1.100")
 BASE = "http://%s" % IP
 
 # (path, what it must answer) — the expected status is 200 unless the device cannot
 # (the SD, the radio, the assistant's API key).
 ROUTES = [
     ("/api/info", "device"),
+    ("/api/version", "version"),
     ("/api/perf", "perf"),
     ("/api/net", "net"),
     ("/api/news", "news"),
@@ -46,10 +48,12 @@ ROUTES = [
     ("/api/stats", "stats"),
     ("/api/diag", "diag"),
     ("/api/fs/list?path=/", "sd root"),
+    ("/api/radar/state", "radar state"),
+    ("/api/radar/config", "radar config"),
 ]
 APPS = [
     "launcher", "music", "gallery", "gbc", "news", "stream", "info",
-    "settings", "assistant", "diag", "bruce", "ble", "wifi",
+    "settings", "assistant", "diag", "bruce", "ble", "radar", "wifi",
 ]
 # These are POST-only (the write side of the same resource): a GET falls through to the
 # page, which is the correct answer but not the one to assert on.

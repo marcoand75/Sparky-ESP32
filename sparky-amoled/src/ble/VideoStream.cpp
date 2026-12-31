@@ -282,10 +282,10 @@ bool pump(uint32_t nowMs) {
     // Pull mode: connect once, with a deadline, and give up with a reason.
     if (gState == State::CONNECTING) {
       if (!gConnectTryMs) {
-        if (!WiFi.status() == WL_CONNECTED) { /* no link: wait */ }
+        if (WiFi.status() != WL_CONNECTED) { /* no link: wait */ }
         gConnectTryMs = nowMs;
         if (!gIn.connect(gHost, gPort, 3000)) {
-          snprintf(gReason, sizeof(gReason), "connect %s", gHost);
+          snprintf(gReason, sizeof(gReason), "connect %.38s", gHost);
           gState = State::IDLE;
           Serial.printf("stream: connect failed (%s)\n", gReason);
           return false;

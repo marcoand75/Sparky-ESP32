@@ -134,7 +134,7 @@ l'host: va fatto a mano o con la variabile).
 
 1. Web del robot → **Conversazione → Assistente → Profili alternativi → Nuovo**.
 2. Nome libero; **URL del server**: `http://<IP-del-telefono-o-del-pc>:17500`
-   (il campo ha già il segnaposto `http://192.168.100.68:17500`, che è la porta giusta:
+   (il campo ha già il segnaposto `http://192.168.1.50:17500`, che è la porta giusta:
    cambia solo l'indirizzo).
 3. **Chiave API**: vuota.
 4. I tre pulsanti di catalogo riempiono le liste, leggendo il server:
@@ -189,18 +189,18 @@ decide se la lista viene usata. Le route sono
 curl http://<IP>:17500/health
 
 # dal PC: il robot raggiunge il server?
-Invoke-RestMethod "http://192.168.100.79/api/assistant/verify" -Method Post `
+Invoke-RestMethod "http://<SPARKY_IP>/api/assistant/verify" -Method Post `
   -ContentType "application/json" -Body '{"url":"http://<IP>:17500"}'
 
 # sintesi sul robot (la notifica deve parlare)
-Invoke-RestMethod "http://192.168.100.79/api/voice/tts?text=Buongiorno" -Method Post
-(Invoke-RestMethod "http://192.168.100.79/api/voice/status") | Format-List
+Invoke-RestMethod "http://<SPARKY_IP>/api/voice/tts?text=Buongiorno" -Method Post
+(Invoke-RestMethod "http://<SPARKY_IP>/api/voice/status") | Format-List
 
 # chat sul robot
-Invoke-RestMethod "http://192.168.100.79/api/chat?text=Sai leggere i tuoi sensori?" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/chat?text=Sai leggere i tuoi sensori?" -Method Post
 
 # la scoperta: la lista dei server trovati e una ricerca forzata
-Invoke-RestMethod "http://192.168.100.79/api/assistant/discover" -Method Post | Format-List
+Invoke-RestMethod "http://<SPARKY_IP>/api/assistant/discover" -Method Post | Format-List
 ```
 
 I criteri sono: `ok:true` nella verifica, `voice/status` con `ok:true` e nessun errore, e

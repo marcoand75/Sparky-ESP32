@@ -74,11 +74,14 @@ Regole:
 | `diag` | `diag` | Verifica globale | check | – | – | menu | 0 |
 | `bruce` | `bruce` | Strumenti di rete | network | – | – | menu | 0 |
 | `ble` | `ble` | BLE Scanner | network | – | – | menu | 0 |
+| `radar` | `radar` | CSI Radar | radar | – | – | – | 55 |
 | `wifi` | `wifi` | Wi-Fi | network | **sì** | sì | menu | 0 |
 
-Il registro contiene **13 app** oltre alla faccia. Launcher e Wi-Fi sono nascosti; con le
-feature attive restano 11 voci visibili: player, foto, Game Boy, news, camera, info,
-impostazioni, assistente, diagnostica, strumenti di rete e scanner BLE. Il launcher è una
+Il registro contiene **14 app** oltre alla faccia. Launcher e Wi-Fi sono nascosti (`wifi`
+è comunque accessibile da `Impostazioni` e `Strumenti di rete`); con le feature attive
+restano 12 voci navigabili: player, foto, Game Boy, news, camera, info, impostazioni,
+assistente, diagnostica, strumenti di rete, scanner BLE e **CSI Radar** (vedi
+[sparky_csi_radar_spec.md](sparky_csi_radar_spec.md)). Il launcher è una
 porta nascosta e non una riga uselesse: prima apriva la pagina già visibile.
 
 La pagina `ble` è l'unica app che cambia una **modalità di boot** (non solo una pagina): la

@@ -12,7 +12,7 @@ import sys
 import time
 import urllib.request
 
-IP = "192.168.100.59"
+IP = os.environ.get("SPARKY_IP", "192.168.1.100")
 PAL = [
     ((0x0B, 0x0F, 0x18), " "),   # BG
     ((0x14, 0x1B, 0x2B), "."),   # SURFACE

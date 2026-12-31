@@ -1,6 +1,6 @@
 # Sparky-ESP32 — Guida rapida al sito (IT / EN)
 
-Sito statico bilingue (IT/EN) in `site/`, conforme allo standard di sito v2.0.0
+Sito statico bilingue (IT/EN) in `site/`, conforme allo standard di sito v2.1.0 (`SITE_GOVERNANCE.md`)
 (`docs/SITE-STANDARD.md`, copia del template `SITE_TEMPLATE_GUIDE.md`).
 La procedura completa di aggiornamento, governance e revisione è in **`site/docs.html`**,
 nel documento di governance **`SITE_GOVERNANCE.md`** (repo root) e nel profilo

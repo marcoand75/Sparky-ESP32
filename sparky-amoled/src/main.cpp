@@ -1466,7 +1466,7 @@ static void sayBalloon(const char *text) {
     Acts::setSaySync(sync);
     // The numbers of the sync, on the serial: they say where the voice is inside the
     // audio (speechStart/End are the offsets of the real voice, silence excluded).
-    Serial.printf("say: audio=%ums speech=%ums..%ums cps=%.1f sync=%.2fs chars=%u\n", audioMs,
+    Serial.printf("say: audio=%ums speech=%ums..%ums cps=%.1f sync=%.2fs chars=%u\n", (unsigned)audioMs,
                   (unsigned)WebService::voiceSpeechStartMs(), (unsigned)WebService::voiceSpeechEndMs(),
                   cps, sync, (unsigned)L.chars);
   } else {

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../core/I18n.h"
 #include "../../ui/UiTheme.h"
 
 namespace CsiRadar {
@@ -38,9 +39,9 @@ Rgb nodeTraceColor(int id) {
 }
 
 const char *sensLabel(uint8_t sens) {
-  if (sens == SENS_LOW) return "BASSA";
-  if (sens == SENS_HIGH) return "ALTA";
-  return "MEDIA";
+  if (sens == SENS_LOW) return T(Str::RAD_SENS_LOW);
+  if (sens == SENS_HIGH) return T(Str::RAD_SENS_HIGH);
+  return T(Str::RAD_SENS_MED);
 }
 
 // Band Y geometry for the 3 levels (top = SOL/2, mid = P1/1, bottom = PT/0)
@@ -324,8 +325,8 @@ void CsiUiAmoled::drawScreenHome(Canvas &c, const RadarConfig &cfg, const RadarS
   c.roundRect(64.0f, fy, 59.0f, 14.0f, 3.0f, 0.55f, Paint(btnCol, 0.85f));
   char bt[20];
   if (cal) snprintf(bt, sizeof(bt), "CAL %u%%", (unsigned)snap.calibProgress);
-  else snprintf(bt, sizeof(bt), "CALIBRA 30s");
-  c.text(cal ? 77.0f : 67.5f, fy + 4.3f, bt, 1, Paint(btnCol));
+  else snprintf(bt, sizeof(bt), "%s", T(Str::RAD_CALIB_BTN));
+  c.text(cal ? 77.0f : 63.5f, fy + 4.3f, bt, 1, Paint(btnCol));
 }
 
 void CsiUiAmoled::drawScreenOsc(Canvas &c, const RadarConfig &cfg, const RadarSnapshot &snap) {
@@ -371,7 +372,7 @@ void CsiUiAmoled::drawScreenOsc(Canvas &c, const RadarConfig &cfg, const RadarSn
 
   // Bottom chart: filtered breathing wave (0.1 - 0.5 Hz)
   char bLbl[32];
-  snprintf(bLbl, sizeof(bLbl), "RESPIRO %.1f BPM (%u%%)",
+  snprintf(bLbl, sizeof(bLbl), T(Str::RAD_BREATH_FMT),
            snap.breathing.bpm, (unsigned)snap.breathing.confidence);
   c.text(x0, 32.0f, bLbl, 1, Paint(kSol));
 
@@ -398,13 +399,13 @@ void CsiUiAmoled::drawScreenSettings(Canvas &c, const RadarConfig &cfg, const ch
   // Web dashboard URL card
   c.fillRoundRect(x0, -23.0f, w, 21.0f, 3.0f, Paint(kCard));
   c.roundRect(x0, -23.0f, w, 21.0f, 3.0f, 0.5f, Paint(kBorder));
-  c.text(x0 + 5.0f, -19.5f, "DASHBOARD WEB", 1, Paint(UiTheme::MUTED));
+  c.text(x0 + 5.0f, -19.5f, T(Str::RAD_WEB_DASH), 1, Paint(UiTheme::MUTED));
   char url[40];
   snprintf(url, sizeof(url), "http://%s/radar", (ipStr && ipStr[0]) ? ipStr : "...");
   c.text(x0 + 5.0f, -10.5f, url, 1, Paint(kSol));
 
   // Sparky floor selector
-  c.text(x0, 2.5f, "POSIZIONE SPARKY", 1, Paint(UiTheme::MUTED));
+  c.text(x0, 2.5f, T(Str::RAD_SPARKY_POS), 1, Paint(UiTheme::MUTED));
   const char *flNames[3] = {"PT", "P1", "SOL"};
   for (int f = 0; f < 3; f++) {
     float bx = x0 + f * 40.0f;
@@ -415,7 +416,7 @@ void CsiUiAmoled::drawScreenSettings(Canvas &c, const RadarConfig &cfg, const ch
   }
 
   // Sensitivity selector
-  c.text(x0, 28.5f, "SENSIBILITA MOVIMENTO", 1, Paint(UiTheme::MUTED));
+  c.text(x0, 28.5f, T(Str::RAD_SENS_LBL), 1, Paint(UiTheme::MUTED));
   for (int s = 0; s < 3; s++) {
     float bx = x0 + s * 40.0f;
     bool sel = (cfg.sensitivity == s);
@@ -428,14 +429,14 @@ void CsiUiAmoled::drawScreenSettings(Canvas &c, const RadarConfig &cfg, const ch
   // Secondary ping toggle
   c.fillRoundRect(x0, 54.5f, w, 12.5f, 2.5f, Paint(kCard));
   c.roundRect(x0, 54.5f, w, 12.5f, 2.5f, 0.5f, Paint(kBorder));
-  c.text(x0 + 4.0f, 58.0f, "Ping nodi sec.", 1, Paint(UiTheme::TEXT));
-  c.text(x0 + 93.0f, 58.0f, cfg.secondaryPing ? "ON" : "OFF", 1,
+  c.text(x0 + 4.0f, 58.0f, T(Str::RAD_SEC_PING), 1, Paint(UiTheme::TEXT));
+  c.text(x0 + 93.0f, 58.0f, cfg.secondaryPing ? T(Str::ON) : T(Str::OFF), 1,
          Paint(cfg.secondaryPing ? kQuiet : UiTheme::MUTED));
 
   // Return to Sparky button
   c.fillRoundRect(x0, 69.5f, w, 12.5f, 3.0f, Paint(kMotion, 0.18f));
   c.roundRect(x0, 69.5f, w, 12.5f, 3.0f, 0.55f, Paint(kMotion, 0.8f));
-  c.text(28.0f, 73.0f, "Torna a Sparky", 1, Paint(UiTheme::TEXT));
+  c.text(24.0f, 73.0f, T(Str::RAD_BACK), 1, Paint(UiTheme::TEXT));
 }
 
 void CsiUiAmoled::drawPageDots(Canvas &c) {

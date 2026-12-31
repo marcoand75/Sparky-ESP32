@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../core/I18n.h"
 #include "../core/MathUtil.h"
 #include "../ui/UiKit.h"
 #include "../ui/UiTheme.h"
@@ -55,7 +56,7 @@ void draw(Canvas &c, const SensorState &s, float time, const InfoData &d) {
   // The build hash was in the header as the right-hand text, but "INFORMAZIONI" plus
   // seven hex digits does not fit on the glass: the title was cut to "INFO..". The hash
   // is already a row of the verification page, so the header keeps the full name.
-  UiKit::header(c, "INFORMAZIONI");
+  UiKit::header(c, T(Str::TITLE_INFO));
 
   const float headerEnd = UiTheme::TOP + UiTheme::HEADER_H;  // -26
 
@@ -87,10 +88,10 @@ void draw(Canvas &c, const SensorState &s, float time, const InfoData &d) {
     UiKit::bar(c, bx, by, bw, bh, s.battery.percent / 100.0f, bc, appear);
     char v[24];
     snprintf(v, sizeof(v), "%u%%  %umV", (unsigned)s.battery.percent, (unsigned)s.battery.millivolts);
-    line(c, by + bh + 1.5f, s.battery.charging ? "in carica" : "batteria", v, bc);
+    line(c, by + bh + 1.5f, s.battery.charging ? T(Str::INFO_CHARGING) : T(Str::INFO_BATTERY), v, bc);
   } else {
     UiKit::bar(c, bx, by, bw, bh, 0.0f, UiTheme::MUTED, appear);
-    line(c, by + bh + 1.5f, "batteria", s.battery.usbPresent ? "usb" : "no", UiTheme::MUTED);
+    line(c, by + bh + 1.5f, T(Str::INFO_BATTERY), s.battery.usbPresent ? "usb" : T(Str::NO), UiTheme::MUTED);
   }
 
   // ---- state (6 rows, above the footer) ----------------------------------------------
@@ -114,11 +115,11 @@ void draw(Canvas &c, const SensorState &s, float time, const InfoData &d) {
     snprintf(v, sizeof(v), "%u MB", (unsigned)d.sdMb);
     line(c, y0 + pitch * 2, "SD card", v, UiTheme::OK);
   } else {
-    line(c, y0 + pitch * 2, "SD card", "assente", UiTheme::WARN);
+    line(c, y0 + pitch * 2, "SD card", T(Str::ABSENT), UiTheme::WARN);
   }
 
   snprintf(v, sizeof(v), "%u KB", (unsigned)d.freeKb);
-  line(c, y0 + pitch * 3, "RAM libera", v, UiTheme::OK);
+  line(c, y0 + pitch * 3, T(Str::INFO_FREE_RAM), v, UiTheme::OK);
 
   if (s.climateValid) {
     snprintf(v, sizeof(v), "%.1f C", s.tempC);
@@ -128,7 +129,7 @@ void draw(Canvas &c, const SensorState &s, float time, const InfoData &d) {
   }
 
   snprintf(v, sizeof(v), "%um %02us", (unsigned)(d.uptimeS / 60), (unsigned)(d.uptimeS % 60));
-  line(c, y0 + pitch * 5, "Acceso da", v, UiTheme::MUTED);
+  line(c, y0 + pitch * 5, T(Str::INFO_UPTIME), v, UiTheme::MUTED);
 
   UiKit::footer(c, "");
 }

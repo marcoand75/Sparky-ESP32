@@ -494,7 +494,18 @@ const App = {
   buildTopbar() {
     const tools = $('#topTools');
     if (!tools) return;
+    const fwVer = (App.state.version && App.state.version.version) ? App.state.version.version : '1.2.0';
+    const fwBuild = (App.state.version && App.state.version.build) ? App.state.version.build : '';
+    const verText = 'v' + fwVer;
+    const verTitle = fwBuild ? `Firmware ${verText} · build ${fwBuild}` : `Firmware ${verText}`;
     tools.innerHTML = `
+      <span class="version-chip" id="fwVerChip" title="${verTitle}">${verText}</span>
+      <button class="upd-chip" id="updNavBadge" type="button" hidden title="Aggiornamento firmware disponibile su GitHub">Novità</button>
+      <a class="brand-credit" href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" title="Autore: Marco Andreacchio (marcoand75) · Repository GitHub Sparky-ESP32">
+        <svg class="brand-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span class="brand-credit-author">marcoand75</span><span class="brand-credit-sep">/</span><span class="brand-credit-repo">Sparky-ESP32</span>
+      </a>
+      <a class="brand-credit brand-hub" href="https://marcoand75.github.io/" target="_blank" rel="noopener noreferrer" title="Sito principale Marco Andreacchio">marcoand75.github.io</a>
       <div class="quick" title="Volume">
         ${icon('volume')}
         <input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume">
@@ -523,6 +534,87 @@ const App = {
     $('#btnMp3Stop').addEventListener('click', () => App.stopMusic());
     $('#btnScreen').addEventListener('click', () => App.screenToggle());
     $('#btnLink').addEventListener('click', () => App.setLinked(!App.state.linked));
+    const updBtn = $('#updNavBadge');
+    if (updBtn) updBtn.addEventListener('click', () => App.go('about'));
+    App.applyUpdateBadge();
+  },
+
+  cmpVer(a, b) {
+    const parse = (s) => String(s || '0').replace(/^[vV]/, '').split(/[-+]/)[0].split('.').map((x) => parseInt(x, 10) || 0);
+    const pa = parse(a), pb = parse(b);
+    for (let i = 0; i < 3; i++) {
+      const da = pa[i] || 0, db = pb[i] || 0;
+      if (da !== db) return da > db ? 1 : -1;
+    }
+    return 0;
+  },
+
+  applyUpdateBadge() {
+    const btn = $('#updNavBadge');
+    if (!btn) return;
+    const upd = App.state.ghUpdate;
+    if (upd && upd.available && upd.latest) {
+      btn.textContent = 'Agg. v' + upd.latest;
+      btn.hidden = false;
+    } else {
+      btn.hidden = true;
+    }
+  },
+
+  async checkUpdates(force = false) {
+    const cacheKey = 'sparky-gh-release-v1';
+    if (!force) {
+      try {
+        const raw = sessionStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          if (cached && cached.ts && Date.now() - cached.ts < 15 * 60 * 1000) {
+            App.state.ghUpdate = cached.info;
+            App.applyUpdateBadge();
+            return cached.info;
+          }
+        }
+      } catch (e) {}
+    }
+    const cur = (App.state.version && App.state.version.version) ? App.state.version.version : '1.2.0';
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
+    try {
+      const res = await fetch('https://api.github.com/repos/marcoand75/Sparky-ESP32/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const latest = String(data.tag_name || '').replace(/^[vV]/, '');
+      const available = !!latest && App.cmpVer(latest, cur) > 0;
+      const info = {
+        status: available ? 'available' : 'current',
+        current: cur,
+        latest,
+        available,
+        name: data.name || data.tag_name || ('v' + latest),
+        url: data.html_url || 'https://github.com/marcoand75/Sparky-ESP32/releases/latest',
+        publishedAt: data.published_at || '',
+        body: data.body || '',
+        assets: Array.isArray(data.assets) ? data.assets.map((a) => ({
+          name: a.name,
+          size: a.size,
+          url: a.browser_download_url,
+        })) : [],
+      };
+      App.state.ghUpdate = info;
+      try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), info })); } catch (e) {}
+      App.applyUpdateBadge();
+      return info;
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      const info = { status: 'offline', current: cur, error: e && e.message ? e.message : 'offline', available: false };
+      App.state.ghUpdate = info;
+      App.applyUpdateBadge();
+      return info;
+    }
   },
 
   _lvT: {},
@@ -545,20 +637,33 @@ const App = {
 
     // the levels and the settings, once
     try {
-      const d = await App.get('/api/settings');
-      App.state.settings = d;
-      const set = (id, v) => { const e = $('#' + id); if (e && v !== undefined) e.value = v; };
-      set('vol', d.volume);
-      set('b', d.brightness);
-      const volVal = $('#volVal'); if (volVal) volVal.textContent = (d.volume || 0) + '%';
-      const bVal = $('#bVal'); if (bVal) bVal.textContent = (d.brightness || 0) + '%';
+      const [d, ver] = await Promise.all([
+        App.get('/api/settings').catch(() => null),
+        App.get('/api/version').catch(() => null),
+      ]);
+      if (d) {
+        App.state.settings = d;
+        const set = (id, v) => { const e = $('#' + id); if (e && v !== undefined) e.value = v; };
+        set('vol', d.volume);
+        set('b', d.brightness);
+        const volVal = $('#volVal'); if (volVal) volVal.textContent = (d.volume || 0) + '%';
+        const bVal = $('#bVal'); if (bVal) bVal.textContent = (d.brightness || 0) + '%';
+      }
+      if (ver) App.state.version = ver;
     } catch (e) { /* the device is not there yet */ }
 
     // The page has its own language (webLang), independent from the glass (lang).
-    setLang(App.state.settings && App.state.settings.webLang === 1 ? 'en' : 'it');
+    const langCode = App.state.settings && App.state.settings.webLang === 1 ? 'en' : 'it';
+    try { localStorage.setItem('sparky-web-lang', langCode); } catch (e) {}
+    setLang(langCode);
     startI18n();
 
     App.buildTopbar();
+    try {
+      if (localStorage.getItem('sparky-auto-upd') !== '0') {
+        App._updPromise = App.checkUpdates(false);
+      }
+    } catch (e) {}
     // Connection established, but NO background polling starts here: each tab manages
     // its own polls manually, or triggers them by clicking a refresh button.
     App.refreshHdrOne();

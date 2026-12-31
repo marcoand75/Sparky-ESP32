@@ -34,16 +34,27 @@
   "description": "Architettura interna del firmware Sparky-ESP32: loop principale, Brain, Face engine, Notifier, ciclo di vita delle app, rete, alimentazione e limiti noti.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/tech.html",
   "inLanguage": "it",
+  "author": {
+    "@type": "Person",
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
+  },
   "about": {
     "@type": "SoftwareSourceCode",
     "name": "Sparky-ESP32",
+    "softwareVersion": "1.2.0",
     "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
-    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "Marco Andreacchio",
+      "url": "https://marcoand75.github.io/"
+    }
   }
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -51,11 +62,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -117,13 +131,13 @@
   end
 
   subgraph APPS["Apps"]
-    REG["AppRegistry<br/>13 apps"]
+    REG["AppRegistry<br/>14 apps"]
     ACTIVE["Active app<br/>onOpen, onUpdate, onDraw, onKey, onClose"]
   end
 
   subgraph PLATFORM["Platform"]
-    NET["Net<br/>Wi-Fi and BLE"]
-    WEB["WebService<br/>115 routes, web UI"]
+    NET["Net<br/>Wi-Fi, mDNS and BLE"]
+    WEB["WebService<br/>122 handlers (98 URIs), web UI + /radar"]
     VOICE["Talk and GeminiLive<br/>voice session"]
   end
 
@@ -144,8 +158,8 @@
     </div>
     <div class="callout-grid reveal" style="margin-top:18px">
       <article class="callout">
-        <h3><span class="it">Un solo app attiva</span><span class="en">One active app</span></h3>
-        <p><span class="it">Il registro contiene 13 app. L'<code>AppRegistry</code> ne mantiene una sola in primo piano; aprire un'altra app chiude la precedente attraverso <code>onClose</code>. Espressioni e atti restano disponibili come livello sovrapposto.</span><span class="en">The registry holds 13 apps. The <code>AppRegistry</code> keeps a single one in front; opening another closes the previous one through <code>onClose</code>. Expressions and acts remain available as an overlay.</span></p>
+        <h3><span class="it">Una sola app attiva</span><span class="en">One active app</span></h3>
+        <p><span class="it">Il registro contiene 14 app (incl. Sparky-CSI Radar). L'<code>AppRegistry</code> ne mantiene una sola in primo piano; aprire un'altra app chiude la precedente attraverso <code>onClose</code>. Espressioni e atti restano disponibili come livello sovrapposto.</span><span class="en">The registry holds 14 apps (incl. Sparky-CSI Radar). The <code>AppRegistry</code> keeps a single one in front; opening another closes the previous one through <code>onClose</code>. Expressions and acts remain available as an overlay.</span></p>
       </article>
       <article class="callout">
         <h3><span class="it">Framebuffer in PSRAM</span><span class="en">Framebuffer in PSRAM</span></h3>
@@ -543,16 +557,18 @@
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">9 diagrammi</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">9 diagrammi</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

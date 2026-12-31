@@ -69,8 +69,10 @@ firmware: gli asset sono gli stessi per tutte le lingue.
 
 Limiti noti: le frasi costruite a runtime con variabili (es. `'errore: ' + e.message`)
 non vengono tradotte dal dizionario; per quelle si usa `t()` nel punto in cui si
-compone la frase. I testi già tradotti sono: shell (barra, rail, gruppi), tab **Info** e
-tab **Impostazioni**. Gli altri tab restano in italiano finché non si aggiungono le voci.
+compone la frase. Dalla versione `1.2.0` la traduzione EN copre shell, tutte le schede (`i18n.js`) e la
+dashboard standalone `/radar` (`radar/index.html`). Sul vetro la tabella `I18n.h` copre
+`Settings`, `Launcher`, nomi app, `InfoScreen`, `Diagnostics`, `BruceApps`, `BleScanner` e
+`CSI Radar`.
 
 ## 9.3 API
 

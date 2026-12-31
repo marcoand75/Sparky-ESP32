@@ -4,27 +4,28 @@ Questo documento **regola la gestione nel tempo** del sito statico di presentazi
 
 This document **governs the long-term management** of the Sparky-ESP32 static presentation site hosted in `site/`. Every change to the site must follow these rules.
 
-Il sito segue lo **standard di sito v2.0.0**: norma in `docs/SITE-STANDARD.md` (copia del template `SITE_TEMPLATE_GUIDE.md`), dati del progetto e deroghe in `docs/SITE-PROFILE.md`, configurazione macchina in `site.config.json`, controllo automatico in `tools/check_site.py`. In caso di conflitto vale lo standard; le differenze deliberate sono registrate come deroghe nel profilo.
+Il sito segue lo **standard di sito v2.1.0** (estensione v2.0.0 con backlink hub, progress bar, back-to-top e pagina Download): norma base in `docs/SITE-STANDARD.md`, dati del progetto e deroghe in `docs/SITE-PROFILE.md`, configurazione macchina in `site.config.json`, controllo automatico in `tools/check_site.py`. In caso di conflitto vale lo standard; le differenze deliberate sono registrate come deroghe nel profilo.
 
-The site follows the **site standard v2.0.0**: the rules live in `docs/SITE-STANDARD.md` (a copy of the `SITE_TEMPLATE_GUIDE.md` template), project data and derogations in `docs/SITE-PROFILE.md`, machine configuration in `site.config.json`, and the automated check in `tools/check_site.py`. The standard wins on conflict; deliberate differences are registered as derogations in the profile.
+The site follows **site standard v2.1.0** (v2.0.0 extended with hub backlink, scroll progress, back-to-top, and Download page): base rules in `docs/SITE-STANDARD.md`, project data and derogations in `docs/SITE-PROFILE.md`, machine configuration in `site.config.json`, and the automated check in `tools/check_site.py`. The standard wins on conflict; deliberate differences are registered as derogations in the profile.
 
 ---
 
 ## 1. Obiettivo del sito / Site goal
 
-Sito statico di presentazione: nessun build, nessun framework, nessun server-side. Contiene sette pagine.
+Sito statico di presentazione: nessun build, nessun framework, nessun server-side. Contiene otto pagine indicizzabili più la pagina `404.html`.
 
-Static presentation site: no build, no framework, no server-side rendering. It contains seven pages.
+Static presentation site: no build, no framework, no server-side rendering. It contains eight indexable pages plus `404.html`.
 
 | Pagina / Page | File | Contenuto / Content |
 |---|---|---|
 | Home | `index.html` | Presentazione, statistiche animate, architettura in sintesi, link rapidi. / Overview, animated statistics, architecture summary, quick links. |
-| Device | `device.html` | Hardware, display, 13 app del menu con schermate reali 368×448, procedure di cattura. / Hardware, display, the 13 menu apps with real 368×448 screenshots, capture procedure. |
-| Webpage | `webpage.html` | Le aree e le 11 schede della console web servita dal robot. / The areas and 11 tabs of the console served by the robot. |
-| Emulator | `emulator.html` | `robot_emu.exe`, comandi, tastiera, modalità script, limiti. / `robot_emu.exe`, commands, keyboard, script mode, limits. |
-| Tecnico / Technical | `tech.html` | Architettura, loop, Brain, Face engine, Notifier, app lifecycle, rete, alimentazione, limiti, 9 diagrammi Mermaid. / Architecture, loop, Brain, face engine, Notifier, app lifecycle, network, power, limits, 9 Mermaid diagrams. |
-| API | `api.html` | 113 route HTTP in 9 gruppi, convenzioni, codici di stato, esempi. / 113 HTTP routes in 9 groups, conventions, status codes, examples. |
-| Documentazione / Docs | `docs.html` | Sintesi dei 14 documenti firmware, procedure del sito, rinvii a standard e governance. / Synthesis of the 14 firmware documents, site procedures, pointers to the standard and governance. |
+| Download | `download.html` | Pacchetti v1.2.0 precompilati, flash USB, script e checksum SHA-256. / Prebuilt v1.2.0 packages, USB flash scripts, and SHA-256 checksums. |
+| Device | `device.html` | Hardware, display, 14 app del menu (incl. CSI Radar) con schermate reali, procedure di cattura. / Hardware, display, 14 menu apps (incl. CSI Radar) with real screenshots, capture procedure. |
+| Webpage | `webpage.html` | Le aree e le 12 schede della console web (incl. CSI Radar e dashboard `/radar`). / The areas and 12 tabs of the web console (incl. CSI Radar and `/radar` dashboard). |
+| Emulator | `emulator.html` | `robot_emu.exe` (build Windows verificata), comandi, tastiera, modalità script, limiti. / `robot_emu.exe` (verified Windows build), commands, keyboard, script mode, limits. |
+| Tecnico / Technical | `tech.html` | Architettura, loop, Brain, Face engine, Notifier, app lifecycle, CSI Radar, rete, alimentazione, limiti, 9 diagrammi Mermaid. / Architecture, loop, Brain, face engine, Notifier, app lifecycle, CSI Radar, network, power, limits, 9 Mermaid diagrams. |
+| API | `api.html` | 122 handler HTTP su 98 URI in 10 gruppi (+ WebSocket `:81`), convenzioni, codici di stato, esempi. / 122 HTTP handlers across 98 URIs in 10 groups (+ WebSocket `:81`), conventions, status codes, examples. |
+| Documentazione / Docs | `docs.html` | Sintesi della documentazione firmware e spec CSI Radar, procedure di release e sito. / Synthesis of firmware docs & CSI Radar spec, release workflow, and site governance. |
 
 ---
 
@@ -199,9 +200,9 @@ Never publish real IP, SSID, or MAC values on the site. Replace them determinist
 
 ## 8. Aggiornare l'API / Updating the API
 
-`api.html` riporta i route registrati nel firmware (`sparky-amoled/src/web/WebService.cpp`, 113 registrazioni) con metodo, percorso e descrizione bilingue. `docs/5-API-HTTP.md` e `sparky-amoled/src/web/assets/tabs/api.js` restano riferimenti secondari: in caso di divergenza, il router del firmware è la fonte canonica.
+`api.html` riporta gli handler registrati nel firmware (`sparky-amoled/src/web/WebService.cpp` e `src/apps/csi_radar/csi_webserver.cpp`, 122 handler HTTP su 98 URI + WebSocket `:81`) con metodo, percorso e descrizione bilingue. `docs/5-API-HTTP.md` e `sparky-amoled/src/web/assets/tabs/api.js` restano riferimenti secondari: in caso di divergenza, il router del firmware è la fonte canonica.
 
-`api.html` lists the routes registered by the firmware (`sparky-amoled/src/web/WebService.cpp`, 113 registrations) with method, path, and bilingual description. `docs/5-API-HTTP.md` and `sparky-amoled/src/web/assets/tabs/api.js` are secondary references: when they diverge, the firmware router is the canonical source.
+`api.html` lists the handlers registered by the firmware (`sparky-amoled/src/web/WebService.cpp` and `src/apps/csi_radar/csi_webserver.cpp`, 122 HTTP handlers across 98 URIs + WebSocket `:81`) with method, path, and bilingual description. `docs/5-API-HTTP.md` and `sparky-amoled/src/web/assets/tabs/api.js` are secondary references: when they diverge, the firmware router is the canonical source.
 
 ---
 
@@ -257,10 +258,10 @@ Whenever the firmware gains a feature (new app, new tab, new endpoint, new scree
 Quando il firmware cambia, these pages and numbers must be updated together:
 
 - **56 espressioni** in 7 gruppi emotivi e **49 atti** (Face).
-- **113 route HTTP** registrati in `WebService.cpp` (API).
+- **122 handler HTTP** su **98 URI** in `WebService.cpp` + `csi_webserver.cpp`, e **WebSocket `:81 /ws/radar`** (API).
 - **8 stati del Brain**: `SLEEPING`, `WAKING`, `AWAKE`, `REACTING`, `DOZING`, `SHOW`, `INFO`, `MANUAL`.
-- **13 app** registrate in `AppRegistry`.
-- **11 tab visibili** e **3 host** nella web UI.
+- **14 app** registrate in `AppRegistry` (3 nascoste: `launcher`, `ble`, `wifi`; 11 visibili nel launcher).
+- **12 tab visibili** nel rail e dashboard standalone `/radar` nella web UI.
 - **4 slot** del Notifier, WAV-only, interazione sì/no con attesa di 30 s.
 - Partizione `app0` da 6 MB in singolo slot: **nessun OTA**.
 - La parola di attivazione è **predisposta ma senza modello**: non promettere la wake word come funzionante.

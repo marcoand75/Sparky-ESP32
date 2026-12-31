@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="api.title">Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3</title>
-<meta name="description" data-i18n-description="api.meta" content="Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<title data-i18n-title="api.title">Sparky-ESP32 API: i 122 handler HTTP (98 URI) del robot ESP32-S3</title>
+<meta name="description" data-i18n-description="api.meta" content="Riferimento completo dei 122 handler HTTP su 98 URI del robot Sparky-ESP32 (+ WebSocket /ws/radar), raggruppati per area funzionale con metodo, percorso e convenzioni.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://marcoand75.github.io/Sparky-ESP32/api.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sparky-ESP32">
 <meta property="og:locale" content="it_IT">
 <meta property="og:locale:alternate" content="en_US">
-<meta property="og:title" content="Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3">
-<meta property="og:description" content="Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<meta property="og:title" content="Sparky-ESP32 API: i 122 handler HTTP (98 URI) del robot ESP32-S3">
+<meta property="og:description" content="Riferimento completo dei 122 handler HTTP su 98 URI del robot Sparky-ESP32 (+ WebSocket /ws/radar), raggruppati per area funzionale con metodo, percorso e convenzioni.">
 <meta property="og:url" content="https://marcoand75.github.io/Sparky-ESP32/api.html">
 <meta property="og:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
 <meta property="og:image:type" content="image/png">
@@ -20,8 +20,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3">
-<meta name="twitter:description" content="Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.">
+<meta name="twitter:title" content="Sparky-ESP32 API: i 122 handler HTTP (98 URI) del robot ESP32-S3">
+<meta name="twitter:description" content="Riferimento completo dei 122 handler HTTP su 98 URI del robot Sparky-ESP32 (+ WebSocket /ws/radar), raggruppati per area funzionale con metodo, percorso e convenzioni.">
 <meta name="twitter:image" content="https://marcoand75.github.io/Sparky-ESP32/assets/og-cover.png">
 <meta name="twitter:image:alt" content="Sparky-ESP32: robot da scrivania con viso AMOLED 368×448">
 <script src="assets/theme-init.js"></script>
@@ -30,20 +30,31 @@
 {
   "@context": "https://schema.org",
   "@type": "WebPage",
-  "name": "Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3",
-  "description": "Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
+  "name": "Sparky-ESP32 API: i 122 handler HTTP (98 URI) del robot ESP32-S3",
+  "description": "Riferimento completo dei 122 handler HTTP su 98 URI del robot Sparky-ESP32 (+ WebSocket /ws/radar), raggruppati per area funzionale con metodo, percorso e convenzioni.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/api.html",
   "inLanguage": "it",
+  "author": {
+    "@type": "Person",
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
+  },
   "about": {
     "@type": "SoftwareSourceCode",
     "name": "Sparky-ESP32",
+    "softwareVersion": "1.2.0",
     "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
-    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "Marco Andreacchio",
+      "url": "https://marcoand75.github.io/"
+    }
   }
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -51,11 +62,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -80,8 +94,8 @@
     <div>
       <h1>HTTP<span class="accent">-API</span></h1>
       <p class="lead">
-        <span class="it">La superficie HTTP del robot: stato, configurazione, rete, apps, viso, voce, notifiche, media e file. Il firmware registra 115 route; molteplici metodi sullo stesso percorso contano come registrazioni separate.</span>
-        <span class="en">The robot's HTTP surface: status, configuration, network, apps, face, voice, notifications, media, and files. The firmware registers 115 routes; multiple methods on the same path count as separate registrations.</span>
+        <span class="it">La superficie HTTP del robot: stato, configurazione, rete, apps, viso, voce, notifiche, media, file e Sparky-CSI Radar. Il firmware registra <b>122 handler HTTP</b> su <b>98 URI</b> (+ WebSocket <code>:81 /ws/radar</code> e route dinamica <code>/api/app/*</code>).</span>
+        <span class="en">The robot's HTTP surface: status, configuration, network, apps, face, voice, notifications, media, files, and Sparky-CSI Radar. The firmware registers <b>122 HTTP handlers</b> across <b>98 URIs</b> (+ WebSocket <code>:81 /ws/radar</code> and dynamic <code>/api/app/*</code>).</span>
       </p>
       <div class="cta">
         <a class="btn" href="index.html"><span data-i18n="nav.home">Home</span></a>
@@ -96,11 +110,11 @@
   </section>
 
   <div class="kpis wrap reveal">
-    <div class="kpi accent"><span class="it">Route registrati</span><span class="en">Registered routes</span><b>115</b></div>
-    <div class="kpi ok"><span class="it">Gruppi</span><span class="en">Groups</span><b>9</b></div>
-    <div class="kpi"><span class="it">Metodi</span><span class="en">Methods</span><b>GET · POST · DELETE</b></div>
-    <div class="kpi warn"><span class="it">Formato</span><span class="en">Format</span><b>JSON</b></div>
-    <div class="kpi accent"><span class="it">Fonte</span><span class="en">Source</span><b>WebService.cpp</b></div>
+    <div class="kpi accent"><span class="it">Handler HTTP (URI)</span><span class="en">HTTP handlers (URIs)</span><b>122 (98)</b></div>
+    <div class="kpi ok"><span class="it">Gruppi</span><span class="en">Groups</span><b>10</b></div>
+    <div class="kpi"><span class="it">Metodi</span><span class="en">Methods</span><b>GET · POST · WS :81</b></div>
+    <div class="kpi warn"><span class="it">Formato</span><span class="en">Format</span><b>JSON · CSV</b></div>
+    <div class="kpi accent"><span class="it">Fonte</span><span class="en">Source</span><b>WebService + CSI</b></div>
   </div>
 
   <!-- ===== CONVENTIONS ===== -->
@@ -342,30 +356,47 @@ curl -X POST "http://<robot-ip>/api/screen?on=false"</code></pre>
         <tr><td><span class="method post">POST</span></td><td class="mono">/api/news/sources</td><td><span class="it">Salva le sorgenti di notizie.</span><span class="en">Saves news sources.</span></td></tr>
       </table>
     </details>
+
+    <details class="api-grp reveal">
+      <summary><span class="method get">GET</span> <span class="it">Sparky-CSI Radar (RF multi-piano e respiro)</span> <span class="en">Sparky-CSI Radar (multi-floor RF &amp; breathing)</span> <span class="muted">(8 + WS)</span></summary>
+      <table>
+        <tr><th><span class="it">Metodo</span><span class="en">Method</span></th><th><span class="it">Percorso</span><span class="en">Path</span></th><th><span class="it">Funzione</span><span class="en">Purpose</span></th></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/radar</td><td><span class="it">Dashboard standalone bilingue (geometria X-Z/X-Y, waterfall 52 sottoportanti, FFT respiro).</span><span class="en">Standalone bilingual dashboard (X-Z/X-Y geometry, 52-subcarrier waterfall, breathing FFT).</span></td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/radar/state</td><td><span class="it">Stato live nodi SOL / P1 / PT, punteggio movimento, confidenza e BPM respiro.</span><span class="en">Live node state SOL / P1 / PT, motion score, confidence, and breathing BPM.</span></td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/radar/config</td><td><span class="it">Legge BSSID nodi Deco, geometria stanze e soglie da NVS.</span><span class="en">Reads Deco node BSSIDs, room geometry, and thresholds from NVS.</span></td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/radar/config</td><td><span class="it">Aggiorna e salva configurazione nodi e soglie in NVS.</span><span class="en">Updates and stores node configuration and thresholds in NVS.</span></td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/radar/calibrate</td><td><span class="it">Avvia calibrazione baseline silenziosa (<code>?sec=30</code>).</span><span class="en">Starts quiet baseline calibration (<code>?sec=30</code>).</span></td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/radar/scan</td><td><span class="it">Scansione BSSID 2,4 GHz nelle vicinanze.</span><span class="en">Scans nearby 2.4 GHz BSSIDs.</span></td></tr>
+        <tr><td><span class="method post">POST</span></td><td class="mono">/api/radar/control</td><td><span class="it">Comandi <code>start</code>, <code>stop</code>, <code>pause</code>, <code>resume</code>, <code>toggle_pause</code>.</span><span class="en">Control commands: <code>start</code>, <code>stop</code>, <code>pause</code>, <code>resume</code>, <code>toggle_pause</code>.</span></td></tr>
+        <tr><td><span class="method get">GET</span></td><td class="mono">/api/radar/export</td><td><span class="it">Esporta lo storico CSI Radar in CSV (stream binario 8–10 Hz su <code>ws://&lt;ip&gt;:81/ws/radar</code>).</span><span class="en">Exports CSI Radar history as CSV (8–10 Hz live stream on <code>ws://&lt;ip&gt;:81/ws/radar</code>).</span></td></tr>
+      </table>
+    </details>
   </section>
 
   <!-- ===== NOTES ===== -->
   <section class="wrap">
     <div class="note reveal">
       <strong><span class="it">Fonte canonica e limiti:</span><span class="en">Canonical source and limits:</span></strong>
-      <span class="it">L'elenco deriva dalle registrazioni in <code>sparky-amoled/src/web/WebService.cpp</code>. Le route <code>/api/defaults</code>, <code>/api/tts/info</code> e <code>/api/llm/select</code> non appartengono al robot: sono endpoint del server di supporto e non vanno pubblicati qui. Alcune route sono implementate ma non documentate in <code>docs/5-API-HTTP.md</code>, come <code>/api/version</code> e <code>/api/notify/respond</code>.</span>
-      <span class="en">The list derives from the registrations in <code>sparky-amoled/src/web/WebService.cpp</code>. The <code>/api/defaults</code>, <code>/api/tts/info</code>, and <code>/api/llm/select</code> routes do not belong to the robot: they are companion-server endpoints and must not be published here. Some routes are implemented but not documented in <code>docs/5-API-HTTP.md</code>, such as <code>/api/version</code> and <code>/api/notify/respond</code>.</span>
+      <span class="it">L'elenco deriva dalle registrazioni reali in <code>sparky-amoled/src/web/WebService.cpp</code> e <code>src/apps/csi_radar/csi_webserver.cpp</code> (inclusi <code>/api/version</code>, <code>/api/notify/respond</code> e i percorsi <code>/api/radar/*</code> documentati in <code>docs/5-API-HTTP.md</code>).</span>
+      <span class="en">The list derives from actual registrations in <code>sparky-amoled/src/web/WebService.cpp</code> and <code>src/apps/csi_radar/csi_webserver.cpp</code> (including <code>/api/version</code>, <code>/api/notify/respond</code>, and <code>/api/radar/*</code> routes documented in <code>docs/5-API-HTTP.md</code>).</span>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">115 route</span> <span class="pill">JSON</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">122 handler (98 URI)</span> <span class="pill">JSON</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>

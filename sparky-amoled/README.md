@@ -46,8 +46,8 @@ BOOT=0
 
 - **Faccia espressiva**: 56 espressioni e 49 atti in 6 mood (Normal, Happy, Sad, Angry,
   Alert, Sleepy), rendering vettoriale e motion.
-- **13 app** oltre alla faccia: launcher, musica, galleria, Game Boy, news, camera, info,
-  impostazioni, assistente, diagnostica, strumenti di rete e scanner BLE.
+- **14 app** oltre alla faccia: launcher, musica, galleria, Game Boy, news, camera, info,
+  impostazioni, assistente, diagnostica, strumenti di rete, scanner BLE, **CSI Radar** e Wi-Fi.
 - **Web server e API**: interfaccia completa su porta 80, screenshot del display, input
   remoto, streaming MJPEG e gestione typed di Wi-Fi, feed, stream e impostazioni.
 - **Audio**: microfono 16 kHz mono, player MP3, clip WAV, sintesi e chat REST.
@@ -79,27 +79,34 @@ Il firmware usa PlatformIO; non Arduino CLI e non un file `secrets.h` obbligator
 I comandi partono dalla directory `sparky-amoled`, dove si trova `platformio.ini`.
 
 ```powershell
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" run -e sparky_amoled -t upload --upload-port COM10
-& "C:\Users\marco\.platformio\penv\Scripts\pio.exe" device monitor --port COM10 --baud 115200
+pio run -e sparky_amoled
+pio run -e sparky_amoled -t upload --upload-port <COM_PORT>
+pio device monitor --port <COM_PORT> --baud 115200
 ```
 
-`extra_script.py` genera `src/BuildVersion.h` e cuoce `src/web/assets/` in
-`src/web/WebAssets.h`. La tabella partizioni è `partitions.csv`.
+Oppure usa `.\build.ps1 [-Upload] [-Monitor] [-Port <COM_PORT>]`.
+`extra_script.py` genera `src/BuildVersion.h` (da `VERSION` + git hash) e cuoce
+`src/web/assets/` compressi in Gzip dentro `src/web/WebAssets.h` e `data/radar/index.html.gz`.
+La tabella partizioni è `partitions.csv`.
 
 ## Verifica
 
 Dalla root del repository:
 
 ```powershell
-# boot puliti, panic/ready verificati
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" tools\boot_test.py 3 10
+# check offline (consistency, web UI JS, site check)
+py tests/test_repo_consistency.py
+node tests/test_web_assets.mjs
+py tools/check_site.py --config site.config.json
 
-# superficie HTTP e stato delle 13 app
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" tools\api_sweep.py 192.168.100.79
+# boot puliti, panic/ready verificati (opzionale SPARKY_PORT=COMx)
+py tools\boot_test.py 3 10
+
+# superficie HTTP e stato delle app (IP reale o env SPARKY_IP)
+py tools\api_sweep.py <SPARKY_IP>
 
 # screenshot BMP del display
-& "C:\Users\marco\.platformio\penv\Scripts\python.exe" tools\shot.py launcher launcher
+py tools\shot.py launcher launcher
 ```
 
 L'IP è DHCP. La pagina Informazioni, `/api/info` o il log seriale riportano l'indirizzo
@@ -131,7 +138,7 @@ rinomina, il file temporaneo viene copiato sulla destinazione. I vecchi `/config
 3. Aprire l'app dal launcher oppure:
 
 ```powershell
-Invoke-RestMethod "http://192.168.100.79/api/app/gbc?action=open" -Method Post
+Invoke-RestMethod "http://<SPARKY_IP>/api/app/gbc?action=open" -Method Post
 ```
 
 I save state sono scritti in `/sparky/gbc/<title>.sav` su LittleFS. I controlli touch
@@ -141,15 +148,15 @@ PWR breve è B; una pressione lunga di almeno 1 s torna alla home.
 ## Emulatore desktop
 
 `emulator/` contiene una build desktop con Raylib che compila il codice reale del firmware
-contro stub hardware.
+contro stub hardware (`robot_emu.exe`).
 
 ```powershell
-make -C E:\PWA\Sparky-ESP32\sparky-amoled\emulator
+pwsh sparky-amoled\tools\emu_build.ps1 -FetchRaylib
 ```
 
-Servono `make`, `g++` e Raylib 5.x. Nel rilascio del 2026-11-20 la build host non era
-stata completata per l'assenza di `make`/`g++` nel PATH; non è quindi una piattaforma
-verificata end-to-end.
+Richiede `g++` / `mingw32-make` (MinGW-w64) nel `PATH`: lo script scarica
+automaticamente `raylib-6.2_win64_mingw-w64` nella cache locale e genera `robot_emu.exe`
+(pacchettizzabile anche via `pwsh tools\build_release.ps1 -BuildEmulator`).
 
 ## Struttura
 

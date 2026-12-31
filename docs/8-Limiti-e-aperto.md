@@ -233,7 +233,7 @@ consuma più della radio spenta ma non scollega. Non taglia conversazioni o musi
 - Frame: faccia 22–24 fps, launcher 24, galleria 30, player fermo 22, player in riproduzione
   13–15, news a riposo 24.
 - API sweep: il tool precedente ha riportato **39 ok / 0 errori**; dopo l'estensione alle
-  13 app il totale cambia e viene registrato nella verifica finale.
+  14 app il totale cambia e viene registrato nella verifica finale.
 
 - Orologio: `rtcValid:true` dopo il primo SNTP; l'ora avanza fra i riavvii grazie all'RTC.
 - Telecomando `/control`: anteprima 92×112, **1,3–1,8 fps**, frame 230–600 ms.

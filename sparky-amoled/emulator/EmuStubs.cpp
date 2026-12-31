@@ -764,3 +764,26 @@ void StreamScreen::move(int d) { (void)d; }
 void StreamScreen::play() {}
 void StreamScreen::stopPlay() {}
 int StreamScreen::rowAt(float y) { (void)y; return 0; }
+
+// =====================================================================================
+// Mdns (AiLocalVoiceServer auto discovery — stubbed in desktop emulator)
+// =====================================================================================
+#include "../src/net/Mdns.h"
+
+namespace Mdns {
+void poll(uint32_t nowMs) { (void)nowMs; }
+bool enabled() { return false; }
+void setEnabled(bool on) { (void)on; }
+bool scanNow() { return false; }
+int count() { return 0; }
+bool get(int i, Server &out) {
+  (void)i;
+  out = Server{};
+  return false;
+}
+bool lastError(String &out) {
+  out = "";
+  return false;
+}
+uint32_t lastScanMs() { return 0; }
+}  // namespace Mdns

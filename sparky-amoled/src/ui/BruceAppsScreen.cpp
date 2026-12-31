@@ -5,6 +5,7 @@
 #include <Arduino.h>
 
 #include "../app/Registry.h"
+#include "../core/I18n.h"
 #include "UiKit.h"
 #include "UiTheme.h"
 
@@ -125,7 +126,7 @@ void BruceAppsScreen::draw(Canvas &c, uint32_t /*nowMs*/) {
 
   char counter[12];
   snprintf(counter, sizeof(counter), "%d/%d", visible ? cursor_ + 1 : 0, visible);
-  UiKit::header(c, "Strumenti di rete", counter);
+  UiKit::header(c, T(Str::TITLE_NET_TOOLS), counter);
 
   const float x = UiTheme::MARGIN;
   const float w = UiTheme::W - 2.0f * UiTheme::MARGIN;
@@ -145,15 +146,16 @@ void BruceAppsScreen::draw(Canvas &c, uint32_t /*nowMs*/) {
     // Value text: "attiva" if the app is on the glass, "API" if it has one.
     char value[16] = {0};
     if (active) {
-      snprintf(value, sizeof(value), "attiva");
+      snprintf(value, sizeof(value), "%s", T(Str::NET_ACTIVE));
     } else if (entries[i].apiPath) {
       snprintf(value, sizeof(value), "API");
     }
-    UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, entries[i].title,
+    const char *label = appTitle(entries[i].id);
+    UiKit::listRow(c, x, y, w, UiTheme::ROW_H_LG, label[0] ? label : entries[i].title,
                    active ? value : (entries[i].apiPath ? value : nullptr), selected,
                    entries[i].icon, active ? 0x00FF88 : UiTheme::ACCENT, 1.0f,
                    UiTheme::TEXT_MD);
   }
 
-  UiKit::footer(c, "tap: apri");
+  UiKit::footer(c, T(Str::FOOT_OPEN));
 }

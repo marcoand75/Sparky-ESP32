@@ -6,6 +6,8 @@ const DICT = {
   // ---------------- shared nav ----------------
   it: {
     "nav.home": "Home",
+    "nav.hub": "← Sito principale",
+    "nav.download": "Download",
     "nav.device": "Device",
     "nav.webpage": "Webpage",
     "nav.emulator": "Emulatore",
@@ -58,8 +60,8 @@ const DICT = {
     "project.sub": "What Sparky-ESP32 is and how it's built.",
 
     // ---------------- device ----------------
-    "device.title": "Sparky-ESP32 Device: hardware, display e le 13 app",
-    "device.meta": "Hardware, display AMOLED 368×448 e tutte le 13 app del menu del robot Sparky-ESP32, con schermate reali catturate dal dispositivo e dati sensibili mascherati.",
+    "device.title": "Sparky-ESP32 Device: hardware, display e le 14 app",
+    "device.meta": "Hardware, display AMOLED 368×448 e tutte le 14 app del menu del robot Sparky-ESP32, inclusa Sparky-CSI Radar.",
     "device.sub.it": "Display AMOLED 368×448. Schermate reali catturate dal dispositivo e dall'emulatore (che esegue il firmware). IP, SSID e MAC sono mascherati.",
     "device.sub.en": "368×448 AMOLED display. Real screenshots captured from the device and the emulator (which runs the firmware). IP, SSID and MAC are masked.",
     "device.apps.it": "App del dispositivo",
@@ -88,8 +90,8 @@ const DICT = {
     "webpage.group.system.en": "System",
 
     // ---------------- api ----------------
-    "api.title": "Sparky-ESP32 API: i 115 route HTTP del robot ESP32-S3",
-    "api.meta": "Riferimento completo dei 115 route HTTP del robot Sparky-ESP32, raggruppati per area funzionale, con metodo, percorso, convenzioni, esempi e codici di stato.",
+    "api.title": "Sparky-ESP32 API: i 122 handler HTTP (98 URI) del robot ESP32-S3",
+    "api.meta": "Riferimento completo dei 122 handler HTTP su 98 URI del robot Sparky-ESP32 (+ WebSocket /ws/radar), raggruppati per area funzionale con metodo, percorso e convenzioni.",
     "api.sub.it": "Endpoint del robot. I gruppi sono espandibili; 'Prova' chiama il device direttamente dal browser.",
     "api.sub.en": "Robot endpoints. Groups are expandable; 'Try' calls the device directly from the browser.",
     "api.base.it": "URL base",
@@ -159,7 +161,9 @@ const DICT = {
 
     // ---------------- docs ----------------
     "docs.title": "Sparky-ESP32 Docs: documentazione e guida del sito",
-    "docs.meta": "Sintesi bilingue dei 14 documenti firmware di Sparky-ESP32: architettura, hardware, build, API HTTP, rete, limiti noti, più la procedura di aggiornamento e la governance del sito.",
+    "docs.meta": "Sintesi bilingue della documentazione tecnica di Sparky-ESP32: architettura, hardware, build, CSI Radar, API HTTP, rete, limiti noti e procedura di rilascio.",
+    "download.title": "Download — Sparky-ESP32",
+    "download.meta": "Scarica i binari precompilati ESP32-S3, l'immagine unica merged, gli script USB flash e l'emulatore desktop Windows di Sparky-ESP32.",
     "footer.site": "Sito di progetto",
     "footer.repository": "Repository",
     "footer.support": "Supporto",
@@ -177,6 +181,8 @@ const DICT = {
   en: {
     // ---------------- shared nav ----------------
     "nav.home": "Home",
+    "nav.hub": "← Main site",
+    "nav.download": "Download",
     "nav.device": "Device",
     "nav.webpage": "Webpage",
     "nav.emulator": "Emulator",
@@ -229,8 +235,8 @@ const DICT = {
     "project.sub": "What Sparky-ESP32 is and how it's built.",
 
     // ---------------- device ----------------
-    "device.title": "Sparky-ESP32 Device: hardware, display, and the 13 apps",
-    "device.meta": "Hardware, 368×448 AMOLED display, and all 13 menu apps of the Sparky-ESP32 robot, with real screens captured from the device and sensitive data masked.",
+    "device.title": "Sparky-ESP32 Device: hardware, display, and the 14 apps",
+    "device.meta": "Hardware, 368×448 AMOLED display, and all 14 menu apps of the Sparky-ESP32 robot including Sparky-CSI Radar.",
     "device.sub.it": "Display AMOLED 368×448. Schermate reali catturate dal dispositivo e dall'emulatore (che esegue il firmware). IP, SSID e MAC sono mascherati.",
     "device.sub.en": "368×448 AMOLED display. Real screenshots captured from the device and the emulator (which runs the firmware). IP, SSID and MAC are masked.",
     "device.apps.it": "Device apps",
@@ -259,8 +265,8 @@ const DICT = {
     "webpage.group.system.en": "System",
 
     // ---------------- api ----------------
-    "api.title": "Sparky-ESP32 API: the 115 HTTP routes of the ESP32-S3 robot",
-    "api.meta": "Complete reference of the 115 HTTP routes of the Sparky-ESP32 robot, grouped by functional area, with method, path, conventions, examples, and status codes.",
+    "api.title": "Sparky-ESP32 API: the 122 HTTP handlers of the ESP32-S3 robot",
+    "api.meta": "Complete reference of Sparky-ESP32 HTTP handlers (98 URIs, /api/app/*, /radar and WebSocket :81), grouped by functional area with examples and status codes.",
     "api.sub.it": "Endpoint del robot. I gruppi sono espandibili; 'Prova' chiama il device direttamente dal browser.",
     "api.sub.en": "Robot endpoints. Groups are expandable; 'Try' calls the device directly from the browser.",
     "api.base.it": "Base URL",
@@ -330,7 +336,9 @@ const DICT = {
 
     // ---------------- docs ----------------
     "docs.title": "Sparky-ESP32 Docs: documentation and site guide",
-    "docs.meta": "Bilingual synthesis of the 14 Sparky-ESP32 firmware documents: architecture, hardware, build, HTTP API, networking, known limits, plus the site update procedure and governance.",
+    "docs.meta": "Bilingual synthesis of the Sparky-ESP32 firmware documentation: architecture, hardware, build, CSI Radar, HTTP API, networking, limits, release workflow and site governance.",
+    "download.title": "Download — Sparky-ESP32",
+    "download.meta": "Download prebuilt ESP32-S3 firmware kits, unified merged flash binaries, USB flash scripts and the Windows desktop emulator for Sparky-ESP32.",
     "footer.site": "Project site",
     "footer.repository": "Repository",
     "footer.support": "Support",

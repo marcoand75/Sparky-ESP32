@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-checks:
+    name: Consistency, Web UI & Site Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Repository consistency & C++ i18n parity check
+        run: python tests/test_repo_consistency.py
+
+      - name: Web UI & site JavaScript checks
+        run: node tests/test_web_assets.mjs
+
+      - name: Validate project website (check_site.py)
+        run: python tools/check_site.py --config site.config.json
+
+  firmware-build:
+    name: PlatformIO Firmware Build (ESP32-S3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            sparky-amoled/.pio
+          key: ${{ runner.os }}-pio-${{ hashFiles('sparky-amoled/platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade pip && pip install platformio
+
+      - name: Compile Sparky-ESP32 firmware
+        working-directory: sparky-amoled
+        run: pio run -e sparky_amoled

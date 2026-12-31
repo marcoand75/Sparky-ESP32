@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Project Website & Documentation / Sito e Documentazione
+    url: https://marcoand75.github.io/Sparky-ESP32/
+    about: Guide, architettura, reference API HTTP e download / Guides, architecture, HTTP API reference & downloads
+  - name: Security Vulnerability / Segnalazione di sicurezza
+    url: https://github.com/marcoand75/Sparky-ESP32/security/advisories/new
+    about: Segnala vulnerabilità in privato (non in issue pubbliche) / Report security issues privately

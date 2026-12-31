@@ -1,0 +1,83 @@
+THIRD-PARTY NOTICES — Sparky-ESP32
+==================================
+
+Il codice originale del firmware in `sparky-amoled/`, la Web UI, il modulo CSI Radar,
+l'emulatore desktop e la documentazione sono opera originale di Marco Andreacchio
+(marcoand75) e sono rilasciati sotto licenza MIT (vedi `LICENSE`).
+
+Questo file elenca le librerie e i componenti di terze parti usati, integrati o
+supportati dal progetto, con le rispettive licenze.
+
+--------------------------------------------------------------------------------
+1. FRAMEWORK E LIBRERIE FIRMWARE (PlatformIO / ESP32-S3)
+--------------------------------------------------------------------------------
+
+Arduino-ESP32 & ESP-IDF SDK (https://github.com/espressif/arduino-esp32)
+    Licenza: GNU LGPL-2.1 (Arduino-ESP32) e Apache-2.0 (ESP-IDF).
+    Uso: core runtime Arduino su SoC Espressif ESP32-S3, WiFi, SD_MMC, LittleFS,
+    Wire, Preferences e WebServer.
+
+Espressif ESP-SR (https://github.com/espressif/esp-sr)
+    Licenza: Apache-2.0 / Espressif MIT-compatible SDK components.
+    Uso: riconoscimento wake word on-device ("Hi ESP").
+
+ArduinoJson (https://github.com/bblanchon/ArduinoJson)
+    Licenza: MIT.
+    Uso: parsing e serializzazione JSON per configurazione (/system.json, /wifi.json,
+    /feeds.json, /streams.json), API HTTP e telemetria CSI Radar.
+
+WebSockets — arduinoWebSockets (https://github.com/Links2004/arduinoWebSockets)
+    Licenza: GNU LGPL-2.1.
+    Uso: client WebSocket sicuro verso Gemini Live e server WebSocket locale (:81
+    /ws/radar) per streaming CSI Radar in tempo reale.
+
+GFX Library for Arduino — Arduino_GFX (https://github.com/moononournation/Arduino_GFX)
+    Licenza: MIT.
+    Uso: driver canvas SH8601 QSPI per pannello AMOLED 368x448.
+
+PNGdec (https://github.com/bitbank2/PNGdec) & JPEGDEC (https://github.com/bitbank2/JPEGDEC)
+    Licenza: Apache-2.0.
+    Uso: decodifica immagini PNG/JPEG da scheda SD e frame MJPEG in PSRAM.
+
+NimBLE-Arduino (https://github.com/h2zero/NimBLE-Arduino)
+    Licenza: Apache-2.0.
+    Uso: stack Bluetooth Low Energy per scansione e ispezione servizi GATT.
+
+minimp3 (https://github.com/lieff/minimp3)
+    Licenza: CC0-1.0 (Public Domain).
+    Uso: decoder MP3 single-header on-device in `src/audio/minimp3.h`.
+
+Peanut-GB & minigb_apu (https://github.com/deltabeard/Peanut-GB)
+    Licenza: MIT.
+    Uso: core emulatore Game Boy / Game Boy Color e sintesi audio APU su ESP32-S3.
+
+--------------------------------------------------------------------------------
+2. WEB UI E SITO DI PROGETTO
+--------------------------------------------------------------------------------
+
+Chart.js (https://www.chartjs.org/)
+    Licenza: MIT.
+    Uso: grafici statistiche nella Web UI servita localmente (opzionale su SD in
+    `/app/chart.umd.min.js`).
+
+Mermaid (https://mermaid.js.org/)
+    Licenza: MIT.
+    Uso: diagrammi tecnici nella pagina documentazione del sito web del progetto.
+
+--------------------------------------------------------------------------------
+3. EMULATORE DESKTOP E HARDWARE DI RIFERIMENTO
+--------------------------------------------------------------------------------
+
+raylib (https://github.com/raysan5/raylib)
+    Licenza: zlib/libpng.
+    Uso: finestra grafica, input mouse/tastiera e stream audio nell'emulatore host
+    desktop (`sparky-amoled/emulator/`, escluso dal binario ESP32-S3).
+
+Bruce Firmware (https://github.com/pr3y/Bruce)
+    Riferimento concettuale per l'organizzazione del menu strumenti di rete
+    (`Strumenti di rete` -> Wi-Fi / BLE / CSI Radar). Nessun binario proprietario
+    di terze parti è incluso senza attribuzione.
+
+Waveshare ESP32-S3-Touch-AMOLED-1.8
+    Scheda hardware di riferimento (pinout I2C/QSPI/ES8311/PCF85063/AXP2101
+    secondo documentazione ufficiale Waveshare).

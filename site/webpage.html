@@ -34,16 +34,27 @@
   "description": "Ogni tab e sottotab della console web servita dal robot Sparky-ESP32: monitoraggio, configurazione, media, file e controllo remoto, con schermate reali dell'interfaccia.",
   "url": "https://marcoand75.github.io/Sparky-ESP32/webpage.html",
   "inLanguage": "it",
+  "author": {
+    "@type": "Person",
+    "name": "Marco Andreacchio",
+    "url": "https://marcoand75.github.io/"
+  },
   "about": {
     "@type": "SoftwareSourceCode",
     "name": "Sparky-ESP32",
+    "softwareVersion": "1.2.0",
     "codeRepository": "https://github.com/marcoand75/Sparky-ESP32",
-    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE"
+    "license": "https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "Marco Andreacchio",
+      "url": "https://marcoand75.github.io/"
+    }
   }
 }
 </script>
 </head>
-<body>
+<body data-section="hardware">
 <a class="skip-link" href="#main-content" data-i18n="nav.skip">Vai al contenuto</a>
 <header class="top" id="site-header">
   <nav class="nav wrap" aria-label="Navigazione principale" data-i18n-attr="aria-label:nav.label">
@@ -51,11 +62,14 @@
       <span class="brand-mark" aria-hidden="true"><span class="dot"></span></span>
       <span class="brand-name">Sparky<span class="accent">-ESP32</span></span>
     </a>
+    <a href="https://marcoand75.github.io/" class="nav-link nav-hub" data-i18n="nav.hub"><span class="it">← Sito principale</span><span class="en">← Main site</span></a>
     <button id="menuToggle" class="menu-toggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Apri il menu" title="Apri il menu" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span class="menu-label">Menu</span>
     </button>
     <div id="navLinks" class="nav-links">
       <a href="index.html" class="nav-link" data-i18n="nav.home">Home</a>
+      <a href="download.html" class="nav-link" data-i18n="nav.download">Download</a>
       <a href="device.html" class="nav-link" data-i18n="nav.device">Device</a>
       <a href="webpage.html" class="nav-link active" aria-current="page" data-i18n="nav.webpage">Webpage</a>
       <a href="emulator.html" class="nav-link" data-i18n="nav.emulator">Emulatore</a>
@@ -115,19 +129,19 @@
   <section id="runtime" class="wrap">
     <div class="section-head reveal">
       <div><h2><span class="it">Come dialoga il browser</span><span class="en">How the browser talks to the robot</span></h2></div>
-      <p class="section-lead"><span class="it">La UI usa richieste HTTP locali; non è una paginastatica ospitata su un servizio esterno.</span><span class="en">The UI uses local HTTP requests; it is not a static page hosted by an external service.</span></p>
+      <p class="section-lead"><span class="it">La UI usa richieste HTTP locali; non è una pagina statica ospitata su un servizio esterno.</span><span class="en">The UI uses local HTTP requests; it is not a static page hosted by an external service.</span></p>
     </div>
     <div class="prose-grid reveal">
       <div class="prose">
         <p><span class="it">Quando il robot è connesso al Wi-Fi e non si trova in modalità BLE-only, il server web diventa disponibile. Le richieste JSON sono gestite una alla volta e la connessione viene chiusa al termine; i pannelli di stato usano il polling per raccogliere metriche, uptime, memoria e livelli. Le azioni, invece, scrivono lo stato del dispositivo e restituiscono un risultato JSON.</span><span class="en">When the robot is connected to Wi-Fi and is not in BLE-only mode, the web server becomes available. JSON requests are handled one at a time and the connection is closed when complete; status panels use polling to collect metrics, uptime, memory, and levels. Actions instead write device state and return a JSON result.</span></p>
-        <p><span class="it">Gli asset della web UI sono compilati nel firmware e serviti senza cache. La pagina <code>/control</code> offre una vista ridotta del vetro e mappa i comandi; la pagina <code>/faces</code> reindirizza alla sezione Brain. Il renderer del viso nel browser è una porta del firmware: le dimensioni e gli stati mostrati provengono dal dispositivo e non vengono inventati localmente.</span><span class="en">The web UI assets are compiled into the firmware and served without caching. The <code>/control</code> page provides a reduced view of the glass and maps commands; the <code>/faces</code> page redirects to the Brain section. The browser face renderer is a port of the firmware: the dimensions and states it shows come from the device and are not invented locally.</span></p>
+        <p><span class="it">Gli asset della web UI sono compilati nel firmware con compressione gzip ed <code>ETag</code> / <code>304 Not Modified</code>. La pagina <code>/radar</code> fornisce la dashboard RF multi-piano; la pagina <code>/control</code> offre una vista ridotta del vetro; <code>/faces</code> reindirizza a Brain.</span><span class="en">The web UI assets are compiled into firmware with gzip compression and <code>ETag</code> / <code>304 Not Modified</code>. The <code>/radar</code> page serves the multi-floor RF dashboard; <code>/control</code> gives a compact glass view; <code>/faces</code> redirects to Brain.</span></p>
         <p><span class="it">Un POST con corpo JSON può richiedere tempo perché il dispositivo deve acquisire il body, eseguire l'operazione e formulare la risposta. Per script frequenti è quindi preferibile usare parametri di query quando il route li supporta. Gli errori applicativi seguono il formato <code>{"ok": false, "error": "…"}</code>.</span><span class="en">A POST with a JSON body can take time because the device must acquire the body, run the operation, and compose the response. For frequent scripts, query parameters are preferable when a route supports them. Application errors follow the <code>{"ok": false, "error": "…"}</code> shape.</span></p>
       </div>
       <ul class="feature-list">
         <li><strong><span class="it">Ambito</span><span class="en">Scope</span></strong><br><span class="it">Wi-Fi disponibile, modalità BLE-only esclusa.</span><span class="en">Wi-Fi available, BLE-only mode excluded.</span></li>
         <li><strong><span class="it">Trasporto</span><span class="en">Transport</span></strong><br><span class="it">HTTP/JSON, una richiesta client per volta.</span><span class="en">HTTP/JSON, one client request at a time.</span></li>
         <li><strong><span class="it">Aggiornamento</span><span class="en">Refresh</span></strong><br><span class="it">Polling per stato, azioni per il controllo.</span><span class="en">Polling for status, actions for control.</span></li>
-        <li><strong><span class="it">Assets</span><span class="en">Assets</span></strong><br><span class="it">Compilati nel firmware, serviti senza cache.</span><span class="en">Compiled into firmware and served without cache.</span></li>
+        <li><strong><span class="it">Assets</span><span class="en">Assets</span></strong><br><span class="it">Compilati nel firmware (gzip + ETag / 304).</span><span class="en">Compiled into firmware (gzip + ETag / 304).</span></li>
       </ul>
     </div>
   </section>
@@ -139,7 +153,7 @@
       <figure class="shot"><img src="img/web-info.png" width="1280" height="900" alt="Tab Info" loading="lazy" decoding="async"><figcaption><b>Info</b> — <span class="it">uptime, heap, RSSI, IP, SD, IMU, ora locale e lingue.</span><span class="en">uptime, heap, RSSI, IP, SD, IMU, local time, and languages.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-statistiche.png" width="1280" height="900" alt="Tab Statistiche" loading="lazy" decoding="async"><figcaption><b><span class="it">Statistiche</span><span class="en">Statistics</span></b> — <span class="it">serie temporali, eventi principali ed esportazione CSV.</span><span class="en">time series, top events, and CSV export.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-brain.png" width="1280" height="900" alt="Tab Brain" loading="lazy" decoding="async"><figcaption><b>Brain</b> — <span class="it">stati, mood corrente e grafo delle espressioni.</span><span class="en">states, current mood, and expression graph.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" width="1280" height="900" alt="Impostazioni interfaccia" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Interfaccia</span><span class="en">Settings · Interface</span></b> — <span class="it">tema, lingua e luminosità dello schermo.</span><span class="en">theme, language, and screen brightness.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-impostazioni-interfaccia.png" width="1280" height="900" alt="Impostazioni interfaccia" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Interfaccia</span><span class="en">Settings · Interface</span></b> — <span class="it">profili rapidi (Scrivania, Silenzioso, Risparmio, Notte), lingua e opzioni avanzate raggruppate.</span><span class="en">quick profiles (Desk, Quiet, Eco, Night), language, and grouped advanced options.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-impostazioni-voce.png" width="1280" height="900" alt="Impostazioni voce" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Voce</span><span class="en">Settings · Voice</span></b> — <span class="it">volume, soglia push-to-talk e profili vocali.</span><span class="en">volume, push-to-talk threshold, and voice profiles.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-impostazioni-risparmio.png" width="1280" height="900" alt="Impostazioni risparmio" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Risparmio</span><span class="en">Settings · Power saving</span></b> — <span class="it">dim automatico, timeout display e radio Wi-Fi.</span><span class="en">automatic dimming, display timeout, and Wi-Fi radio.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-impostazioni-notifiche.png" width="1280" height="900" alt="Impostazioni notifiche" loading="lazy" decoding="async"><figcaption><b><span class="it">Impostazioni · Notifiche</span><span class="en">Settings · Notifications</span></b> — <span class="it">categorie, priorità e protezione anti-flood.</span><span class="en">categories, priorities, and anti-flood protection.</span></figcaption></figure>
@@ -155,6 +169,8 @@
       <figure class="shot"><img src="img/web-conversazione-assistente.png" width="1280" height="900" alt="Tab Assistente" loading="lazy" decoding="async"><figcaption><b><span class="it">Assistente</span><span class="en">Assistant</span></b> — <span class="it">profilo Gemini o server OpenAI-compatibile, chiave e modello.</span><span class="en">Gemini profile or OpenAI-compatible server, key, and model.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-conversazione-notifiche.png" width="1280" height="900" alt="Tab Notifiche" loading="lazy" decoding="async"><figcaption><b><span class="it">Notifiche</span><span class="en">Notifications</span></b> — <span class="it">fumetto corrente, coda messaggi e risposte sì/no in sospeso.</span><span class="en">current balloon, message queue, and pending yes/no responses.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-news.png" width="1280" height="900" alt="Tab News" loading="lazy" decoding="async"><figcaption><b>News</b> — <span class="it">feed RSS/Atom configurabili con titoli e fonte.</span><span class="en">configurable RSS/Atom feeds with headlines and sources.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-radar.png" width="1280" height="900" alt="Tab CSI Radar" loading="lazy" decoding="async"><figcaption><b>CSI Radar</b> — <span class="it">sezione RF multi-piano integrata nella console web con controlli live e respiro.</span><span class="en">multi-floor RF section embedded in the web console with live controls and breathing monitor.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-radar-standalone.png" width="1280" height="900" alt="Dashboard standalone Sparky-CSI Radar" loading="lazy" decoding="async"><figcaption><b>Radar standalone (<code>/radar</code>)</b> — <span class="it">switch lingua IT/EN, geometria interattiva SOL / P1 / PT, FFT respiro e waterfall 52 sottoportanti.</span><span class="en">IT/EN switcher, interactive SOL / P1 / PT geometry, breathing FFT, and 52-subcarrier waterfall.</span></figcaption></figure>
     </div>
   </section>
 
@@ -176,7 +192,7 @@
     <div class="area reveal"><h3><span class="it">Sistema</span><span class="en">System</span></h3><p class="small muted"><span class="it">File della scheda SD, informazioni firmware e riferimento API.</span><span class="en">SD-card files, firmware information, and API reference.</span></p></div>
     <div class="gallery g3 reveal-stagger">
       <figure class="shot"><img src="img/web-file.png" width="1280" height="900" alt="Tab File" loading="lazy" decoding="async"><figcaption><b>File</b> — <span class="it">directory SD, upload, download, rinomina ed eliminazione.</span><span class="en">SD directories, upload, download, rename, and delete.</span></figcaption></figure>
-      <figure class="shot"><img src="img/web-informazioni.png" width="1280" height="900" alt="Tab Informazioni" loading="lazy" decoding="async"><figcaption><b><span class="it">Informazioni</span><span class="en">Information</span></b> — <span class="it">versione, build, dettagli della board e licenza.</span><span class="en">version, build, board details, and license.</span></figcaption></figure>
+      <figure class="shot"><img src="img/web-informazioni.png" width="1280" height="900" alt="Tab Informazioni" loading="lazy" decoding="async"><figcaption><b><span class="it">Informazioni</span><span class="en">Information</span></b> — <span class="it">versione, verifica release GitHub, autore, licenze e THIRD-PARTY-NOTICES.</span><span class="en">version, GitHub release checker, author, licenses, and THIRD-PARTY-NOTICES.</span></figcaption></figure>
       <figure class="shot"><img src="img/web-api.png" width="1280" height="900" alt="Tab API" loading="lazy" decoding="async"><figcaption><b>API</b> — <span class="it">riferimento dei route con esempi e prova diretta.</span><span class="en">route reference with examples and direct testing.</span></figcaption></figure>
     </div>
   </section>
@@ -193,16 +209,18 @@
 
 <footer>
   <div class="row wrap">
-    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span>.</span>
-    <span><span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
+    <span>Sparky-ESP32 — <span data-i18n="footer.site">Sito di progetto</span> · Marco Andreacchio.</span>
+    <span><a href="https://marcoand75.github.io/" class="pill">← marcoand75.github.io</a> <span class="pill" data-gh-release="badge">Release v1.2.0</span> <span class="pill">MIT</span> <span class="pill">ESP32-S3</span> <span class="pill">no cloud UI</span></span>
   </div>
   <div class="row wrap footer-meta">
     <span>
       <a href="https://github.com/marcoand75/Sparky-ESP32" target="_blank" rel="noopener noreferrer" data-i18n="footer.repository">Repository</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a> ·
+      <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Notices</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a> ·
       <a href="https://github.com/marcoand75/Sparky-ESP32/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">Supporto</a>
     </span>
-    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-11-28">28 novembre 2026</time></span>
+    <span><span data-i18n="footer.updated">Aggiornato il</span> <time datetime="2026-12-31">31 dicembre 2026</time></span>
     <span class="small" data-i18n="footer.privacy">Nessun cookie né tracker: tema e lingua sono salvati solo in questo browser.</span>
   </div>
 </footer>
